@@ -17,6 +17,7 @@ export default function WalletButton() {
   const [isOpen, setIsOpen] = useState(false);
   const [sendOpen, setSendOpen] = useState(false);
   const containerRef = useRef<HTMLDivElement>(null);
+  const buttonRef = useRef<HTMLButtonElement>(null);
 
   // Fetch CELO balance
   useEffect(() => {
@@ -83,6 +84,7 @@ export default function WalletButton() {
   return (
     <div className="wallet-button-container" ref={containerRef}>
       <button
+        ref={buttonRef}
         className={`btn btn--xs wallet-button${isOpen ? " wallet-button--open" : ""}`}
         onClick={() => setIsOpen(!isOpen)}
         title="View balances, address & sign out"
@@ -158,7 +160,13 @@ export default function WalletButton() {
           </div>
         </div>
       )}
-      {sendOpen && <SendGDollarModal balance={gDollarBalance || "0"} onClose={() => setSendOpen(false)} />}
+      {sendOpen && (
+        <SendGDollarModal
+          balance={gDollarBalance || "0"}
+          // The menu item that opened it is gone with the menu, so focus returns to the wallet button.
+          onClose={() => { setSendOpen(false); buttonRef.current?.focus(); }}
+        />
+      )}
     </div>
   );
 }

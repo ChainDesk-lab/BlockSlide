@@ -29,3 +29,16 @@ export const FUNDING_WALLET_ADDRESS = getAddress("0xcb6f72152db12546b21ef0dd5f61
 
 // GoodDollar faucet contract on Celo mainnet (Tier 1 gas sponsorship)
 export const GOODDOLLAR_FAUCET_ADDRESS = getAddress("0x4F93Fa058b03953C851eFaA2e4FC5C34afDFAb84");
+
+/**
+ * Contracts that accept a G$ transfer but can't give it back: Send G$ refuses them as recipients
+ * (lib/sendGDollar.ts) with these messages. Keyed by lower-cased address. The identity and faucet
+ * addresses are GoodDollar's "production-celo" Identity and Faucet in GoodProtocol's
+ * releases/deployment.json, also in @goodsdks/citizen-sdk's Celo production config.
+ */
+export const SEND_G_BLOCKED_RECIPIENTS: Readonly<Record<string, string>> = {
+  [G_DOLLAR_ADDRESS.toLowerCase()]: "That's the G$ token contract. G$ sent there is lost. Use a wallet address.",
+  [GAME2048_ADDRESS.toLowerCase()]: "That's the BlockSlide game contract. G$ sent there can't be returned. Use a wallet address.",
+  [IDENTITY_ADDRESS.toLowerCase()]: "That's the GoodDollar identity contract. G$ sent there can't be returned. Use a wallet address.",
+  [GOODDOLLAR_FAUCET_ADDRESS.toLowerCase()]: "That's the GoodDollar faucet. G$ sent there can't be returned. Use a wallet address.",
+};
