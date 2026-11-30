@@ -16,7 +16,8 @@ import Link from "next/link";
 import { BarChart, LineChart } from "../../src/components/stats/Charts";
 import { CatchingUpNotice, CloserLook, Funnel, StatTile } from "../../src/components/stats/StatsPanels";
 import TopInviters from "../../src/components/stats/TopInviters";
-import { prizePaidG } from "../../src/config/prizePayouts";
+import { usePrizePayouts } from "../../src/hooks/usePrizePayouts";
+import { paidToPlayers } from "../../src/lib/prizeDisplay";
 import { catchingUp, shortWeek, utcDayEvents, weekRangeLabel } from "../../src/lib/stats/statsView";
 import "../../src/styles/stats.css";
 
@@ -64,6 +65,7 @@ function Shell({ children }: { children: React.ReactNode }) {
 export default function StatsPage() {
   const [data, setData] = useState<StatsFeed | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const prizes = usePrizePayouts();
   const [now, setNow] = useState(() => Date.now());
 
   useEffect(() => {
@@ -107,6 +109,7 @@ export default function StatsPage() {
   const days = utcDayEvents(data.daily ?? [], data.checkpointBlock);
   const behind = catchingUp({ updatedAt: data.updatedAt, scan: data.scan, now });
   const wk = (w: { week: string }) => shortWeek(w.week);
+  const paid = paidToPlayers(data.gDollarPaid, data.totals.rewardsPaid, prizes);
 
   return (
     <Shell>
@@ -123,8 +126,7 @@ export default function StatsPage() {
         <StatTile label="Player wallets" value={fmt.format(data.playerWallets)} sub="All time" />
         <StatTile label="Games completed" value={fmt.format(data.totalGames)} sub={`By ${fmt.format(played)} wallets`} />
         <StatTile label="Sessions started" value={fmt.format(data.totals.sessionsStarted)} sub="All time" />
-        <StatTile label="G$ paid to players" value={`${fmt.format(data.gDollarPaid + prizePaidG)} G$`}
-          sub={`${fmt.format(data.gDollarPaid)} G$ in ${fmt.format(data.totals.rewardsPaid)} milestone rewards · ${fmt.format(prizePaidG)} G$ in bounty prizes`} tone="green" />
+        <StatTile label="G$ paid to players" value={`${paid.value} G$`} sub={paid.sub} tone="green" />
         <StatTile label="Events today" value={fmt.format(days.today)} sub="Since 00:00 UTC" />
         <StatTile label="Events, last 7 days" value={fmt.format(days.last7)} sub="UTC days, today included" />
         <StatTile label="Wallets active, 7 days" value={fmt.format(data.recent.active7d)} sub="Distinct wallets, last 7 × 24 h" />

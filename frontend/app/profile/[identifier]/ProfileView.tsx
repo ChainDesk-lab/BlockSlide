@@ -13,7 +13,7 @@ import { InviteCard, ProfileHeader, ProfileLayout, ProfileStat, RunHistoryCard }
 import { SOLVE_TIME_STAT, countStat, inviteNote, rankStat } from "../../../src/lib/profileState";
 import { useInviteCounts, useMyInvitees, useRequestPayout, type InviteCounts } from "../../../src/hooks/useReferrals";
 import ReferralRewards from "../../../src/components/ReferralRewards";
-import { prizePaidToG } from "../../../src/config/prizePayouts";
+import { usePrizePayouts } from "../../../src/hooks/usePrizePayouts";
 import { resolveIdentifier, isAddress } from "../../../src/lib/profileUtils";
 
 const SUBGRAPH_URL = process.env.NEXT_PUBLIC_SUBGRAPH_URL ?? "";
@@ -36,6 +36,7 @@ export default function ProfileView({ identifier }: { identifier: string }) {
   const [resolving, setResolving] = useState(true);
 
   const { player, streak, loading, coreLoading, streakLoading, gdollarLoading, ubi, error } = useProfileData(profileAddress, SUBGRAPH_URL);
+  const prizes = usePrizePayouts(profileAddress);
   // The contract's own rate words the UBI caption; before the UBI upgrade it reads as unavailable.
   const ubiRate = useUbiContribution();
   // Rank: the same first leaderboard page the play and leaderboard screens use (no per-wallet lookup exists).
@@ -145,12 +146,17 @@ export default function ProfileView({ identifier }: { identifier: string }) {
     }
   };
 
-  // G$ Earned = milestone rewards from the game contract + bounty prizes sent from the team wallet.
-  const prizeG = prizePaidToG(profileAddress);
+  // G$ Earned = milestone rewards from the game contract + bounty prizes from the prize wallet.
+  const prizeWei = prizes.data?.wallet ? BigInt(prizes.data.wallet.totalWei) : 0n;
   const gEarned = player?.totalGEarned
-    ? formatGDollar((BigInt(player.totalGEarned) + BigInt(prizeG) * 10n ** 18n).toString())
+    ? formatGDollar((BigInt(player.totalGEarned) + prizeWei).toString())
     : null;
-  const gEarnedNote = prizeG > 0 && gEarned ? `Includes ${prizeG.toLocaleString()} G$ in bounty prizes` : undefined;
+  const gEarnedNote = !gEarned
+    ? undefined
+    : prizes.unavailable
+      ? "Bounty prizes can't be read right now"
+      : prizeWei > 0n ? `Includes ${formatGDollar(prizeWei.toString())} G$ in bounty prizes` : undefined;
+  const gEarnedLoading = gdollarLoading || (prizes.loading && !prizes.unavailable);
   const gSpent = player?.totalGSpent ? formatGDollar(player.totalGSpent) : null;
 
   const ubiCard = ubiStat({ rate: ubiRate, totals: ubi });
@@ -222,9 +228,9 @@ export default function ProfileView({ identifier }: { identifier: string }) {
         <StatCard label="Current Streak" value={streakLoading ? null : streakCount} loading={streakLoading} error={false} />
         <StatCard
           label="G$ Earned"
-          value={gdollarLoading ? null : gEarned}
-          note={gdollarLoading ? undefined : gEarnedNote}
-          loading={gdollarLoading}
+          value={gEarnedLoading ? null : gEarned}
+          note={gEarnedLoading ? undefined : gEarnedNote}
+          loading={gEarnedLoading}
           error={false}
           comingSoon={!hasGFields && !gdollarLoading && !!player}
         />

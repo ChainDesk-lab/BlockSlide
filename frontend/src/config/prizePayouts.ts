@@ -1,47 +1,48 @@
 /**
- * Bounty prizes paid to players in G$, outside the game contract.
+ * Where bounty prizes come from.
  *
  * Milestone rewards are paid by the game contract and counted from its RewardPaid events. Bounty
- * prizes are sent from a team wallet, so the chain logs the stats page reads never see them; they
- * are listed here instead. Add an entry only for a G$ transfer confirmed on Celo, with its
- * transaction hash, so every figure can be checked on a block explorer.
+ * prizes are paid in G$ from the team's prize wallet, a Safe used for nothing else, so every G$
+ * transfer out of it to a player is a prize. The server reads those transfers from Celo
+ * (lib/prizeScan, /api/prizes); new prizes appear on their own once they are paid from this wallet.
+ *
+ * Prizes paid outside Celo can't be read from the chain, so they are recorded here by hand.
  */
-export interface PrizePayout {
-  /** Bounty id from config/bounties.ts. */
-  bountyId: string;
-  /** Celo transaction that paid the prizes. */
-  txHash: `0x${string}`;
-  /** ISO UTC time of the transaction. */
-  paidAt: string;
-  /** Whole G$ paid to each winner's wallet (lowercase), by place. */
-  winners: { place: number; username: string; address: string; amountG: number }[];
+
+/** The prize wallet (lowercase). Prizes paid from any other wallet are not counted. */
+export const PRIZE_WALLET = "0x53c12c3f238f41a57282579ac659a1741375c773";
+
+/** The prize wallet's first block on Celo; it holds no G$ before this, so the scan starts here. */
+export const PRIZE_WALLET_FROM_BLOCK = 83_739_545n;
+
+export interface OffChainPrizePayment {
+  /** Bounty ids from config/bounties.ts. */
+  bountyIds: string[];
+  /** Total paid, in US dollars. */
+  usd: number;
+  /** How the winners were paid. */
+  method: string;
+  /** Where the proof of payment is. */
+  evidence: string;
 }
 
-export const prizePayouts: PrizePayout[] = [
+export const offChainPrizePayments: OffChainPrizePayment[] = [
   {
-    bountyId: "bounty-4",
-    txHash: "0x04fb3c3df96ac26baf53691ff43b72de3a1944f69d928c75b06915e0c9f778c0",
-    paidAt: "2026-11-28T15:46:00Z",
-    winners: [
-      { place: 1, username: "1234", address: "0x00c8279d4b7289b386b60b516151ad54c0cb26c7", amountG: 87_413 },
-      { place: 2, username: "Boloooo", address: "0xd8bc8bd910e2d0b260e34bd9cd0870a80e53d247", amountG: 61_189 },
-      { place: 3, username: "xthehacker", address: "0xf0cee28c693e945129fdb2c32c90ac567aa4f781", amountG: 43_706 },
-    ],
+    bountyIds: ["bounty-1", "bounty-2", "bounty-3"],
+    usd: 75,
+    method: "Paid to the winners in naira",
+    evidence: "The winners' payment receipts in the BlockSlide Telegram group",
   },
 ];
 
-/** Total G$ paid as bounty prizes. */
-export const prizePaidG: number = prizePayouts.reduce(
-  (sum, p) => sum + p.winners.reduce((s, w) => s + w.amountG, 0),
-  0,
-);
+/** Total US dollars of prizes paid outside Celo. */
+export const offChainPrizeUsd: number = offChainPrizePayments.reduce((sum, p) => sum + p.usd, 0);
 
-/** Whole G$ of bounty prizes paid to one wallet. */
-export function prizePaidToG(address: string | null | undefined): number {
-  if (!address) return 0;
-  const wallet = address.toLowerCase();
-  return prizePayouts.reduce(
-    (sum, p) => sum + p.winners.reduce((s, w) => s + (w.address === wallet ? w.amountG : 0), 0),
-    0,
-  );
+/** Short label for the off-chain prizes, such as "$75 paid in naira for Bounties 1–3". */
+export function offChainPrizeLabel(): string | null {
+  if (offChainPrizePayments.length === 0) return null;
+  const nums = offChainPrizePayments.flatMap((p) => p.bountyIds.map((id) => Number(id.replace(/\D/g, "")))).sort((a, b) => a - b);
+  const contiguous = nums.every((n, i) => i === 0 || n === nums[i - 1] + 1);
+  const which = nums.length === 1 ? `Bounty ${nums[0]}` : contiguous ? `Bounties ${nums[0]}–${nums[nums.length - 1]}` : `Bounties ${nums.join(", ")}`;
+  return `$${offChainPrizeUsd.toLocaleString("en-US")} paid in naira for ${which}`;
 }
