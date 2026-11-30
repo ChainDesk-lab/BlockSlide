@@ -31,7 +31,7 @@ import { useFeatureNotifications } from "./hooks/useFeatureNotifications";
 import { useFlowstateVotingContext } from "./contexts/FlowstateVotingContext";
 import { VerifyPromptModal, TelegramPromptModal } from "./components/PromptModals";
 import { useGamesStarted } from "./hooks/useGamesStarted";
-import { verificationGate, FREE_UNVERIFIED_GAMES } from "./lib/verificationGate";
+import { verificationGate, recordGameStarted, FREE_UNVERIFIED_GAMES } from "./lib/verificationGate";
 import { nextPrompt, isTelegramDue, markTelegramShown, markTelegramJoined, dismissTelegramForWeek, isNewGameStart } from "./lib/promptSequence";
 import { sounds } from "./lib/sounds";
 
@@ -197,7 +197,8 @@ export default function App() {
     // Unverified players: re-read the count just before starting (waiting at most ~3 s), then
     // block once the free games are used up. A read that fails or times out is unknown, and
     // unknown never blocks, even if an older count is cached. Verified players skip this.
-    if (!isVerifiedForSubmission && identityStatus !== "loading" && identityStatus !== "no-wallet") {
+    const gated = !isVerifiedForSubmission && identityStatus !== "loading" && identityStatus !== "no-wallet";
+    if (gated) {
       const fresh = await refreshGamesStarted();
       const g = verificationGate({ status: identityStatus, canSubmit: false, gamesStarted: fresh });
       if (g.kind === "blocked") {
@@ -214,6 +215,9 @@ export default function App() {
     // mismatch when the user later tries to submit their existing game.
     startSession((newSeed) => {
       console.log(`[App] Callback received newSeed=${newSeed ? newSeed.slice(0, 10) + "..." : "null"}`);
+      // Count the game on this device too, so the gate also sees games that are never submitted.
+      // Keyed by seed, so resuming a session that's already counted doesn't count it again.
+      if (gated && address) recordGameStarted(address, newSeed);
       clearGame();
       startNewGame(newSeed);
       console.log(`[App] startNewGame completed, seed hook should now have: ${newSeed ? newSeed.slice(0, 10) + "..." : "null"}`);

@@ -1,4 +1,5 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { combinedGamesStarted, localGamesStarted } from "../lib/verificationGate";
 
 const SUBGRAPH_URL = process.env.NEXT_PUBLIC_SUBGRAPH_URL ?? "";
 
@@ -51,15 +52,15 @@ export async function fetchGamesStarted(
 }
 
 /**
- * How many game sessions this wallet has started, for the verification gate. Null while unknown
- * (no address, no subgraph, or the read failed or timed out). `refresh` re-reads it, waiting at
- * most GAMES_STARTED_TIMEOUT_MS, and returns the new value.
+ * How many games this wallet has started, for the verification gate: the higher of the subgraph's
+ * count and this device's (see combinedGamesStarted). Null while unknown. `refresh` re-reads both,
+ * waiting at most GAMES_STARTED_TIMEOUT_MS for the subgraph, and returns the new count.
  */
 export function useGamesStarted(address: string | undefined) {
   const queryClient = useQueryClient();
   const id = address?.toLowerCase();
   const queryKey = ["games-started", id];
-  const { data = null } = useQuery({
+  const { data: subgraph = null } = useQuery({
     queryKey,
     enabled: !!id && !!SUBGRAPH_URL,
     queryFn: () => fetchGamesStarted(id!),
@@ -67,12 +68,15 @@ export function useGamesStarted(address: string | undefined) {
     retry: false, // fetchGamesStarted never throws: a failed read is already "unknown"
   });
   const refresh = async (): Promise<number | null> => {
-    if (!id || !SUBGRAPH_URL) return null;
-    // Read directly rather than through refetch(): react-query pauses queries while the browser
-    // reports offline, which would leave New Game waiting.
-    const fresh = await fetchGamesStarted(id);
-    queryClient.setQueryData(queryKey, fresh);
-    return fresh;
+    if (!id) return null;
+    let fresh: number | null = null;
+    if (SUBGRAPH_URL) {
+      // Read directly rather than through refetch(): react-query pauses queries while the browser
+      // reports offline, which would leave New Game waiting.
+      fresh = await fetchGamesStarted(id);
+      queryClient.setQueryData(queryKey, fresh);
+    }
+    return combinedGamesStarted(fresh, localGamesStarted(id));
   };
-  return { gamesStarted: data, refresh };
+  return { gamesStarted: combinedGamesStarted(subgraph, localGamesStarted(id)), refresh };
 }

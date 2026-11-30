@@ -7,11 +7,28 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { FREE_UNVERIFIED_GAMES, verificationGate } from "./verificationGate";
+import {
+  FREE_UNVERIFIED_GAMES, verificationGate, combinedGamesStarted, localGamesStarted, recordGameStarted,
+} from "./verificationGate";
 import { fetchGamesStarted, GAMES_STARTED_TIMEOUT_MS } from "../hooks/useGamesStarted";
 
 /** A subgraph reply, as fetch would resolve it. */
 const reply = (body: unknown, ok = true) => ({ ok, status: ok ? 200 : 500, json: async () => body });
+
+/** A working localStorage, backed by a Map. */
+function memoryStorage() {
+  const store = new Map<string, string>();
+  return { store, storage: { getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, v: string) => void store.set(k, v) } };
+}
+
+/** A localStorage that refuses everything, like a blocked or full one. */
+const brokenStorage = {
+  getItem: () => { throw new DOMException("denied", "SecurityError"); },
+  setItem: () => { throw new DOMException("full", "QuotaExceededError"); },
+};
+
+/** A game seed, as startSession hands it to the New Game callback. */
+const seed = (n: number) => `0x${n.toString(16).padStart(64, "0")}`;
 
 describe("verificationGate", () => {
   const gate = (status: Parameters<typeof verificationGate>[0]["status"], canSubmit: boolean, gamesStarted: number | null) =>
@@ -134,11 +151,105 @@ describe("fetchGamesStarted: the 3 s timeout", () => {
   });
 });
 
+describe("combining the subgraph's count with this device's", () => {
+  it("takes the higher of the two", () => {
+    expect(combinedGamesStarted(1, 3)).toBe(3); // games never submitted: this device saw more
+    expect(combinedGamesStarted(5, 2)).toBe(5); // games on other devices: the subgraph saw more
+    expect(combinedGamesStarted(0, 0)).toBe(0);
+  });
+
+  it("an unknown subgraph count falls back to this device's, and stays unknown if that's 0", () => {
+    expect(combinedGamesStarted(null, 4)).toBe(4);
+    expect(combinedGamesStarted(null, 0)).toBeNull();
+  });
+
+  it("the gate blocks on either count, and fails open when neither knows anything", () => {
+    const gate = (subgraph: number | null, local: number) =>
+      verificationGate({ status: "unverified", canSubmit: false, gamesStarted: combinedGamesStarted(subgraph, local), free: 3 });
+    expect(gate(0, 3)).toEqual({ kind: "blocked", pending: false });    // never submits, same device
+    expect(gate(3, 0)).toEqual({ kind: "blocked", pending: false });    // submits, on a new device
+    expect(gate(null, 3)).toEqual({ kind: "blocked", pending: false }); // subgraph down, this device knows
+    expect(gate(1, 2)).toEqual({ kind: "free", remaining: 1 });
+    expect(gate(null, 0)).toEqual({ kind: "free", remaining: 3 });      // unknown: fail open
+  });
+});
+
+describe("this device's count", () => {
+  const addr = "0xAbCdEf0000000000000000000000000000000003";
+  let store: Map<string, string>;
+  beforeEach(() => {
+    const mem = memoryStorage();
+    store = mem.store;
+    vi.stubGlobal("localStorage", mem.storage);
+  });
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("counts each new game, per lower-cased address", () => {
+    expect(localGamesStarted(addr)).toBe(0);
+    recordGameStarted(addr, seed(1));
+    recordGameStarted(addr.toLowerCase(), seed(2));
+    expect(localGamesStarted(addr)).toBe(2);
+    expect(localGamesStarted(addr.toLowerCase())).toBe(2);
+    expect([...store.keys()]).toEqual([`blockslide_games_started_${addr.toLowerCase()}`]);
+    expect(localGamesStarted("0x0000000000000000000000000000000000000009")).toBe(0); // another wallet
+  });
+
+  it("doesn't count a resumed session again: it comes back with the same seed", () => {
+    recordGameStarted(addr, seed(1));
+    recordGameStarted(addr, seed(1));
+    recordGameStarted(addr, seed(2));
+    expect(localGamesStarted(addr)).toBe(2);
+  });
+
+  it("starts again from 0 on a corrupt stored value", () => {
+    store.set(`blockslide_games_started_${addr.toLowerCase()}`, "{not json");
+    expect(localGamesStarted(addr)).toBe(0);
+    recordGameStarted(addr, seed(1));
+    expect(localGamesStarted(addr)).toBe(1);
+  });
+
+  it("a broken localStorage never throws, and counts nothing", () => {
+    vi.stubGlobal("localStorage", brokenStorage);
+    expect(() => recordGameStarted(addr, seed(1))).not.toThrow();
+    expect(localGamesStarted(addr)).toBe(0);
+  });
+
+  it("a full localStorage never throws, and keeps the count it has", () => {
+    recordGameStarted(addr, seed(1));
+    vi.stubGlobal("localStorage", { getItem: (k: string) => store.get(k) ?? null, setItem: brokenStorage.setItem });
+    expect(() => recordGameStarted(addr, seed(2))).not.toThrow();
+    expect(localGamesStarted(addr)).toBe(1);
+  });
+
+  it("a localStorage that throws when touched, or doesn't exist, never throws either", () => {
+    Object.defineProperty(globalThis, "localStorage", {
+      configurable: true,
+      get() { throw new DOMException("denied", "SecurityError"); },
+    });
+    try {
+      expect(() => recordGameStarted(addr, seed(1))).not.toThrow();
+      expect(localGamesStarted(addr)).toBe(0);
+    } finally {
+      Reflect.deleteProperty(globalThis, "localStorage");
+    }
+    // No localStorage at all, as in a server render.
+    expect(() => recordGameStarted(addr, seed(1))).not.toThrow();
+    expect(localGamesStarted(addr)).toBe(0);
+  });
+
+  it("without an address there's nothing to count", () => {
+    expect(() => recordGameStarted(undefined, seed(1))).not.toThrow();
+    expect(localGamesStarted(undefined)).toBe(0);
+    expect(store.size).toBe(0);
+  });
+});
+
 describe("useGamesStarted", () => {
   const addr = "0xAbCdEf0000000000000000000000000000000002";
   beforeEach(() => {
     // No real network in tests: each test stubs the subgraph's replies.
     vi.stubGlobal("fetch", vi.fn(async () => { throw new TypeError("no network in tests"); }));
+    vi.stubGlobal("localStorage", memoryStorage().storage);
   });
   afterEach(() => {
     vi.useRealTimers();
@@ -180,6 +291,43 @@ describe("useGamesStarted", () => {
     expect(verificationGate({ status: "unverified", canSubmit: false, gamesStarted: settled ?? null }))
       .toEqual({ kind: "free", remaining: FREE_UNVERIFIED_GAMES });
   });
+
+  it("this device's count survives a reload of the hook", async () => {
+    expect((await load()).gamesStarted).toBeNull(); // nothing counted yet, and no subgraph: unknown
+    recordGameStarted(addr, seed(1));
+    recordGameStarted(addr, seed(2));
+    expect((await load()).gamesStarted).toBe(2); // a fresh page load reads it back
+    expect((await load()).gamesStarted).toBe(2);
+  });
+
+  it("New Game's re-read takes the higher of the subgraph's and this device's count", async () => {
+    for (const n of [1, 2, 3]) recordGameStarted(addr, seed(n));
+    const hook = await load("https://sg");
+    vi.stubGlobal("fetch", vi.fn(async () => reply({ data: { players: [{ gamesStarted: 1 }] } })));
+    expect(await hook.refresh()).toBe(3); // the subgraph saw 1; this device started 3
+    vi.stubGlobal("fetch", vi.fn(async () => reply({ data: { players: [{ gamesStarted: 7 }] } })));
+    expect(await hook.refresh()).toBe(7); // the subgraph takes over once it counts more
+  });
+
+  it("when the subgraph times out, this device's count still applies", async () => {
+    for (const n of [1, 2, 3]) recordGameStarted(addr, seed(n));
+    const hook = await load("https://sg");
+    vi.useFakeTimers();
+    vi.stubGlobal("fetch", vi.fn(() => new Promise(() => {})));
+    const done = hook.refresh();
+    await vi.advanceTimersByTimeAsync(GAMES_STARTED_TIMEOUT_MS);
+    const n = await done;
+    expect(n).toBe(3);
+    expect(verificationGate({ status: "unverified", canSubmit: false, gamesStarted: n }))
+      .toEqual({ kind: "blocked", pending: false });
+  });
+
+  it("renders, and counts nothing, with a broken localStorage", async () => {
+    vi.stubGlobal("localStorage", brokenStorage);
+    const hook = await load();
+    expect(hook.gamesStarted).toBeNull();
+    expect(await hook.refresh()).toBeNull();
+  });
 });
 
 vi.mock("../hooks/useGoodDollarIdentity", () => ({ useGoodDollarIdentity: () => ({ startVerification: vi.fn(), isVerifying: false, error: null }) }));
@@ -218,5 +366,12 @@ describe("New Game is gated in the app", () => {
     const handler = app.slice(app.indexOf("const handleNewGame = async"), app.indexOf("startSession((newSeed)"));
     expect(handler).toContain("gamesStarted: fresh });");
     expect(handler).not.toContain("fresh ??");
+  });
+
+  it("counts the game on this device once its seed is ready, for unverified players only", () => {
+    const callback = app.slice(app.indexOf("startSession((newSeed)"), app.indexOf("const handleSubmit"));
+    expect(callback).toContain("if (gated && address) recordGameStarted(address, newSeed);");
+    expect(callback.indexOf("recordGameStarted(")).toBeLessThan(callback.indexOf("startNewGame(newSeed)"));
+    expect(app).toContain('const gated = !isVerifiedForSubmission && identityStatus !== "loading" && identityStatus !== "no-wallet";');
   });
 });
