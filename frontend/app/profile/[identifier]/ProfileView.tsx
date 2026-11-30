@@ -13,6 +13,7 @@ import { InviteCard, ProfileHeader, ProfileLayout, ProfileStat, RunHistoryCard }
 import { SOLVE_TIME_STAT, countStat, inviteNote, rankStat } from "../../../src/lib/profileState";
 import { useInviteCounts, useMyInvitees, useRequestPayout, type InviteCounts } from "../../../src/hooks/useReferrals";
 import ReferralRewards from "../../../src/components/ReferralRewards";
+import { prizePaidToG } from "../../../src/config/prizePayouts";
 import { resolveIdentifier, isAddress } from "../../../src/lib/profileUtils";
 
 const SUBGRAPH_URL = process.env.NEXT_PUBLIC_SUBGRAPH_URL ?? "";
@@ -134,16 +135,22 @@ export default function ProfileView({ identifier }: { identifier: string }) {
       const divisor = BigInt(10 ** 18);
       const wholeG = value / divisor;
       const remainderG = (value % divisor) / BigInt(10 ** 16);
+      const whole = wholeG.toLocaleString("en-US");
       if (remainderG === 0n) {
-        return wholeG.toString();
+        return whole;
       }
-      return `${wholeG}.${remainderG.toString().padStart(2, "0")}`;
+      return `${whole}.${remainderG.toString().padStart(2, "0")}`;
     } catch {
       return "—";
     }
   };
 
-  const gEarned = player?.totalGEarned ? formatGDollar(player.totalGEarned) : null;
+  // G$ Earned = milestone rewards from the game contract + bounty prizes sent from the team wallet.
+  const prizeG = prizePaidToG(profileAddress);
+  const gEarned = player?.totalGEarned
+    ? formatGDollar((BigInt(player.totalGEarned) + BigInt(prizeG) * 10n ** 18n).toString())
+    : null;
+  const gEarnedNote = prizeG > 0 && gEarned ? `Includes ${prizeG.toLocaleString()} G$ in bounty prizes` : undefined;
   const gSpent = player?.totalGSpent ? formatGDollar(player.totalGSpent) : null;
 
   const ubiCard = ubiStat({ rate: ubiRate, totals: ubi });
@@ -216,6 +223,7 @@ export default function ProfileView({ identifier }: { identifier: string }) {
         <StatCard
           label="G$ Earned"
           value={gdollarLoading ? null : gEarned}
+          note={gdollarLoading ? undefined : gEarnedNote}
           loading={gdollarLoading}
           error={false}
           comingSoon={!hasGFields && !gdollarLoading && !!player}
