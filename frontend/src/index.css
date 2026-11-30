@@ -5543,6 +5543,9 @@ html.dark-mode {
 .send-g__summary code { font-size: 0.72rem; word-break: break-all; text-align: right; }
 .send-g .rewards__notice { margin-bottom: 14px; }
 
+/* ── Verification gate hint ─────────────────────────────────────────── */
+.verify-gate__hint { width: 100%; max-width: 480px; margin: 0 auto 10px; font-size: 0.8rem; text-align: center; color: var(--text-muted); }
+
 /* ═══════════════════════════════════════════════════════════════════════════
 
    Light mode (reference frames: cool grey page, white chrome, grey cards).
