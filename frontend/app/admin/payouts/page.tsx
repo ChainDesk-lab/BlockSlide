@@ -31,7 +31,10 @@ interface AdminRequest {
   inviter: string;
   inviterUsername: string | null;
   payTo: string;
-  invitees: { address: string; username: string | null }[];
+  /** Pending requests also carry each referral's status as read on this load. */
+  invitees: { address: string; username: string | null; played?: boolean | null; verified?: boolean | null; eligibleNow?: boolean | null }[];
+  /** Pending only: how many referrals are eligible now, not eligible now, and couldn't be checked. */
+  now?: { eligible: number; notEligible: number; unknown: number };
   count: number;
   amountG: number;
   rewardPerReferralG: number;
@@ -61,6 +64,41 @@ const readJson = <T,>(store: Storage | undefined, key: string): T | null => {
 const writeJson = (store: Storage | undefined, key: string, value: unknown) => {
   try { if (value === null) store?.removeItem(key); else store?.setItem(key, JSON.stringify(value)); } catch { /* storage blocked */ }
 };
+
+type ReviewInvitee = AdminRequest["invitees"][number];
+
+/** Referrals that are no longer eligible first, then those that couldn't be checked, then the rest. */
+function orderForReview(list: ReviewInvitee[]): ReviewInvitee[] {
+  const rank = (i: ReviewInvitee) => (i.eligibleNow === false ? 0 : i.eligibleNow == null ? 1 : 2);
+  return [...list].sort((a, b) => rank(a) - rank(b));
+}
+
+function CheckBadge({ value, yes, no }: { value: boolean | null; yes: string; no: string }) {
+  const kind = value === true ? "ok" : value === false ? "off" : "unknown";
+  return <span className={`admin__check admin__check--${kind}`}>{value === true ? yes : value === false ? no : "Couldn't check"}</span>;
+}
+
+/** The re-check of a pending request's referrals, next to the counts saved when the player asked. */
+function RecheckNote({ now, count, rewardG }: { now: { eligible: number; notEligible: number; unknown: number }; count: number; rewardG: number }) {
+  if (now.notEligible === 0 && now.unknown === 0) {
+    return <p className="admin__recheck admin__recheck--ok">Checked now: all {count} referrals have still played and are still verified.</p>;
+  }
+  return (
+    <div className={`admin__recheck ${now.notEligible > 0 ? "admin__recheck--warn" : ""}`} role="status">
+      <p>
+        <strong>Checked now: {now.eligible} of {count} referrals are still eligible.</strong>
+        {now.notEligible > 0 && <> {now.notEligible} {now.notEligible === 1 ? "is" : "are"} no longer played and verified (worth {g(now.notEligible * rewardG)} G$).</>}
+        {now.unknown > 0 && <> {now.unknown} couldn&apos;t be checked right now; the page tries again on its next refresh.</>}
+      </p>
+      {now.notEligible > 0 && (
+        <p className="admin__muted">
+          The amount was set when the player asked, when all {count} counted. You can still pay it, or reject it with a note;
+          rejecting frees the referrals so the player can ask again once they have 10 that count.
+        </p>
+      )}
+    </div>
+  );
+}
 
 /** A short two-note chime, generated (no audio file). Silently skipped where audio isn't allowed. */
 function chime() {
@@ -398,6 +436,7 @@ function RequestCard({ r, admin, onDecide }: {
         <span className={`admin__tag ${r.payTo === r.inviter ? "" : "admin__tag--warn"}`}>{r.payTo === r.inviter ? "their own wallet" : "a different wallet"}</span>
       </div>
 
+      <p className="admin__label admin__counts-when">When the player asked</p>
       <dl className="admin__counts">
         <div><dt>Joined</dt><dd>{g(s.joined)}</dd></div>
         <div><dt>Played</dt><dd>{g(s.played)}</dd></div>
@@ -405,12 +444,25 @@ function RequestCard({ r, admin, onDecide }: {
         <div><dt>Played + verified</dt><dd>{g(s.eligible)}</dd></div>
       </dl>
 
+      {r.now && <RecheckNote now={r.now} count={r.count} rewardG={r.rewardPerReferralG} />}
+
       <button type="button" className="admin__link" aria-expanded={showInvitees} onClick={() => setShowInvitees((v) => !v)}>
         {showInvitees ? "Hide" : "Show"} the {r.count} referrals in this request
+        {r.now && r.now.notEligible + r.now.unknown > 0 && !showInvitees ? ` (${r.now.notEligible + r.now.unknown} to look at)` : ""}
       </button>
       {showInvitees && (
         <ol className="admin__invitees">
-          {r.invitees.map((i) => <li key={i.address}><Link href={`/profile/${i.address}`} title={i.address}>{i.username ?? short(i.address)}</Link></li>)}
+          {orderForReview(r.invitees).map((i) => (
+            <li key={i.address} className={i.eligibleNow === false ? "admin__invitee--off" : undefined}>
+              <Link href={`/profile/${i.address}`} title={i.address}>{i.username ?? short(i.address)}</Link>
+              {r.now && (
+                <span className="admin__checks">
+                  <CheckBadge value={i.played ?? null} yes="Played" no="Not played" />
+                  <CheckBadge value={i.verified ?? null} yes="Verified" no="Not verified now" />
+                </span>
+              )}
+            </li>
+          ))}
         </ol>
       )}
 
