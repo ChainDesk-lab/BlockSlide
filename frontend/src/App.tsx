@@ -30,6 +30,8 @@ import { usableUndoCredits } from "./lib/undoAvailability";
 import { useFeatureNotifications } from "./hooks/useFeatureNotifications";
 import { useFlowstateVotingContext } from "./contexts/FlowstateVotingContext";
 import { VerifyPromptModal, TelegramPromptModal } from "./components/PromptModals";
+import { useGamesStarted } from "./hooks/useGamesStarted";
+import { verificationGate, FREE_UNVERIFIED_GAMES } from "./lib/verificationGate";
 import { nextPrompt, isTelegramDue, markTelegramShown, markTelegramJoined, dismissTelegramForWeek, isNewGameStart } from "./lib/promptSequence";
 import { sounds } from "./lib/sounds";
 
@@ -186,7 +188,22 @@ export default function App() {
   // ── Game actions ───────────────────────────────────────────────────────────
   // New Game always works — no wallet required. Blockchain features (on-chain
   // score submission) activate only when wallet is connected + contract deployed.
-  const handleNewGame = () => {
+  // ── Verification gate: a few free games, then GoodDollar face verification ──
+  const { gamesStarted, refresh: refreshGamesStarted } = useGamesStarted(address);
+  const gate = verificationGate({ status: identityStatus, canSubmit: isVerifiedForSubmission, gamesStarted });
+  const [verifyRequired, setVerifyRequired] = useState<{ freeGames: number; pending: boolean } | null>(null);
+
+  const handleNewGame = async () => {
+    // Unverified players: re-read the on-chain count just before starting, then block once the
+    // free games are used up. Verified players skip this entirely.
+    if (!isVerifiedForSubmission && identityStatus !== "loading" && identityStatus !== "no-wallet") {
+      const fresh = await refreshGamesStarted();
+      const g = verificationGate({ status: identityStatus, canSubmit: false, gamesStarted: fresh ?? gamesStarted });
+      if (g.kind === "blocked") {
+        setVerifyRequired({ freeGames: FREE_UNVERIFIED_GAMES, pending: g.pending });
+        return;
+      }
+    }
     console.log(`[App] handleNewGame called, current seed=${seed ? seed.slice(0, 10) + "..." : "null"}`);
     sounds.newGame();
     reset();
@@ -284,7 +301,7 @@ export default function App() {
   const [prompt, setPrompt] = useState<"verify" | "telegram" | null>(null);
   const verifyShownRef = useRef(false);
   const [promptTick, setPromptTick] = useState(0);
-  const anyPromptOpen = prompt !== null || voteOpen;
+  const anyPromptOpen = prompt !== null || voteOpen || verifyRequired !== null;
   useEffect(() => {
     if (!address || hasOpenModal || isGameActive || anyPromptOpen) return;
     const t = setTimeout(() => {
@@ -371,6 +388,13 @@ export default function App() {
             onRefresh={refetchIdentity}
             onStarted={markIdentityPending}
           />
+        )}
+
+        {/* Unverified players: how many free games are left before verification is required. */}
+        {view === "game" && !gameEnded && gate.kind === "free" && (
+          <p className="verify-gate__hint" role="status">
+            {gate.remaining} free game{gate.remaining === 1 ? "" : "s"} left. Verify with GoodDollar to keep playing after that.
+          </p>
         )}
 
         {/* Wrong-chain only — this actually blocks onchain play */}
@@ -519,6 +543,14 @@ export default function App() {
       </main>
 
       {/* Feature Notifications — render active notifications */}
+      {verifyRequired && (
+        <VerifyPromptModal
+          required={verifyRequired}
+          verifiedElsewhere={identityStatus === "verified"}
+          onClose={() => setVerifyRequired(null)}
+          onStarted={() => { markIdentityPending(); setVerifyRequired(null); }}
+        />
+      )}
       {prompt === "verify" && (
         <VerifyPromptModal verifiedElsewhere={identityStatus === "verified"} onClose={closePrompt} onStarted={() => { markIdentityPending(); closePrompt(); }} />
       )}
