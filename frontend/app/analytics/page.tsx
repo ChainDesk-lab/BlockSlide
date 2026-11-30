@@ -20,7 +20,8 @@ import { BarChart, LineChart } from "../../src/components/stats/Charts";
 import { blockToUnix } from "../../src/lib/stats/config";
 import type { StatsSnapshot } from "../../src/lib/stats/state";
 import type { TopScore } from "../../src/lib/stats/topScores";
-import { prizePaidG } from "../../src/config/prizePayouts";
+import { usePrizePayouts } from "../../src/hooks/usePrizePayouts";
+import { paidToPlayers } from "../../src/lib/prizeDisplay";
 import {
   RANGES, type Range, describeEvent, fillDays, rangeStart, shortAddress, shortDay, sum, timeAgo,
 } from "../../src/lib/stats/analyticsView";
@@ -141,6 +142,7 @@ export default function AnalyticsPage() {
   const stats = useSource<StatsSnapshot>("/api/stats", 120_000);
   const top = useSource<TopScoresResponse>("/api/analytics/top-scores", 120_000);
   const xp = useSource<XpResponse>("/api/leaderboard?page=0");
+  const prizes = usePrizePayouts();
   const [range, setRange] = useState<Range>("30d");
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => { const t = setInterval(() => setNow(Date.now()), 60_000); return () => clearInterval(t); }, []);
@@ -189,8 +191,10 @@ export default function AnalyticsPage() {
               value={top.status === "loading" ? <Skeleton className="an-skeleton--value" /> : best ? fmt.format(best.score) : "—"}
               sub={best ? <>{best.highestTile} tile · {best.username ?? shortAddress(best.player)}</> : top.status === "error" ? "score table unavailable" : undefined}
             />
-            <Metric label="G$ paid to players" value={fmt.format(s.gDollarPaid + prizePaidG)}
-              sub={`${fmt.format(s.gDollarPaid)} in ${fmt.format(s.totals.rewardsPaid)} milestone rewards · ${fmt.format(prizePaidG)} in bounty prizes`} />
+            {(() => {
+              const paid = paidToPlayers(s.gDollarPaid, s.totals.rewardsPaid, prizes, "");
+              return <Metric label="G$ paid to players" value={paid.value} sub={paid.sub} />;
+            })()}
             <Metric label="Active wallets, 7d" value={fmt.format(s.recent.active7d)} sub={`${fmt.format(s.recent.active30d)} in 30 days`} />
             <Metric label="New wallets, 7d" value={fmt.format(s.recent.new7d)} sub={`${fmt.format(s.recent.new30d)} in 30 days`} />
             <Metric label="Usernames set" value={fmt.format(s.totals.usernamesSet)} sub="on-chain names" />

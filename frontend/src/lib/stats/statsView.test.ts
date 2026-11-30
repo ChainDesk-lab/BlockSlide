@@ -11,7 +11,6 @@ import { ANCHOR_BLOCK, ANCHOR_TIME } from "./config";
 import { STALE_WARNING_MS, catchingUp, pct, tickIndices, utcDayEvents, weekRangeLabel } from "./statsView";
 import { BarChart, LineChart, niceMax, niceStep, short } from "../../components/stats/Charts";
 import { CatchingUpNotice, CloserLook, Funnel, StatTile } from "../../components/stats/StatsPanels";
-import { prizePaidG } from "../../config/prizePayouts";
 
 const page = readFileSync(join(__dirname, "../../../app/stats/page.tsx"), "utf8");
 /** The page with comments removed: guards check what the code does, not what its comments explain. */
@@ -109,8 +108,8 @@ describe("Charts survive empty or tiny datasets", () => {
 
 describe("Units and wording", () => {
   it("G$ is shown as G$ from the payout totals; XP never appears on the page", () => {
-    expect(page).toContain('value={`${fmt.format(data.gDollarPaid + prizePaidG)} G$`}');
-    expect(prizePaidG).toBe(192_308);
+    expect(page).toContain("paidToPlayers(data.gDollarPaid, data.totals.rewardsPaid, prizes)");
+    expect(page).toContain('value={`${paid.value} G$`}');
     expect(code).not.toMatch(/\bXP\b/i); // as a word: "xp" also occurs inside other words
     expect(renderToStaticMarkup(createElement(StatTile, { label: "G$ paid to players", value: "725 G$", tone: "green" }))).toContain("stats2__tile-value--green");
   });
