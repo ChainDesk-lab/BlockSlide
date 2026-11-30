@@ -193,6 +193,25 @@ export function claimableInvitees(
   return invitees.filter((i) => !claimed[i] && played(i) && verified(i));
 }
 
+/** A referral's status as read now: each part true, false, or null when it couldn't be read. */
+export interface ReferralCheck { played: boolean | null; verified: boolean | null }
+
+/** Whether a referral is eligible now: false if either part is false, null if either is unknown. */
+export function eligibleNow(c: ReferralCheck): boolean | null {
+  if (c.played === false || c.verified === false) return false;
+  return c.played === true && c.verified === true ? true : null;
+}
+
+/** How many of a request's referrals are eligible now, not eligible now, and couldn't be checked. */
+export function recheckSummary(checks: ReferralCheck[]): { eligible: number; notEligible: number; unknown: number } {
+  const out = { eligible: 0, notEligible: 0, unknown: 0 };
+  for (const c of checks) {
+    const e = eligibleNow(c);
+    if (e === true) out.eligible++; else if (e === false) out.notEligible++; else out.unknown++;
+  }
+  return out;
+}
+
 /** What an admin signs to open the admin pages (lib/adminSession.ts). */
 export function adminLoginMessage(address: string, issuedAt: string): string {
   return `BlockSlide: admin sign-in\nWallet: ${address.toLowerCase()}\nIssued: ${issuedAt}`;

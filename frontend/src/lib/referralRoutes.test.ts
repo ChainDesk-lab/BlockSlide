@@ -383,6 +383,44 @@ describe("the owner's review", () => {
     expect(counts.payout.lastDecision).toMatchObject({ status: "paid", count: 10, amountG: 26_350 });
     expect(counts.payout.lastDecision.txHash).toBeUndefined(); // private: only in the signed list
   });
+
+  it("a pending request shows each referral's status now, next to the counts saved at request time", async () => {
+    process.env.REFERRALS_EXPORT_SECRET = OWNER_KEY;
+    const list = seedInvitees(10, 10, 10);
+    await requestPayout();
+    expect((await admin("GET")).body.requests[0].now).toEqual({ eligible: 10, notEligible: 0, unknown: 0 });
+
+    verified?.delete(list[2]); verified?.delete(list[7]); // their verification lapsed after the request
+    const r = (await admin("GET")).body.requests[0];
+    expect(r.snapshot).toMatchObject({ verified: 10, eligible: 10 });
+    expect(r.now).toEqual({ eligible: 8, notEligible: 2, unknown: 0 });
+    expect(r.count).toBe(10);
+    expect(r.amountG).toBe(26_350); // the request itself is unchanged; the admin decides
+    const off = r.invitees.filter((i: { eligibleNow: boolean | null }) => i.eligibleNow === false).map((i: { address: string }) => i.address);
+    expect(new Set(off)).toEqual(new Set([list[2], list[7]]));
+    expect(r.invitees.find((i: { address: string }) => i.address === list[2])).toMatchObject({ played: true, verified: false });
+  });
+
+  it("when verification can't be read, referrals show as unknown, never as not eligible", async () => {
+    process.env.REFERRALS_EXPORT_SECRET = OWNER_KEY;
+    seedInvitees(10, 10, 10);
+    await requestPayout();
+    verified = null;
+    const r = (await admin("GET")).body.requests[0];
+    expect(r.now).toEqual({ eligible: 0, notEligible: 0, unknown: 10 });
+    expect(r.invitees.every((i: { eligibleNow: boolean | null }) => i.eligibleNow === null)).toBe(true);
+  });
+
+  it("decided requests aren't re-checked", async () => {
+    process.env.REFERRALS_EXPORT_SECRET = OWNER_KEY;
+    seedInvitees(10, 10, 10);
+    await requestPayout();
+    const id = (await admin("GET")).body.requests[0].id;
+    await admin("POST", { id, status: "rejected" });
+    const r = (await admin("GET")).body.requests[0];
+    expect(r.now).toBeUndefined();
+    expect(r.invitees[0]).toEqual({ address: expect.any(String), username: null });
+  });
 });
 
 describe("payment safety", () => {

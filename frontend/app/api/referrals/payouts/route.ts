@@ -1,8 +1,9 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getRedis } from "../../_lib/redis";
-import { normalizeAddress, type PayoutRequest } from "../../../../src/lib/referrals";
+import { eligibleNow, normalizeAddress, recheckSummary, type PayoutRequest, type ReferralCheck } from "../../../../src/lib/referrals";
 import {
-  claimInvitees, getPayout, payoutRequests, registryUsernames, releaseInvitees, savePayout, withLock,
+  claimInvitees, getPayout, payoutRequests, playedFn, registryUsernames, releaseInvitees, savePayout,
+  verificationWithin, walletActivity, withLock,
 } from "../../../../src/lib/referralStore";
 import { adminFromRequest, adminLabel } from "../../../../src/lib/adminSession";
 import { checkPayment, paymentProblem } from "../../../../src/lib/payoutVerify";
@@ -10,7 +11,9 @@ import { checkPayment, paymentProblem } from "../../../../src/lib/payoutVerify";
 /**
  * The admins' review of referral payment requests (the /admin/payouts page uses this).
  *
- * GET  /api/referrals/payouts                    every request, pending first, newest first
+ * GET  /api/referrals/payouts                    every request, pending first, newest first. Each
+ *      pending request also carries its referrals' current played/verified status and a summary
+ *      (`now`), read at load time, next to the counts saved when the player asked (`snapshot`).
  * POST /api/referrals/payouts { id, status, txHash?, note? }
  *      status "paid": needs the payment transaction. It is checked on Celo (lib/payoutVerify.ts):
  *        it must have succeeded and sent at least the requested G$ to the payout wallet, and it
@@ -27,6 +30,8 @@ export const dynamic = "force-dynamic";
 const NO_STORE = { "Cache-Control": "no-store" };
 /** Redis hash: payment transaction hash -> the request it paid. */
 const TX_KEY = "payouts:v1:txs";
+/** How long a page load waits for GoodDollar verification before showing "couldn't check". */
+const RECHECK_BUDGET_MS = 8_000;
 const json = (body: unknown, status = 200) => NextResponse.json(body, { status, headers: NO_STORE });
 
 export async function GET(request: NextRequest) {
@@ -38,12 +43,30 @@ export async function GET(request: NextRequest) {
     (a, b) => Number(b.status === "pending") - Number(a.status === "pending") || b.createdAt - a.createdAt,
   );
   const names = await registryUsernames(client, [...new Set(requests.flatMap((r) => [r.inviter, ...r.invitees]))]);
+
+  // A pending request's referrals are re-checked on every load, so an admin sees any that have
+  // stopped being verified (or whose activity can't be read) since the player asked.
+  const pendingInvitees = [...new Set(requests.filter((r) => r.status === "pending").flatMap((r) => r.invitees))];
+  const [activity, verification] = await Promise.all([
+    walletActivity(),
+    verificationWithin(pendingInvitees, RECHECK_BUDGET_MS).catch(() => ({} as Record<string, boolean | null>)),
+  ]);
+  const played = playedFn(activity);
+  const checkOf = (i: string): ReferralCheck => ({ played: played ? played(i) : null, verified: verification[i] ?? null });
+
   return json({
-    requests: requests.map((r) => ({
-      ...r,
-      inviterUsername: names[r.inviter] ?? null,
-      invitees: r.invitees.map((i) => ({ address: i, username: names[i] ?? null })),
-    })),
+    requests: requests.map((r) => {
+      if (r.status !== "pending") {
+        return { ...r, inviterUsername: names[r.inviter] ?? null, invitees: r.invitees.map((i) => ({ address: i, username: names[i] ?? null })) };
+      }
+      const checks = r.invitees.map((i) => ({ address: i, username: names[i] ?? null, ...checkOf(i) }));
+      return {
+        ...r,
+        inviterUsername: names[r.inviter] ?? null,
+        invitees: checks.map((c) => ({ ...c, eligibleNow: eligibleNow(c) })),
+        now: recheckSummary(checks),
+      };
+    }),
     pending: requests.filter((r) => r.status === "pending").length,
     serverTime: Date.now(),
   });

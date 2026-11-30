@@ -4,7 +4,7 @@ import { EVENT_BIT } from "./stats/config";
 import type { AddrRow } from "./stats/state";
 import {
   MIN_PAYOUT_G, MIN_PAYOUT_REFERRALS, REFERRAL_REWARD_G, claimableInvitees, countByInviter, decideReferral, inviteListMessage,
-  issuedAtIsFresh, normalizeAddress, parsePayout, parseRecords, payoutAmountG, payoutNotification, payoutRequestMessage,
+  eligibleNow, issuedAtIsFresh, normalizeAddress, parsePayout, parseRecords, recheckSummary, payoutAmountG, payoutNotification, payoutRequestMessage,
   rankInviters, referralsCsv, secretMatches, startedAGame, SIGN_WINDOW_MS, type PayoutRequest,
 } from "./referrals";
 
@@ -139,5 +139,25 @@ describe("referral payments", () => {
     expect(parsePayout(JSON.stringify(req))?.id).toBe("req-1");
     expect(parsePayout("{broken")).toBeNull();
     expect(parsePayout(JSON.stringify({ id: "x" }))).toBeNull();
+  });
+});
+
+describe("re-checking a pending request's referrals", () => {
+  it("a referral counts now only if it has played and is verified; false beats unknown", () => {
+    expect(eligibleNow({ played: true, verified: true })).toBe(true);
+    expect(eligibleNow({ played: true, verified: false })).toBe(false);
+    expect(eligibleNow({ played: false, verified: true })).toBe(false);
+    expect(eligibleNow({ played: false, verified: null })).toBe(false);
+    expect(eligibleNow({ played: true, verified: null })).toBeNull();
+    expect(eligibleNow({ played: null, verified: true })).toBeNull();
+  });
+
+  it("the summary adds up to the number of referrals", () => {
+    const checks = [
+      { played: true, verified: true }, { played: true, verified: true }, { played: true, verified: false },
+      { played: true, verified: null }, { played: false, verified: null },
+    ];
+    expect(recheckSummary(checks)).toEqual({ eligible: 2, notEligible: 2, unknown: 1 });
+    expect(recheckSummary([])).toEqual({ eligible: 0, notEligible: 0, unknown: 0 });
   });
 });
