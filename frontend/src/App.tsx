@@ -194,11 +194,12 @@ export default function App() {
   const [verifyRequired, setVerifyRequired] = useState<{ freeGames: number; pending: boolean } | null>(null);
 
   const handleNewGame = async () => {
-    // Unverified players: re-read the on-chain count just before starting, then block once the
-    // free games are used up. Verified players skip this entirely.
+    // Unverified players: re-read the count just before starting (waiting at most ~3 s), then
+    // block once the free games are used up. A read that fails or times out is unknown, and
+    // unknown never blocks, even if an older count is cached. Verified players skip this.
     if (!isVerifiedForSubmission && identityStatus !== "loading" && identityStatus !== "no-wallet") {
       const fresh = await refreshGamesStarted();
-      const g = verificationGate({ status: identityStatus, canSubmit: false, gamesStarted: fresh ?? gamesStarted });
+      const g = verificationGate({ status: identityStatus, canSubmit: false, gamesStarted: fresh });
       if (g.kind === "blocked") {
         setVerifyRequired({ freeGames: FREE_UNVERIFIED_GAMES, pending: g.pending });
         return;
