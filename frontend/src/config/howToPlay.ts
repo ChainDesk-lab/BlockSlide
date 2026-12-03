@@ -9,7 +9,7 @@ export interface GuideSection {
   title: string;
 }
 
-/** The nine sections of the guide, in order (Figma frame 6). */
+/** The ten sections of the guide, in order (Figma frame 6, plus Invite Friends). */
 export const GUIDE_SECTIONS: GuideSection[] = [
   { id: "what-is-blockslide", title: "What is BlockSlide?" },
   { id: "how-to-play", title: "How to Play" },
@@ -19,6 +19,7 @@ export const GUIDE_SECTIONS: GuideSection[] = [
   { id: "verification", title: "Verification and GoodDollar" },
   { id: "bounties", title: "Bounties" },
   { id: "your-profile", title: "Your Profile" },
+  { id: "invite-friends", title: "Invite Friends" },
   { id: "community", title: "Join the Community" },
 ];
 

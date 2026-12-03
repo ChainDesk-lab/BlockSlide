@@ -11,10 +11,10 @@ import { celo } from "viem/chains";
 import { getRedis } from "../../app/api/_lib/redis";
 import { getVerifications } from "../../app/api/_lib/verification";
 import { loadState } from "./stats/store";
-import type { AddrRow } from "./stats/state";
+import type { AddrRow, SessionLog } from "./stats/state";
 import {
-  CLAIMED_KEY, PAYOUTS_KEY, REFERRALS_KEY, decideReferral, parsePayout, parseRecords, startedAGame,
-  type PayoutRequest, type ReferralOutcome, type ReferralRecord,
+  CLAIMED_KEY, PAYOUTS_KEY, REFERRALS_KEY, decideReferral, parsePayout, parseRecords, referralProgress, startedAGame,
+  type PayoutRequest, type ReferralOutcome, type ReferralProgress, type ReferralRecord,
 } from "./referrals";
 
 const REGISTRY_KEY = "players:registry";
@@ -22,15 +22,29 @@ const ACTIVITY_TTL_MS = 60_000;
 
 type Redis = NonNullable<Awaited<ReturnType<typeof getRedis>>>;
 
-let activity: { at: number; addrs: Record<string, AddrRow> } | null = null;
+let activity: { at: number; addrs: Record<string, AddrRow>; sessions: SessionLog | null } | null = null;
+
+async function activitySnapshot(): Promise<typeof activity> {
+  if (activity && Date.now() - activity.at < ACTIVITY_TTL_MS) return activity;
+  const load = await loadState();
+  if (load.status !== "ok") return activity;
+  activity = { at: Date.now(), addrs: load.state.addrs, sessions: load.state.sessions ?? null };
+  return activity;
+}
 
 /** Every wallet active on the game contract, or null when the stats store can't be read. */
 export async function walletActivity(): Promise<Record<string, AddrRow> | null> {
-  if (activity && Date.now() - activity.at < ACTIVITY_TTL_MS) return activity.addrs;
-  const load = await loadState();
-  if (load.status !== "ok") return activity?.addrs ?? null;
-  activity = { at: Date.now(), addrs: load.state.addrs };
-  return activity.addrs;
+  return (await activitySnapshot())?.addrs ?? null;
+}
+
+/** The aggregate's per-wallet game starts (stats/state.ts SessionLog), or null when it can't be read yet. */
+export async function sessionLog(): Promise<SessionLog | null> {
+  return (await activitySnapshot())?.sessions ?? null;
+}
+
+/** Each referral's progress under the referral rules, read from the session log. */
+export function progressFn(records: Record<string, ReferralRecord>, log: SessionLog | null, now = Date.now()): (invitee: string) => ReferralProgress {
+  return (invitee) => referralProgress(invitee, records[invitee]?.at ?? now, log, now);
 }
 
 /**

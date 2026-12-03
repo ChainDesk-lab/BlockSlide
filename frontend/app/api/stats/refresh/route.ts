@@ -58,12 +58,14 @@ export async function GET(req: Request) {
     if (refresh.status === "failed") {
       return NextResponse.json({ error: refresh.error }, { status: 500 });
     }
-    const { head, result, save, state } = refresh;
+    const { head, result, save, state, backfill } = refresh;
     return NextResponse.json({
       head,
       checkpointBlock: state.checkpointBlock,
       blocksBehind: head - state.checkpointBlock,
       ...result,
+      // Session history for the referral rules, filled back to 14 Nov a few chunks per refresh.
+      sessionLog: backfill,
       save,
     });
   } catch (err) {

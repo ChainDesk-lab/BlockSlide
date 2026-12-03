@@ -2,25 +2,29 @@ import { NextRequest, NextResponse } from "next/server";
 import { randomUUID } from "crypto";
 import { getRedis } from "../../_lib/redis";
 import {
-  MIN_PAYOUT_REFERRALS, REFERRAL_REWARD_G, claimableInvitees, countByInviter, issuedAtIsFresh, normalizeAddress,
-  payoutAmountG, payoutNotification, payoutRequestMessage, type PayoutRequest,
+  MAX_PAID_REFERRALS, MIN_PAYOUT_REFERRALS, PAID_WINDOW_DAYS, REFERRAL_REWARD_G, REFERRAL_RULE_TEXT,
+  REQUEST_EVERY_DAYS, RULES_VERSION, claimableInvitees, countByInviter, issuedAtIsFresh, normalizeAddress,
+  payoutAmountG, payoutNotification, payoutRequestMessage, requestLimit, type PayoutRequest,
 } from "../../../../src/lib/referrals";
 import {
-  allReferrals, claimedInvitees, payoutRequests, playedFn, registryUsernames, releaseInvitees, reserveInvitees, savePayout,
-  verificationOf, verifyWalletSignature, walletActivity, withInviterLock,
+  allReferrals, claimedInvitees, payoutRequests, playedFn, progressFn, registryUsernames, releaseInvitees, reserveInvitees, savePayout,
+  sessionLog, verificationOf, verifyWalletSignature, walletActivity, withInviterLock,
 } from "../../../../src/lib/referralStore";
 import { notifyOwner } from "../../../../src/lib/notify";
 
 /**
  * POST /api/referrals/payout  { address, payTo, issuedAt, signature }
  *
- * A player asks to be paid for their referrals (rules in src/lib/referrals.ts): every referral that
- * has played, is GoodDollar-verified and isn't in a pending or paid request, at REFERRAL_REWARD_G
+ * A player asks to be paid for their referrals (rules in src/lib/referrals.ts): referrals that count
+ * (GoodDollar-verified, and REFERRAL_MIN_GAMES games on REFERRAL_MIN_DAYS days from
+ * REFERRAL_WAIT_HOURS after joining) and aren't in a pending or paid request, at REFERRAL_REWARD_G
  * each, from MIN_PAYOUT_REFERRALS of them. The player signs payoutRequestMessage, which names the
  * wallet to be paid, so nobody can request a payment for someone else's referrals or redirect it.
  *
- * The request is saved before the owner is told (Telegram), then reviewed and paid by hand.
- * One pending request per player at a time.
+ * Limits (requestLimit): one pending request at a time, one request every REQUEST_EVERY_DAYS days,
+ * and at most MAX_PAID_REFERRALS paid referrals in PAID_WINDOW_DAYS days; a request takes the
+ * oldest referrals that count, up to the room left. The request is saved under RULES_VERSION before
+ * the owner is told (Telegram), then reviewed by hand, and may be refused.
  */
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -29,6 +33,8 @@ const NO_STORE = { "Cache-Control": "no-store" };
 const SITE_URL = (process.env.NEXT_PUBLIC_APP_URL || "https://blockslide.app").replace(/\/+$/, "");
 const fail = (status: number, error: string, message: string, extra: Record<string, unknown> = {}) =>
   NextResponse.json({ error, message, ...extra }, { status, headers: NO_STORE });
+const dateText = (ms: number) => new Date(ms).toLocaleString("en-GB", { day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit", timeZone: "UTC" }) + " UTC";
+
 
 export async function POST(request: NextRequest) {
   const body = (await request.json().catch(() => ({}))) as { address?: string; payTo?: string; issuedAt?: string; signature?: string };
@@ -57,42 +63,62 @@ export async function POST(request: NextRequest) {
     if (requests.some((r) => r.inviter === address && r.status === "pending")) {
       return fail(409, "pending", "You already have a payment request waiting for review.");
     }
+    const now = Date.now();
+    const limit = requestLimit(address, requests, now);
+    if (limit.blocked?.reason === "cooldown") {
+      return fail(409, "too_soon",
+        `You can request a payment once every ${REQUEST_EVERY_DAYS} days. You can request again from ${dateText(limit.blocked.until)}.`,
+        { retryAt: limit.blocked.until });
+    }
+    if (limit.blocked?.reason === "cap") {
+      return fail(409, "limit",
+        `You can be paid for at most ${MAX_PAID_REFERRALS} referrals in ${PAID_WINDOW_DAYS} days. You can request again from ${dateText(limit.blocked.until)}.`,
+        { retryAt: limit.blocked.until });
+    }
 
     const records = await allReferrals(client);
-    const played = playedFn(await walletActivity());
+    const [activity, log] = await Promise.all([walletActivity(), sessionLog()]);
+    const played = playedFn(activity);
     if (!played) return fail(503, "unavailable", "Your referrals can't be checked right now. Please try again shortly.");
+    const progress = progressFn(records, log, now);
+    const qualified = (i: string) => progress(i).qualified === true;
     const invitees = Object.keys(records).filter((i) => records[i].referrer === address);
     const [v, claimed] = await Promise.all([verificationOf(invitees), claimedInvitees(client)]);
     const isVerified = (i: string) => v[i] === true;
-    const claimable = claimableInvitees(invitees, played, isVerified, claimed);
+    // Oldest referrals first, as many as the 30-day limit leaves room for.
+    const claimable = claimableInvitees(invitees, qualified, isVerified, claimed).sort((a, b) => records[a].at - records[b].at);
     if (claimable.length < MIN_PAYOUT_REFERRALS) {
+      const unknown = invitees.filter((i) => !claimed[i] && v[i] !== false && progress(i).qualified === null).length;
       return fail(409, "not_enough",
-        `You need at least ${MIN_PAYOUT_REFERRALS} referrals who have played and are verified before you can request a payment. You have ${claimable.length}.`,
-        { eligible: claimable.length, needed: MIN_PAYOUT_REFERRALS });
+        `You need at least ${MIN_PAYOUT_REFERRALS} referrals that count before you can request a payment. You have ${claimable.length}. ${REFERRAL_RULE_TEXT}` +
+        (unknown ? ` ${unknown} of your referrals can't be checked yet; please try again later.` : ""),
+        { eligible: claimable.length, needed: MIN_PAYOUT_REFERRALS, unknown });
     }
+    const included = claimable.slice(0, limit.room);
 
-    const c = countByInviter(Object.fromEntries(invitees.map((i) => [i, records[i]])), played, isVerified).get(address);
+    const c = countByInviter(Object.fromEntries(invitees.map((i) => [i, records[i]])), played, isVerified, qualified).get(address);
     const req: PayoutRequest = {
       id: randomUUID(),
       inviter: address,
       payTo,
-      invitees: claimable,
-      count: claimable.length,
-      amountG: payoutAmountG(claimable.length),
+      invitees: included,
+      count: included.length,
+      amountG: payoutAmountG(included.length),
       rewardPerReferralG: REFERRAL_REWARD_G,
       status: "pending",
-      createdAt: Date.now(),
+      createdAt: now,
       snapshot: { joined: c?.joined ?? 0, played: c?.played ?? 0, verified: c?.verified ?? 0, eligible: c?.eligible ?? 0 },
+      rules: RULES_VERSION,
     };
     // Reserve the referrals before the request exists, so a request can never be saved (and later
     // paid) while its referrals still look unrequested; undo the reservation if the save fails.
-    if (!(await reserveInvitees(client, claimable, req.id))) {
+    if (!(await reserveInvitees(client, included, req.id))) {
       return fail(409, "busy", "Some of these referrals were just included in another request. Please refresh and try again.");
     }
     try {
       await savePayout(client, req);
     } catch (e) {
-      await releaseInvitees(client, claimable).catch(() => {});
+      await releaseInvitees(client, included).catch(() => {});
       throw e;
     }
     return req;

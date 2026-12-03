@@ -10,9 +10,16 @@ export interface PayoutSummary {
   rewardPerReferralG: number;
   minReferrals: number;
   minAmountG: number;
-  /** Referrals that have played, are verified and aren't in a pending or paid request. */
+  /**
+   * Referrals that count (verified, with enough games on enough days after the wait) and aren't in a
+   * pending or paid request, up to what the 30-day limit leaves room for.
+   */
   available: number;
   availableAmountG: number;
+  /** Why a request can't be made now, and from when it can (`until`, ms). null when it can. */
+  blocked: { reason: "cooldown" | "cap"; until: number } | null;
+  /** The referral rules, for the rule text. */
+  rules: { minGames: number; minDays: number; waitHours: number; requestEveryDays: number; maxPaidReferrals: number; paidWindowDays: number };
   pending: { id: string; count: number; amountG: number; createdAt: number } | null;
   paid: { count: number; amountG: number };
   lastDecision: { status: PayoutStatus; count: number; amountG: number; decidedAt: number | null } | null;
@@ -22,7 +29,7 @@ export interface InviteCounts {
   joined: number;
   played: number | null;
   verified: number | null;
-  /** Played AND verified. */
+  /** Referrals that count: verified, with enough games on enough days after the wait. */
   eligible: number | null;
   payout: PayoutSummary;
 }
@@ -37,6 +44,11 @@ export interface PayoutDetails { status: PayoutStatus; payTo: string; txHash: st
 export interface Invitee {
   address: string; username: string | null; joinedAt: string;
   played: boolean | null; verified: boolean | null; payout: PayoutStatus | null;
+  /** Games started from `countsFrom` (48 hours after joining) and on how many UTC days. */
+  games: number; days: number;
+  /** Has the games and days to count (verification is separate); null when it can't be read yet. */
+  qualified: boolean | null;
+  countsFrom: string;
 }
 
 async function getJson<T>(url: string): Promise<T> {

@@ -9,8 +9,9 @@ import { useSigner } from "../../../src/hooks/useSigner";
 import { useContractPublicClient } from "../../../src/hooks/useContractData";
 import { isAdminWallet } from "../../../src/config/admins";
 import { G_DOLLAR_ADDRESS } from "../../../src/lib/constants";
-import { adminLoginMessage } from "../../../src/lib/referrals";
+import { REFERRAL_MIN_DAYS, REFERRAL_MIN_GAMES, REFERRAL_WAIT_HOURS, RULES_VERSION, adminLoginMessage } from "../../../src/lib/referrals";
 import { isUserRejection } from "../../../src/hooks/useReferrals";
+import { FundingCheck } from "./FundingCheck";
 import "../../../src/styles/admin.css";
 
 /**
@@ -20,6 +21,8 @@ import "../../../src/styles/admin.css";
  * (/api/admin/session) for a 12-hour session kept in this tab. While open, the page checks for new
  * requests every POLL_MS and alerts on new ones (banner, chime, tab title, desktop notification if
  * allowed); Telegram covers the admins when it's closed.
+ *
+ * Each pending request also shows who sent CELO to its wallets (FundingCheck), as a warning only.
  *
  * Paying: the admin sends the exact G$ amount to the player's payout wallet from their own wallet,
  * or pastes a payment made elsewhere. Either way the server checks the transaction on Celo before
@@ -31,8 +34,13 @@ interface AdminRequest {
   inviter: string;
   inviterUsername: string | null;
   payTo: string;
-  /** Pending requests also carry each referral's status as read on this load. */
-  invitees: { address: string; username: string | null; played?: boolean | null; verified?: boolean | null; eligibleNow?: boolean | null }[];
+  /** Pending requests also carry each referral's status as read on this load; `qualified`, `games` and `days` only under the current rules. */
+  invitees: {
+    address: string; username: string | null; played?: boolean | null; verified?: boolean | null; eligibleNow?: boolean | null;
+    qualified?: boolean | null; games?: number; days?: number;
+  }[];
+  /** The referral rules the request was made under (lib/referrals.ts RULES_VERSION); absent for requests made before rules were versioned. */
+  rules?: number;
   /** Pending only: how many referrals are eligible now, not eligible now, and couldn't be checked. */
   now?: { eligible: number; notEligible: number; unknown: number };
   count: number;
@@ -78,16 +86,31 @@ function CheckBadge({ value, yes, no }: { value: boolean | null; yes: string; no
   return <span className={`admin__check admin__check--${kind}`}>{value === true ? yes : value === false ? no : "Couldn't check"}</span>;
 }
 
-/** The re-check of a pending request's referrals, next to the counts saved when the player asked. */
-function RecheckNote({ now, count, rewardG }: { now: { eligible: number; notEligible: number; unknown: number }; count: number; rewardG: number }) {
+/** Games and days counted after the 48-hour wait, under the current rules. */
+function progressText(i: ReviewInvitee): string {
+  const games = i.games ?? 0, days = i.days ?? 0;
+  return `${games} ${games === 1 ? "game" : "games"} on ${days} ${days === 1 ? "day" : "days"}`;
+}
+
+/**
+ * The re-check of a pending request's referrals, next to the counts saved when the player asked.
+ * `current`: made under the current rules, so re-checked on them; older requests keep played + verified.
+ */
+function RecheckNote({ now, count, rewardG, current }: { now: { eligible: number; notEligible: number; unknown: number }; count: number; rewardG: number; current: boolean }) {
   if (now.notEligible === 0 && now.unknown === 0) {
-    return <p className="admin__recheck admin__recheck--ok">Checked now: all {count} referrals have still played and are still verified.</p>;
+    return (
+      <p className="admin__recheck admin__recheck--ok">
+        {current
+          ? `Checked now: all ${count} referrals still count: verified, with ${REFERRAL_MIN_GAMES}+ games on ${REFERRAL_MIN_DAYS}+ days after their ${REFERRAL_WAIT_HOURS}-hour wait.`
+          : `Checked now: all ${count} referrals have still played and are still verified (made under the earlier rules).`}
+      </p>
+    );
   }
   return (
     <div className={`admin__recheck ${now.notEligible > 0 ? "admin__recheck--warn" : ""}`} role="status">
       <p>
         <strong>Checked now: {now.eligible} of {count} referrals are still eligible.</strong>
-        {now.notEligible > 0 && <> {now.notEligible} {now.notEligible === 1 ? "is" : "are"} no longer played and verified (worth {g(now.notEligible * rewardG)} G$).</>}
+        {now.notEligible > 0 && <> {now.notEligible} {now.notEligible === 1 ? "is" : "are"} no longer {current ? "counted under the current rules" : "played and verified"} (worth {g(now.notEligible * rewardG)} G$).</>}
         {now.unknown > 0 && <> {now.unknown} couldn&apos;t be checked right now; the page tries again on its next refresh.</>}
       </p>
       {now.notEligible > 0 && (
@@ -314,7 +337,7 @@ export default function AdminPayoutsPage() {
             {requests === null && !error && <p className="admin__hint">Loading…</p>}
             {requests !== null && shown.length === 0 && <p className="card admin__empty">{filter === "pending" ? "No requests waiting for review." : "No requests yet."}</p>}
             <ul className="admin__list">
-              {shown.map((r) => <RequestCard key={r.id} r={r} admin={address as string} onDecide={decide} />)}
+              {shown.map((r) => <RequestCard key={r.id} r={r} admin={address as string} token={session?.token ?? ""} onDecide={decide} />)}
             </ul>
           </>
         )}
@@ -329,9 +352,11 @@ type PayState =
   | { step: "mining"; hash: string } | { step: "checking"; hash: string }
   | { step: "error"; message: string; hash?: string };
 
-function RequestCard({ r, admin, onDecide }: {
+function RequestCard({ r, admin, token, onDecide }: {
   r: AdminRequest;
   admin: string;
+  /** The admin session, for the funding check. */
+  token: string;
   onDecide: (id: string, s: "paid" | "rejected", tx: string, note: string) => Promise<string | null>;
 }) {
   const publicClient = useContractPublicClient();
@@ -350,6 +375,13 @@ function RequestCard({ r, admin, onDecide }: {
   const amountWei = BigInt(r.amountG) * 10n ** 18n;
   const txOk = /^0x[0-9a-fA-F]{64}$/.test(tx.trim());
   const s = r.snapshot;
+  const current = r.rules === RULES_VERSION;
+  const nameOf = (a: string) => {
+    const lower = a.toLowerCase();
+    if (lower === r.inviter.toLowerCase()) return `${r.inviterUsername ?? short(r.inviter)} (the referrer)`;
+    const i = r.invitees.find((x) => x.address.toLowerCase() === lower);
+    return i ? (i.username ?? short(i.address)) : short(a);
+  };
 
   useEffect(() => {
     if (r.status !== "pending" || !publicClient) return;
@@ -441,10 +473,11 @@ function RequestCard({ r, admin, onDecide }: {
         <div><dt>Joined</dt><dd>{g(s.joined)}</dd></div>
         <div><dt>Played</dt><dd>{g(s.played)}</dd></div>
         <div><dt>Verified</dt><dd>{g(s.verified)}</dd></div>
-        <div><dt>Played + verified</dt><dd>{g(s.eligible)}</dd></div>
+        <div><dt>{current ? "Counted" : "Played + verified"}</dt><dd>{g(s.eligible)}</dd></div>
       </dl>
 
-      {r.now && <RecheckNote now={r.now} count={r.count} rewardG={r.rewardPerReferralG} />}
+      {r.now && <RecheckNote now={r.now} count={r.count} rewardG={r.rewardPerReferralG} current={current} />}
+      {r.status === "pending" && token && <FundingCheck id={r.id} token={token} count={r.count} name={nameOf} />}
 
       <button type="button" className="admin__link" aria-expanded={showInvitees} onClick={() => setShowInvitees((v) => !v)}>
         {showInvitees ? "Hide" : "Show"} the {r.count} referrals in this request
@@ -457,7 +490,9 @@ function RequestCard({ r, admin, onDecide }: {
               <Link href={`/profile/${i.address}`} title={i.address}>{i.username ?? short(i.address)}</Link>
               {r.now && (
                 <span className="admin__checks">
-                  <CheckBadge value={i.played ?? null} yes="Played" no="Not played" />
+                  {current
+                    ? <CheckBadge value={i.qualified ?? null} yes={progressText(i)} no={progressText(i)} />
+                    : <CheckBadge value={i.played ?? null} yes="Played" no="Not played" />}
                   <CheckBadge value={i.verified ?? null} yes="Verified" no="Not verified now" />
                 </span>
               )}
