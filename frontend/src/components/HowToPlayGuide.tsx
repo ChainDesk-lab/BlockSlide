@@ -1,6 +1,7 @@
 import Link from "next/link";
 import type { ReactNode } from "react";
 import { COMMUNITY, CONTROLS, GUIDE_SECTIONS, RULES } from "../config/howToPlay";
+import { REFERRAL_REVIEW_TEXT, REFERRAL_RULES } from "../lib/referrals";
 
 /**
  * How to Play (Figma frame 6). Presentational: the page passes live prices and the bounty
@@ -206,7 +207,14 @@ export function GuideContent({ prices, undoEnabled, bountyStatus }: {
         </ul>
       </Section>
 
-      <Section index={8} lede="Stay connected for game updates, tips and bounty announcements.">
+      <Section index={8} lede="Share the invite link on your profile. When friends join through it and keep playing, you earn G$.">
+        <ul className="htp2__rules">
+          {REFERRAL_RULES.filter((r) => r !== REFERRAL_REVIEW_TEXT).map((r) => <li key={r}>{r}</li>)}
+        </ul>
+        <Note>{REFERRAL_REVIEW_TEXT}</Note>
+      </Section>
+
+      <Section index={9} lede="Stay connected for game updates, tips and bounty announcements.">
         <div className="htp2__grid htp2__grid--3">
           {COMMUNITY.map((c) => (
             <a key={c.label} href={c.href} target="_blank" rel="noopener noreferrer" className="htp2__fact htp2__fact--link">

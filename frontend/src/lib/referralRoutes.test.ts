@@ -6,10 +6,10 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
 import { privateKeyToAccount } from "viem/accounts";
-import { EVENT_BIT } from "./stats/config";
+import { EVENT_BIT, unixToBlock } from "./stats/config";
 import type { AddrRow } from "./stats/state";
 import { encodeAbiParameters, encodeEventTopics, erc20Abi } from "viem";
-import { CLAIMED_KEY, PAYOUTS_KEY, REFERRALS_KEY, adminLoginMessage, inviteListMessage, payoutRequestMessage } from "./referrals";
+import { CLAIMED_KEY, PAYOUTS_KEY, REFERRALS_KEY, adminLoginMessage, inviteListMessage, payoutRequestMessage, type PayoutRequest } from "./referrals";
 import { G_DOLLAR_ADDRESS } from "./constants";
 
 // Well-known Hardhat dev keys: throwaway, never real funds.
@@ -69,9 +69,36 @@ vi.mock("../../app/api/_lib/verification", () => ({
 
 const row = (events: string[]): AddrRow => [1, 1, events.length, 0, events.reduce((m, e) => m | (1 << EVENT_BIT[e]), 0), "0"];
 let addrs: Record<string, AddrRow> | null = {};
+/** The aggregate's session log (game-start blocks per wallet); null = the aggregate has none yet. */
+let sessions: Record<string, number[]> | null = {};
+/** First block the session log covers; 0 = all history. */
+let sessionsFrom = 0;
 vi.mock("./stats/store", () => ({
-  loadState: async () => (addrs ? { status: "ok", state: { addrs }, raw: "" } : { status: "unavailable", detail: "down" }),
+  loadState: async () => (addrs
+    ? { status: "ok", state: { addrs, ...(sessions ? { sessions: { coveredFrom: sessionsFrom, throughBlock: 0, wallets: sessions } } : {}) }, raw: "" }
+    : { status: "unavailable", detail: "down" }),
 }));
+
+const HOUR = 3_600_000;
+const DAY = 24 * HOUR;
+/** When seeded referrals joined: ten days ago, so their 48-hour wait is long over. */
+let JOINED = Date.now() - 10 * DAY;
+/** Game starts for `wallet` at these times (ms). */
+function games(wallet: string, ...at: number[]) {
+  const log = (sessions ??= {});
+  log[wallet] = [...(log[wallet] ?? []), ...at.map((ms) => unixToBlock(Math.floor(ms / 1000)))].sort((a, b) => a - b);
+}
+/** Three games on two different days, all after the 48-hour wait from `joinedAt`. */
+const qualify = (wallet: string, joinedAt: number) => games(wallet, joinedAt + 3 * DAY, joinedAt + 3 * DAY + HOUR, joinedAt + 4 * DAY);
+/** Moves every saved request `days` into the past, as if it had been made (and decided) that long ago. */
+function ageRequests(days: number) {
+  for (const [id, json] of h(PAYOUTS_KEY)) {
+    const r = JSON.parse(json);
+    r.createdAt -= days * DAY;
+    if (r.decidedAt) r.decidedAt -= days * DAY;
+    h(PAYOUTS_KEY).set(id, JSON.stringify(r));
+  }
+}
 // Usernames aren't submitted in these tests, so the on-chain name check never runs; signature checks
 // for smart-contract wallets report false.
 vi.mock("viem", async (orig) => ({
@@ -107,6 +134,9 @@ beforeEach(() => {
   receipts.clear();
   process.env.NEXT_PUBLIC_ADMIN_WALLETS = INVITER.address; // a test admin whose key the tests hold
   addrs = { [INVITER_ADDR]: row(["SessionStarted", "ScoreSubmitted"]), [OLD_ON_CHAIN]: row(["UsernameSet"]) };
+  sessions = {};
+  sessionsFrom = 0;
+  JOINED = Date.now() - 10 * DAY;
   delete process.env.REFERRALS_EXPORT_SECRET;
 });
 
@@ -157,16 +187,19 @@ describe("recording at sign-in", () => {
 });
 
 describe("public counts", () => {
-  it("joined counts every recorded invite; played only those who started a game", async () => {
+  it("joined counts every recorded invite; played only those who started a game; eligible follows the referral rules", async () => {
     await signIn(NEW_1, INVITER.address);
     await signIn(NEW_2, INVITER.address);
     addrs = { ...addrs, [NEW_1]: row(["SessionStarted"]) };
+    games(NEW_1, Date.now() - HOUR); // played just now, inside the 48-hour wait
     vi.resetModules(); // drop the cached wallet activity
     const { GET } = await import("../../app/api/referrals/route");
     verified = new Set([NEW_1, NEW_2]);
     const one = await (await GET(req(`http://localhost/api/referrals?address=${INVITER.address}`))).json();
-    expect(one).toMatchObject({ address: INVITER_ADDR, joined: 2, played: 1, verified: 2, eligible: 1 });
-    expect(one.payout).toMatchObject({ rewardPerReferralG: 2635, minReferrals: 10, minAmountG: 26350, available: 1, pending: null });
+    // joined, played and verified are display counts, unchanged by the rules; neither referral counts yet
+    expect(one).toMatchObject({ address: INVITER_ADDR, joined: 2, played: 1, verified: 2, eligible: 0 });
+    expect(one.payout).toMatchObject({ rewardPerReferralG: 2635, minReferrals: 10, minAmountG: 26350, available: 0, pending: null, blocked: null });
+    expect(one.payout.rules).toEqual({ minGames: 3, minDays: 2, waitHours: 48, requestEveryDays: 7, maxPaidReferrals: 20, paidWindowDays: 30 });
     const top = await (await GET(req("http://localhost/api/referrals"))).json();
     expect(top.top).toEqual([{ address: INVITER_ADDR, username: null, joined: 2, played: 1, verified: 2 }]);
     expect(top.totals).toEqual({ inviters: 1, joined: 2, played: 1, verified: 2 });
@@ -197,7 +230,9 @@ describe("the invitee list is shown only to the inviter", () => {
     const { status, body } = await list(INVITER, INVITER.address);
     expect(status).toBe(200);
     expect(body.invitees).toHaveLength(1);
-    expect(body.invitees[0]).toMatchObject({ address: NEW_1, played: false, verified: false, payout: null });
+    expect(body.invitees[0]).toMatchObject({ address: NEW_1, played: false, verified: false, payout: null, games: 0, days: 0, qualified: false });
+    // games count from 48 hours after joining
+    expect(Date.parse(body.invitees[0].countsFrom) - Date.parse(body.invitees[0].joinedAt)).toBe(48 * HOUR);
   });
 
   it("refuses someone else's signature for the inviter's wallet", async () => {
@@ -238,12 +273,20 @@ describe("owner export", () => {
 
 // ── Referral payments ─────────────────────────────────────────────────────────
 
-/** n invitees of INVITER recorded directly; `playedN` of them started a game, `verifiedN` are verified (both from the start). */
-function seedInvitees(n: number, playedN: number, verifiedN: number): string[] {
-  const list = Array.from({ length: n }, (_, i) => `0x${(0xd000 + i).toString(16).padStart(40, "0")}`);
+/**
+ * n invitees of INVITER, recorded directly ten days ago (one ms apart, oldest first). The first
+ * `playedN` started a game; of those, the first `qualifiedN` have the games the rules ask for (3
+ * on 2 days after the wait) and the rest played once. The first `verifiedN` are verified.
+ */
+function seedInvitees(n: number, playedN: number, verifiedN: number, qualifiedN = playedN, start = 0): string[] {
+  const list = Array.from({ length: n }, (_, i) => `0x${(0xd000 + start + i).toString(16).padStart(40, "0")}`);
   list.forEach((a, i) => {
-    h(REFERRALS_KEY).set(a, JSON.stringify({ referrer: INVITER_ADDR, at: 1_000 + i }));
-    if (i < playedN) (addrs as Record<string, AddrRow>)[a] = row(["SessionStarted"]);
+    const at = JOINED + start + i;
+    h(REFERRALS_KEY).set(a, JSON.stringify({ referrer: INVITER_ADDR, at }));
+    if (i < playedN) {
+      (addrs as Record<string, AddrRow>)[a] = row(["SessionStarted"]);
+      if (i < qualifiedN) qualify(a, at); else games(a, at + 3 * DAY);
+    }
     if (i < verifiedN) verified?.add(a);
   });
   return list;
@@ -266,12 +309,13 @@ async function admin(method: "GET" | "POST", body?: unknown, key = OWNER_KEY) {
 }
 
 describe("requesting a referral payment", () => {
-  it("needs 10 referrals that have played AND are verified; fewer gets a clear message", async () => {
-    seedInvitees(15, 15, 9); // 9 played and verified
+  it("needs 10 referrals that count; fewer gets a clear message with the rules", async () => {
+    seedInvitees(15, 15, 9); // 9 count
     const { status, body } = await requestPayout();
     expect(status).toBe(409);
-    expect(body).toMatchObject({ error: "not_enough", eligible: 9, needed: 10 });
-    expect(body.message).toMatch(/at least 10 referrals who have played and are verified/);
+    expect(body).toMatchObject({ error: "not_enough", eligible: 9, needed: 10, unknown: 0 });
+    expect(body.message).toMatch(/at least 10 referrals that count/);
+    expect(body.message).toContain("verified with GoodDollar and has played at least 3 games on at least 2 different days, starting 48 hours after they joined");
     expect(h(PAYOUTS_KEY).size).toBe(0);
   });
 
@@ -291,14 +335,14 @@ describe("requesting a referral payment", () => {
     expect(status).toBe(200);
     expect(body.request).toMatchObject({ count: 12, amountG: 31_620, payTo, status: "pending" });
     const saved = JSON.parse([...h(PAYOUTS_KEY).values()][0]);
-    expect(saved).toMatchObject({ inviter: INVITER_ADDR, payTo, count: 12, snapshot: { joined: 20, played: 15, verified: 12, eligible: 12 } });
+    expect(saved).toMatchObject({ inviter: INVITER_ADDR, payTo, count: 12, snapshot: { joined: 20, played: 15, verified: 12, eligible: 12 }, rules: 2 });
     expect(new Set(saved.invitees)).toEqual(new Set(list.slice(0, 12)));
     expect(h(CLAIMED_KEY).size).toBe(12);
     expect(sent).toHaveLength(1);
     expect(sent[0].url).toBe("https://api.telegram.org/botbot-token/sendMessage");
     expect(sent[0].body.chat_id).toBe("-100123");
     expect(sent[0].body.text).toContain("31,620 G$ (12 × 2,635 G$)");
-    expect(sent[0].body.text).toContain("20 joined · 15 played · 12 verified · 12 played and verified");
+    expect(sent[0].body.text).toContain("20 joined · 15 played · 12 verified · 12 count (verified, 3+ games on 2+ days after 48 h)");
   });
 
   it("one pending request at a time, and the profile shows it", async () => {
@@ -362,6 +406,8 @@ describe("the owner's review", () => {
     expect(rejected.body.request).toMatchObject({ status: "rejected", note: "duplicate wallets" });
     expect(h(CLAIMED_KEY).size).toBe(0);
     expect((await admin("POST", { id, status: "paid", txHash: payment(txh(1), [{ to: INVITER.address, g: 26_350n }]) })).status).toBe(409); // already decided
+    expect((await requestPayout()).body.error).toBe("too_soon"); // one request every 7 days, even after a rejection
+    ageRequests(7);
     expect((await requestPayout()).status).toBe(200);
   });
 
@@ -374,6 +420,8 @@ describe("the owner's review", () => {
     expect((await admin("POST", { id, status: "paid", txHash: "0x123" })).status).toBe(400);
     expect((await admin("POST", { id, status: "paid" })).status).toBe(400); // proof of payment is required
     expect((await admin("POST", { id, status: "paid", txHash: tx })).body.request).toMatchObject({ status: "paid", txHash: tx });
+    expect((await requestPayout()).body.error).toBe("too_soon");
+    ageRequests(7);
     const next = await requestPayout();
     expect(next.status).toBe(409);
     expect(next.body.eligible).toBe(0);
@@ -449,6 +497,7 @@ describe("payment safety", () => {
     const id = (await admin("GET")).body.requests[0].id;
     await admin("POST", { id, status: "paid", txHash: payment(txh(2), [{ to: INVITER.address, g: 26_350n }]) });
     expect(h(CLAIMED_KEY).size).toBe(10);
+    ageRequests(7);
     const again = await requestPayout();
     expect(again.status).toBe(409);
     expect(again.body.eligible).toBe(0);
@@ -570,7 +619,7 @@ describe("a payment is checked on Celo before it counts", () => {
     // A second inviter's request, "paid" with the same transaction
     const other = privateKeyToAccount("0x7c852118294e51e653712a81e05800f419141751be58f605c371e15141b007a6");
     const list = Array.from({ length: 10 }, (_, i) => `0x${(0xe000 + i).toString(16).padStart(40, "0")}`);
-    list.forEach((a, i) => { h(REFERRALS_KEY).set(a, JSON.stringify({ referrer: other.address.toLowerCase(), at: i })); (addrs as Record<string, AddrRow>)[a] = row(["SessionStarted"]); verified?.add(a); });
+    list.forEach((a, i) => { h(REFERRALS_KEY).set(a, JSON.stringify({ referrer: other.address.toLowerCase(), at: JOINED + i })); (addrs as Record<string, AddrRow>)[a] = row(["SessionStarted"]); qualify(a, JOINED + i); verified?.add(a); });
     await requestPayout(other, STRANGER.address, other.address);
     const second = (await admin("GET")).body.requests.find((r: { status: string }) => r.status === "pending").id;
     const reused = await markPaid(second, tx);
@@ -650,5 +699,166 @@ describe("concurrency and privacy", () => {
     expect(isUserRejection(new Error("User rejected the request."))).toBe(true);
     expect(isUserRejection(new Error("Internal JSON-RPC error."))).toBe(false);
     expect(isUserRejection(new Error("Session expired"))).toBe(false);
+  });
+});
+
+// ── The stricter referral rules (rules version 2) and request limits ─────────
+
+/** Noon UTC on the day `days` after `ms`, so games placed there sit well inside one UTC day. */
+const noonAfter = (ms: number, days: number) => { const d = new Date(ms + days * DAY); return Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate(), 12); };
+const wallet = (n: number) => `0x${(0xee00 + n).toString(16).padStart(40, "0")}`;
+
+/** A request saved directly, as if made earlier; without `rules` it was made under the old rules. */
+function savedRequest(over: Partial<PayoutRequest> & { invitees: string[] }): PayoutRequest {
+  const r: PayoutRequest = {
+    id: `earlier-${h(PAYOUTS_KEY).size}`, inviter: INVITER_ADDR, payTo: INVITER_ADDR, count: over.invitees.length,
+    amountG: over.invitees.length * 2_635, rewardPerReferralG: 2_635, status: "pending", createdAt: Date.now() - 30 * DAY,
+    snapshot: { joined: over.invitees.length, played: over.invitees.length, verified: over.invitees.length, eligible: over.invitees.length },
+    ...over,
+  };
+  h(PAYOUTS_KEY).set(r.id, JSON.stringify(r));
+  if (r.status !== "rejected") for (const i of r.invitees) h(CLAIMED_KEY).set(i, r.id);
+  return r;
+}
+
+describe("the referral rules: what counts toward payment", () => {
+  it("(a) at least 3 games: 2 games on 2 days don't count, a third does", async () => {
+    const list = seedInvitees(10, 10, 10, 9); // the 10th played once
+    games(list[9], JOINED + 9 + 5 * DAY); // now 2 games on 2 days
+    expect((await requestPayout()).body).toMatchObject({ error: "not_enough", eligible: 9 });
+    games(list[9], JOINED + 9 + 6 * DAY);
+    vi.resetModules();
+    expect((await requestPayout()).status).toBe(200);
+  });
+
+  it("(b) on at least 2 different UTC days: 3 games on one day don't count, one more on another day does", async () => {
+    const list = seedInvitees(10, 10, 10, 9);
+    const day = noonAfter(JOINED, 3);
+    (sessions as Record<string, number[]>)[list[9]] = [];
+    games(list[9], day, day + HOUR, day + 2 * HOUR);
+    expect((await requestPayout()).body).toMatchObject({ error: "not_enough", eligible: 9 });
+    games(list[9], noonAfter(JOINED, 4));
+    vi.resetModules();
+    expect((await requestPayout()).status).toBe(200);
+  });
+
+  it("(c) only games started 48 hours or more after the referral was recorded count", async () => {
+    const list = seedInvitees(10, 10, 10, 9);
+    const at = JOINED + 9;
+    (sessions as Record<string, number[]>)[list[9]] = [];
+    games(list[9], at - DAY, at + HOUR, at + DAY, at + 47 * HOUR); // before joining and inside the wait: none count
+    expect((await requestPayout()).body).toMatchObject({ error: "not_enough", eligible: 9 });
+    games(list[9], at + 49 * HOUR, at + 3 * DAY, at + 4 * DAY);
+    vi.resetModules();
+    expect((await requestPayout()).status).toBe(200);
+  });
+
+  it("(d) the referral must be verified with GoodDollar", async () => {
+    const list = seedInvitees(10, 10, 9); // all have the games; the 10th isn't verified
+    expect((await requestPayout()).body).toMatchObject({ error: "not_enough", eligible: 9 });
+    verified?.add(list[9]);
+    expect((await requestPayout()).status).toBe(200);
+  });
+
+  it("joined, played and verified stay plain display counts; only eligible follows the rules", async () => {
+    seedInvitees(12, 12, 12, 4); // 12 played once or more, 4 have the games the rules ask for
+    const { GET } = await import("../../app/api/referrals/route");
+    const counts = await (await GET(req(`http://localhost/api/referrals?address=${INVITER.address}`))).json();
+    expect(counts).toMatchObject({ joined: 12, played: 12, verified: 12, eligible: 4 });
+    expect(counts.payout.available).toBe(4);
+  });
+
+  it("when the game history isn't loaded back far enough, referrals are 'can't check yet', never 'don't count'", async () => {
+    seedInvitees(10, 10, 10, 0); // one game each, so whether more came earlier matters
+    sessionsFrom = unixToBlock(Math.floor(Date.now() / 1000)); // the log only covers from now on
+    const partial = await requestPayout();
+    expect(partial.body).toMatchObject({ error: "not_enough", eligible: 0, unknown: 10 });
+    expect(partial.body.message).toMatch(/10 of your referrals can't be checked yet/);
+
+    sessions = null; // no session log at all yet (just deployed)
+    vi.resetModules();
+    expect((await requestPayout()).body).toMatchObject({ error: "not_enough", unknown: 10 });
+    const { GET } = await import("../../app/api/referrals/route");
+    expect((await (await GET(req(`http://localhost/api/referrals?address=${INVITER.address}`))).json()).eligible).toBeNull();
+  });
+
+  it("games already in a partly loaded history are enough to count", async () => {
+    seedInvitees(10, 10, 10);
+    sessionsFrom = unixToBlock(Math.floor((JOINED + 2 * DAY) / 1000)); // covers only part of the time since the wait ended
+    expect((await requestPayout()).status).toBe(200);
+  });
+});
+
+describe("request limits", () => {
+  it("one request every 7 days, counting requests of any status made before these rules", async () => {
+    seedInvitees(10, 10, 10);
+    const earlier = savedRequest({ invitees: [wallet(1)], status: "rejected", createdAt: Date.now() - 3 * DAY }); // old rules, rejected
+    const r = await requestPayout();
+    expect(r.status).toBe(409);
+    expect(r.body).toMatchObject({ error: "too_soon", retryAt: earlier.createdAt + 7 * DAY });
+    expect(r.body.message).toMatch(/once every 7 days\. You can request again from \d/);
+    const { GET } = await import("../../app/api/referrals/route");
+    const counts = await (await GET(req(`http://localhost/api/referrals?address=${INVITER.address}`))).json();
+    expect(counts.payout.blocked).toEqual({ reason: "cooldown", until: earlier.createdAt + 7 * DAY });
+    ageRequests(4); // now 7 days since that request
+    expect((await requestPayout()).status).toBe(200);
+  });
+
+  it("at most 20 paid referrals in 30 days: a request takes only the room left, oldest referrals first", async () => {
+    savedRequest({ invitees: Array.from({ length: 10 }, (_, i) => wallet(i)), status: "paid", createdAt: Date.now() - 20 * DAY, decidedAt: Date.now() - 20 * DAY });
+    const list = seedInvitees(15, 15, 15);
+    // Stored newest first, so the order Redis returns them in isn't the order they joined.
+    const stored = [...h(REFERRALS_KEY)].reverse();
+    h(REFERRALS_KEY).clear();
+    for (const [k, v] of stored) h(REFERRALS_KEY).set(k, v);
+    const { GET } = await import("../../app/api/referrals/route");
+    expect((await (await GET(req(`http://localhost/api/referrals?address=${INVITER.address}`))).json()).payout).toMatchObject({ available: 10, blocked: null });
+    const r = await requestPayout();
+    expect(r.status).toBe(200);
+    expect(r.body.request).toMatchObject({ count: 10, amountG: 26_350 });
+    const mine = [...h(PAYOUTS_KEY).values()].map((j) => JSON.parse(j) as PayoutRequest).find((x) => x.rules === 2) as PayoutRequest;
+    expect(mine.invitees).toEqual(list.slice(0, 10)); // the 10 that joined first
+    expect(list.slice(10).every((i) => !h(CLAIMED_KEY).has(i))).toBe(true); // the other 5 stay available
+  });
+
+  it("with fewer than 10 left under the 30-day limit, the player waits until enough of it frees up", async () => {
+    const paid = savedRequest({ invitees: Array.from({ length: 12 }, (_, i) => wallet(i)), status: "paid", createdAt: Date.now() - 26 * DAY, decidedAt: Date.now() - 25 * DAY });
+    seedInvitees(10, 10, 10);
+    const r = await requestPayout();
+    expect(r.status).toBe(409);
+    expect(r.body).toMatchObject({ error: "limit", retryAt: (paid.decidedAt as number) + 30 * DAY });
+    expect(r.body.message).toMatch(/at most 20 referrals in 30 days/);
+    ageRequests(6); // that payment is now more than 30 days old
+    const again = await requestPayout();
+    expect(again.status).toBe(200);
+    expect(again.body.request.count).toBe(10);
+  });
+});
+
+describe("requests made before these rules are unaffected", () => {
+  it("an earlier pending request is re-checked on played + verified, not on the new rules, and can still be paid", async () => {
+    process.env.REFERRALS_EXPORT_SECRET = OWNER_KEY;
+    const list = seedInvitees(10, 10, 10, 0); // one game each: wouldn't count under the new rules
+    const earlier = savedRequest({ invitees: list, createdAt: Date.now() - DAY });
+    const r = (await admin("GET")).body.requests[0];
+    expect(r.rules).toBeUndefined();
+    expect(r.now).toEqual({ eligible: 10, notEligible: 0, unknown: 0 });
+    expect(r.invitees[0].qualified).toBeUndefined();
+    const paid = await admin("POST", { id: earlier.id, status: "paid", txHash: payment(txh(40), [{ to: INVITER.address, g: 26_350n }]) });
+    expect(paid.body.request).toMatchObject({ status: "paid" });
+    expect(paid.body.request.rules).toBeUndefined(); // still marked as made under the earlier rules
+  });
+
+  it("a request made under the new rules is re-checked on them, with each referral's games and days", async () => {
+    process.env.REFERRALS_EXPORT_SECRET = OWNER_KEY;
+    seedInvitees(10, 10, 10);
+    await requestPayout();
+    const r = (await admin("GET")).body.requests[0];
+    expect(r.rules).toBe(2);
+    expect(r.now).toEqual({ eligible: 10, notEligible: 0, unknown: 0 });
+    expect(r.invitees[0]).toMatchObject({ qualified: true, games: 3, days: 2, eligibleNow: true });
+    sessions = {}; sessionsFrom = unixToBlock(Math.floor(Date.now() / 1000)); // history restarted (e.g. a reseed)
+    vi.resetModules();
+    expect((await admin("GET")).body.requests[0].now).toEqual({ eligible: 0, notEligible: 0, unknown: 10 });
   });
 });

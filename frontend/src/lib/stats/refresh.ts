@@ -12,14 +12,14 @@
  */
 import type { StatsState } from "./state";
 import { loadState, saveState, type LoadResult, type SaveResult } from "./store";
-import { getHeadBlock, scanForward, type ScanResult } from "./scan";
+import { backfillBudget, backfillSessionLog, getHeadBlock, scanForward, type BackfillResult, type ScanResult } from "./scan";
 
 export type RefreshOutcome =
   /** Nothing to build on; nothing was scanned or written. */
   | { status: "not_loaded"; load: Exclude<LoadResult, { status: "ok" }> }
   /** The scan failed; `state` is the aggregate as it was read, unchanged and not re-saved. */
   | { status: "failed"; state: StatsState; error: string }
-  | { status: "scanned"; state: StatsState; head: number; result: ScanResult; save: SaveResult | "nothing_new" };
+  | { status: "scanned"; state: StatsState; head: number; result: ScanResult; backfill: BackfillResult | null; save: SaveResult | "nothing_new" };
 
 export async function refreshAggregate(): Promise<RefreshOutcome> {
   const load = await loadState();
@@ -29,8 +29,13 @@ export async function refreshAggregate(): Promise<RefreshOutcome> {
   try {
     const head = await getHeadBlock();
     const result = await scanForward(work, head);
-    const save = result.chunks > 0 ? await saveState(work, load.raw) : "nothing_new";
-    return { status: "scanned", state: work, head, result, save };
+    // Older session history for the referral rules is filled in only once the aggregate has caught
+    // up, with what's left of the run's chunk budget, so it never delays keeping the page current
+    // and a refresh never reads more than before.
+    const backfill = result.caughtUp ? await backfillSessionLog(work, backfillBudget(result.chunks)) : null;
+    const changed = result.chunks > 0 || (backfill?.chunks ?? 0) > 0;
+    const save = changed ? await saveState(work, load.raw) : "nothing_new";
+    return { status: "scanned", state: work, head, result, backfill, save };
   } catch (err) {
     return { status: "failed", state: load.state, error: (err as Error).message };
   }

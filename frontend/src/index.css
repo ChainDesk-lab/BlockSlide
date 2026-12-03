@@ -5176,6 +5176,10 @@ html.light-mode .shop-card__media { background: radial-gradient(120% 90% at 50% 
 }
 .profile2__share { width: 100%; }
 .profile2__referrals { margin: 0; font-size: 0.8rem; color: var(--text-muted); text-align: center; }
+/* The referral rules in plain words (ReferralRulesList). */
+.profile2__invite-rules { background: var(--bg); border: 1px solid var(--border); border-radius: 10px; padding: 10px 14px; font-size: 0.8rem; line-height: 1.5; color: var(--text-muted); }
+.profile2__invite-rules-title { margin: 0 0 4px; font-family: var(--font-display); font-size: 0.82rem; font-weight: 700; color: var(--text); }
+.profile2__invite-rules ul { margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 2px; }
 /* The inviter's own list of players who joined through their link. */
 .profile2__invitees-btn {
   align-self: center; background: transparent; color: var(--brand-400); border: 1px solid var(--border); border-radius: 8px;

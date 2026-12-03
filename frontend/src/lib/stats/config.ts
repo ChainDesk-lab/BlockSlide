@@ -37,6 +37,23 @@ export function blockToUnix(block: number): number {
   return ANCHOR_TIME + (block - ANCHOR_BLOCK);
 }
 
+/** The first block at or after `unix` (seconds). Inverse of blockToUnix. */
+export function unixToBlock(unix: number): number {
+  return ANCHOR_BLOCK + Math.ceil(unix - ANCHOR_TIME);
+}
+
+/** The UTC day (YYYY-MM-DD) a block falls on. */
+export function blockDay(block: number): string {
+  return new Date(blockToUnix(block) * 1000).toISOString().slice(0, 10);
+}
+
+/**
+ * Invite links began recording referrals on 14 Nov 2026; this is that day's 00:00 UTC. The
+ * referral rules (lib/referrals.ts) read game starts from here on, so the aggregate's per-wallet
+ * session log is filled back to this block (scan.ts backfillSessionLog).
+ */
+export const REFERRALS_START_BLOCK = 82_713_642;
+
 /** 1970-01-05 was a Monday; ISO weeks start Monday 00:00 UTC. */
 const MONDAY_EPOCH = 345_600;
 const WEEK = 604_800;

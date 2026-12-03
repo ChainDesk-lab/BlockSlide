@@ -10,8 +10,8 @@
  */
 import { createPublicClient, http, type PublicClient } from "viem";
 import { celo } from "viem/chains";
-import { GAME_ADDRESS, MAX_RANGE } from "./config";
-import { applyLogs, type RawLog, type StatsState } from "./state";
+import { GAME_ADDRESS, MAX_RANGE, REFERRALS_START_BLOCK } from "./config";
+import { applyLogs, backfillSessions, ensureSessionLog, type RawLog, type StatsState } from "./state";
 import { parseEstimateWindow } from "../rewards/config";
 
 /** Season window for the rewards XP estimate; null when not configured. */
@@ -22,6 +22,16 @@ const REPEATS = Number(process.env.STATS_SCAN_REPEATS ?? 3);
 
 /** Cap per invocation so a serverless request cannot run past its timeout. */
 const MAX_CHUNKS_PER_RUN = Number(process.env.STATS_MAX_CHUNKS ?? 12);
+/** At most this many chunks of older session history per refresh (backfillSessionLog); default: the whole run budget. */
+const MAX_BACKFILL_CHUNKS = Number(process.env.STATS_BACKFILL_CHUNKS ?? MAX_CHUNKS_PER_RUN);
+
+/**
+ * How many backfill chunks a refresh may read after its forward scan read `forwardChunks`: what's
+ * left of the same MAX_CHUNKS_PER_RUN budget, so a refresh never reads more than it did before.
+ */
+export function backfillBudget(forwardChunks: number): number {
+  return Math.max(0, Math.min(MAX_BACKFILL_CHUNKS, MAX_CHUNKS_PER_RUN - forwardChunks));
+}
 
 /**
  * `cache: "no-store"` is load-bearing, not defensive.
@@ -122,4 +132,26 @@ export async function scanForward(state: StatsState, head: number): Promise<Scan
   }
 
   return { scannedTo: state.checkpointBlock, chunks, logs: logCount, caughtUp: state.checkpointBlock >= head };
+}
+
+export interface BackfillResult { chunks: number; coveredFrom: number; done: boolean }
+
+/**
+ * Fills the per-wallet session log (state.sessions) backwards toward REFERRALS_START_BLOCK, at most
+ * `maxChunks` chunks per call, newest first. Each chunk is read with the same
+ * union-of-repeats as the forward scan; a chunk that can't be read stops the backfill there, so the
+ * covered range never has a gap. The caller saves.
+ */
+export async function backfillSessionLog(state: StatsState, maxChunks: number = MAX_BACKFILL_CHUNKS): Promise<BackfillResult> {
+  const log = ensureSessionLog(state);
+  let chunks = 0;
+  while (log.coveredFrom > REFERRALS_START_BLOCK && chunks < maxChunks) {
+    const to = log.coveredFrom - 1;
+    const from = Math.max(REFERRALS_START_BLOCK, to - MAX_RANGE + 1);
+    const logs = await readChunk(BigInt(from), BigInt(to));
+    if (logs === null) break;
+    backfillSessions(state, logs, from);
+    chunks += 1;
+  }
+  return { chunks, coveredFrom: log.coveredFrom, done: log.coveredFrom <= REFERRALS_START_BLOCK };
 }
