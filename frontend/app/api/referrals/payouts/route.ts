@@ -1,9 +1,9 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getRedis } from "../../_lib/redis";
-import { eligibleNow, normalizeAddress, recheckSummary, type PayoutRequest, type ReferralCheck } from "../../../../src/lib/referrals";
+import { RULES_VERSION, eligibleNow, normalizeAddress, recheckSummary, type PayoutRequest, type ReferralCheck } from "../../../../src/lib/referrals";
 import {
-  claimInvitees, getPayout, payoutRequests, playedFn, registryUsernames, releaseInvitees, savePayout,
-  verificationWithin, walletActivity, withLock,
+  allReferrals, claimInvitees, getPayout, payoutRequests, playedFn, progressFn, registryUsernames, releaseInvitees, savePayout,
+  sessionLog, verificationWithin, walletActivity, withLock,
 } from "../../../../src/lib/referralStore";
 import { adminFromRequest, adminLabel } from "../../../../src/lib/adminSession";
 import { checkPayment, paymentProblem } from "../../../../src/lib/payoutVerify";
@@ -14,6 +14,10 @@ import { checkPayment, paymentProblem } from "../../../../src/lib/payoutVerify";
  * GET  /api/referrals/payouts                    every request, pending first, newest first. Each
  *      pending request also carries its referrals' current played/verified status and a summary
  *      (`now`), read at load time, next to the counts saved when the player asked (`snapshot`).
+ *      A request made under the current referral rules (`rules`) is re-checked on them too: each
+ *      referral's games and days since 48 hours after joining (`qualified`). Older requests keep
+ *      the played-and-verified check they were made under.
+ *      Who funded the referrals' wallets is checked separately (./funding/route.ts).
  * POST /api/referrals/payouts { id, status, txHash?, note? }
  *      status "paid": needs the payment transaction. It is checked on Celo (lib/payoutVerify.ts):
  *        it must have succeeded and sent at least the requested G$ to the payout wallet, and it
@@ -47,19 +51,27 @@ export async function GET(request: NextRequest) {
   // A pending request's referrals are re-checked on every load, so an admin sees any that have
   // stopped being verified (or whose activity can't be read) since the player asked.
   const pendingInvitees = [...new Set(requests.filter((r) => r.status === "pending").flatMap((r) => r.invitees))];
-  const [activity, verification] = await Promise.all([
+  const [activity, log, records, verification] = await Promise.all([
     walletActivity(),
+    sessionLog(),
+    allReferrals(client),
     verificationWithin(pendingInvitees, RECHECK_BUDGET_MS).catch(() => ({} as Record<string, boolean | null>)),
   ]);
   const played = playedFn(activity);
-  const checkOf = (i: string): ReferralCheck => ({ played: played ? played(i) : null, verified: verification[i] ?? null });
+  const progress = progressFn(records, log);
+  const checkOf = (i: string, currentRules: boolean): ReferralCheck & { games?: number; days?: number } => {
+    const base = { played: played ? played(i) : null, verified: verification[i] ?? null };
+    if (!currentRules) return base;
+    const p = progress(i);
+    return { ...base, qualified: p.qualified, games: p.games, days: p.days };
+  };
 
   return json({
     requests: requests.map((r) => {
       if (r.status !== "pending") {
         return { ...r, inviterUsername: names[r.inviter] ?? null, invitees: r.invitees.map((i) => ({ address: i, username: names[i] ?? null })) };
       }
-      const checks = r.invitees.map((i) => ({ address: i, username: names[i] ?? null, ...checkOf(i) }));
+      const checks = r.invitees.map((i) => ({ address: i, username: names[i] ?? null, ...checkOf(i, r.rules === RULES_VERSION) }));
       return {
         ...r,
         inviterUsername: names[r.inviter] ?? null,

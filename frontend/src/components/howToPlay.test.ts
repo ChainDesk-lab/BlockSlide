@@ -8,6 +8,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { COMMUNITY, GUIDE_SECTIONS, RULES } from "../config/howToPlay";
+import { REFERRAL_REVIEW_TEXT, REFERRAL_RULES } from "../lib/referrals";
 import { GuideContent, GuideNav, type GuidePrices } from "./HowToPlayGuide";
 
 const read = (p: string) => readFileSync(join(__dirname, p), "utf8");
@@ -149,7 +150,7 @@ describe("What players actually see", () => {
 });
 
 describe("Rendering", () => {
-  it("all nine sections render in order with their numbers, and the prices passed in", () => {
+  it("all ten sections render in order with their numbers, and the prices passed in", () => {
     const html = render();
     let at = -1;
     GUIDE_SECTIONS.forEach((s, i) => {
@@ -174,6 +175,16 @@ describe("Rendering", () => {
     expect(render({ undoEnabled: false })).not.toContain("Undo</strong> (under the board)");
   });
 
+  it("Invite Friends states the referral rules in plain words, and that rewards are reviewed and can be refused", () => {
+    const html = render();
+    const section = html.slice(html.indexOf('id="invite-friends"'), html.indexOf('id="community"'));
+    expect(section).toContain("Invite Friends");
+    for (const r of REFERRAL_RULES.filter((x) => x !== REFERRAL_REVIEW_TEXT)) expect(section).toContain(r);
+    expect(section).toContain("at least 3 games on at least 2 different days");
+    expect(section).toContain("from 48 hours after joining");
+    expect(section).toContain("Rewards are reviewed and can be refused for coordinated or fake referrals.");
+  });
+
   it("the bounty line follows the bounty state", () => {
     expect(render({ bountyStatus: "live" })).toContain("A bounty is live right now.");
     expect(render({ bountyStatus: "upcoming" })).toContain("The next bounty is coming up.");
@@ -182,7 +193,7 @@ describe("Rendering", () => {
 });
 
 describe("Navigation and links", () => {
-  it("the sidebar lists the nine sections, each pointing at its section, with the active one marked", () => {
+  it("the sidebar lists the ten sections, each pointing at its section, with the active one marked", () => {
     const html = renderToStaticMarkup(createElement(GuideNav, { activeId: "the-shop" }));
     for (const s of GUIDE_SECTIONS) expect(html).toContain(`href="#${s.id}"`);
     expect((html.match(/aria-current="location"/g) ?? []).length).toBe(1);

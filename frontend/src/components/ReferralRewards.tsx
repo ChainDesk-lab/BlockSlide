@@ -1,6 +1,7 @@
 import { useId, useState } from "react";
 import { isAddress } from "viem";
 import type { PayoutDetails, PayoutRequestState, PayoutSummary } from "../hooks/useReferrals";
+import { REFERRAL_RULES } from "../lib/referrals";
 
 /**
  * Referral rewards on the player's own profile (rules in lib/referrals.ts): how many referrals count,
@@ -12,6 +13,19 @@ const g = (n: number) => n.toLocaleString("en-US");
 const short = (a: string) => `${a.slice(0, 6)}…${a.slice(-4)}`;
 const day = (ms: number) => new Date(ms).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" });
 const CELOSCAN = "https://celoscan.io";
+
+/**
+ * The referral rules in plain words (lib/referrals.ts REFERRAL_RULES), shown in the Invite card with
+ * this panel only, so the card never promises rewards when the payment program can't be reached.
+ */
+export function ReferralRulesList() {
+  return (
+    <div className="profile2__invite-rules">
+      <p className="profile2__invite-rules-title">How referral rewards work</p>
+      <ul>{REFERRAL_RULES.map((r) => <li key={r}>{r}</li>)}</ul>
+    </div>
+  );
+}
 
 export interface ReferralCountsView { joined: number; played: number | null; verified: number | null; eligible: number | null }
 
@@ -37,8 +51,10 @@ export default function ReferralRewards({ counts, payout, connected, request, on
 
   if (!payout || !counts) return null;
   const { minReferrals, rewardPerReferralG, minAmountG, available, availableAmountG, pending, paid, lastDecision } = payout;
-  // Played or verified can't be read right now (e.g. the chain data is catching up): don't claim 0.
-  const unknown = counts.played === null || counts.verified === null;
+  // One request every 7 days, and a 30-day limit on paid referrals: when set, no request can be made yet.
+  const blocked = payout.blocked ?? null;
+  // Played, verified or the game history can't be read right now (e.g. the chain data is catching up): don't claim 0.
+  const unknown = counts.played === null || counts.verified === null || counts.eligible === null;
   const enough = !unknown && available >= minReferrals;
   const progress = Math.min(available, minReferrals);
   const otherValid = isAddress(other.trim()) && !/^0x0{40}$/i.test(other.trim());
@@ -63,16 +79,13 @@ export default function ReferralRewards({ counts, payout, connected, request, on
         <h3 className="rewards__title" id={`${id}-title`}>Referral rewards</h3>
         <span className="rewards__rate">{g(rewardPerReferralG)} G$ per referral</span>
       </div>
-      <p className="rewards__rule">
-        A referral counts once the player you invited has <strong>played a game</strong> and is <strong>verified with GoodDollar</strong>.
-        Request a payment from {minReferrals} referrals ({g(minAmountG)} G$).
-      </p>
+      <ReferralRulesList />
 
       <dl className="rewards__stats">
         <div><dt>Joined</dt><dd>{stat(counts.joined)}</dd></div>
         <div><dt>Played</dt><dd>{stat(counts.played)}</dd></div>
         <div><dt>Verified</dt><dd>{stat(counts.verified)}</dd></div>
-        <div className="rewards__stat--count" title="Played and verified: these count toward payment"><dt>Eligible</dt><dd>{stat(counts.eligible)}</dd></div>
+        <div className="rewards__stat--count" title="These count toward payment: verified, with enough games on enough days after the wait"><dt>Eligible</dt><dd>{stat(counts.eligible)}</dd></div>
       </dl>
 
       {request.status === "sent" ? (
@@ -104,7 +117,15 @@ export default function ReferralRewards({ counts, payout, connected, request, on
             </p>
           </div>
 
-          {!open && (
+          {blocked && !open && (
+            <p className="rewards__notice" role="status">
+              {blocked.reason === "cooldown"
+                ? <>You can request a payment once every {payout.rules?.requestEveryDays ?? 7} days.</>
+                : <>You can be paid for up to {payout.rules?.maxPaidReferrals ?? 20} referrals in any {payout.rules?.paidWindowDays ?? 30} days.</>}
+              {" "}You can request again on <strong>{day(blocked.until)}</strong>.
+            </p>
+          )}
+          {!open && !blocked && (
             <button type="button" className="rewards__btn" onClick={onRequestClick} aria-describedby={tooFew ? `${id}-few` : undefined}>
               Request payment
             </button>
@@ -115,7 +136,7 @@ export default function ReferralRewards({ counts, payout, connected, request, on
                 <>Your referrals can&apos;t be checked right now. Please try again in a few minutes.</>
               ) : (
                 <>
-                  You need at least <strong>{minReferrals} referrals</strong> who have played and are verified before you can request a
+                  You need at least <strong>{minReferrals} referrals that count</strong> before you can request a
                   payment ({g(minAmountG)} G$). You have {available}, so {minReferrals - available} more to go.
                 </>
               )}

@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import { formatAddress, getAddressInitial, getAvatarGradient } from "../lib/profileUtils";
 import { shortLink, type ProfileStatView } from "../lib/profileState";
+import { REFERRAL_MIN_DAYS, REFERRAL_MIN_GAMES } from "../lib/referrals";
 
 /**
  * Profile screen (Figma frame 7). Presentational only: ProfileView owns the data, the
@@ -96,12 +97,22 @@ export function RunHistoryCard() {
 export interface InviteeView {
   address: string; username: string | null; joinedAt: string;
   played: boolean | null; verified: boolean | null; payout: "pending" | "paid" | "rejected" | null;
+  /** Progress toward counting (lib/referrals.ts referralProgress): games and days from `countsFrom`. */
+  games?: number; days?: number; qualified?: boolean | null; countsFrom?: string;
 }
 export type InviteListView =
   | { status: "idle" } | { status: "signing" } | { status: "loading" }
   | { status: "shown"; invitees: InviteeView[] } | { status: "error"; message: string };
 
 const joinedDate = (iso: string) => new Date(iso).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" });
+
+/** Where an invited friend stands on the referral rules, or null when there's nothing to say (yet). */
+export function inviteeProgress(p: InviteeView, now: number = Date.now()): { text: string; done: boolean } | null {
+  if (p.payout || p.qualified === undefined || p.qualified === null) return null;
+  if (p.qualified) return p.verified ? { text: "Counts", done: true } : { text: "Games done", done: true };
+  if (p.countsFrom && now < Date.parse(p.countsFrom)) return { text: `Games count from ${joinedDate(p.countsFrom)}`, done: false };
+  return { text: `${Math.min(p.games ?? 0, REFERRAL_MIN_GAMES)}/${REFERRAL_MIN_GAMES} games · ${Math.min(p.days ?? 0, REFERRAL_MIN_DAYS)}/${REFERRAL_MIN_DAYS} days`, done: false };
+}
 
 export function InviteCard({ refLink, copied, referral, onCopy, onShare, canList = false, list = { status: "idle" }, onShowList, onHideList, children }: {
   refLink: string;
@@ -169,6 +180,10 @@ export function InviteCard({ refLink, copied, referral, onCopy, onShare, canList
                         {p.verified ? "Verified" : "Not verified"}
                       </span>
                     )}
+                    {(() => {
+                      const prog = inviteeProgress(p);
+                      return prog && <span className={`profile2__invitee-badge ${prog.done ? "profile2__invitee-badge--played" : ""}`}>{prog.text}</span>;
+                    })()}
                     {p.payout === "paid" && <span className="profile2__invitee-badge profile2__invitee-badge--paid">Paid</span>}
                     {p.payout === "pending" && <span className="profile2__invitee-badge profile2__invitee-badge--pending">Requested</span>}
                   </span>
