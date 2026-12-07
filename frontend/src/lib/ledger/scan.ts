@@ -69,12 +69,12 @@ export async function headBlock(clients: PublicClient[]): Promise<number> {
   return head;
 }
 
-interface RawLog { address: string; topics: string[]; data: string; blockNumber: string | null; logIndex: string | null; transactionHash: string | null; removed?: boolean }
+export interface RawLog { address: string; topics: string[]; data: string; blockNumber: string | null; logIndex: string | null; transactionHash: string | null; removed?: boolean }
 
 const hex = (n: number) => `0x${n.toString(16)}`;
 
 /** eth_getLogs through client.request: viem's getLogs ignores a raw `topics` filter. */
-async function getLogs(client: PublicClient, filter: { address: string; topics: unknown[] }, from: number, to: number): Promise<RawLog[]> {
+export async function getLogs(client: PublicClient, filter: { address: string; topics: unknown[] }, from: number, to: number): Promise<RawLog[]> {
   return (await client.request({ method: "eth_getLogs", params: [{ ...filter, fromBlock: hex(from), toBlock: hex(to) }] } as never)) as RawLog[];
 }
 

@@ -1,10 +1,11 @@
 /**
  * One bounded catch-up of the G$ ledger (server only). The caller holds the ledger lock.
  *
- * 1. Chain entries: scan forward from the checkpoint (from the deployment block on the first run,
+ * 1. Referral payouts marked Paid that aren't counted yet, first and with at most a fifth of the
+ *    budget, so a long scan (the backfill) can never leave them waiting.
+ * 2. Chain entries: scan forward from the checkpoint (from the deployment block on the first run,
  *    which is the backfill), on a copy, then save only if the stored value hasn't changed. Once caught
  *    up, leftover time re-reads old history a few chunks at a time (the sweep).
- * 2. Referral payouts marked Paid that haven't been checked yet.
  * 3. Send G$ withdrawals still pending confirmation.
  */
 import { checkReferralPayouts } from "./referrals";
@@ -29,8 +30,11 @@ export async function refreshLedger(redis: Redis, budgetMs: number, maxChunks?: 
   if (load.status !== "ok") return { status: "not_loaded", load: load as Exclude<LedgerLoad, { status: "ok" | "missing" }> };
 
   const started = Date.now();
-  // Leave a fifth of the budget for the payout and withdrawal checks.
+  // The scan stops at four fifths of the budget; the payout checks run before it, within the first
+  // fifth, and the withdrawal checks after it, in whatever is left.
   const opts = defaultScanOptions(Math.floor(budgetMs * 0.8), maxChunks);
+  const referrals = await checkReferralPayouts(redis, opts.clients, started + Math.floor(budgetMs * 0.2))
+    .catch((e) => { console.error("[ledger] referral check failed:", (e as Error).message); return null; });
   const work = structuredClone(load.state);
   let head: number, scan: ScanResult, swept = { chunks: 0, added: 0 };
   try {
@@ -44,7 +48,6 @@ export async function refreshLedger(redis: Redis, budgetMs: number, maxChunks?: 
   const save = scan.chunks > 0 || swept.chunks > 0 ? await saveLedger(redis, work, load.raw) : "nothing_new";
 
   const deadline = started + budgetMs;
-  const referrals = await checkReferralPayouts(redis, opts.clients, deadline).catch((e) => { console.error("[ledger] referral check failed:", (e as Error).message); return null; });
   const pending = await recheckPending(redis, opts.clients, deadline).catch((e) => { console.error("[ledger] pending recheck failed:", (e as Error).message); return null; });
   return { status: "scanned", state: work, head, scan, sweep: swept, save, referrals, pending };
 }
