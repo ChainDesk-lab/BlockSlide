@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { keccak256, encodePacked, parseEther } from "viem";
+import { encodeFunctionData, encodePacked, keccak256, parseEther } from "viem";
 
 import { network } from "hardhat";
 
@@ -9,15 +9,21 @@ describe("Game2048 — integration", async function () {
 
   // ── Fixture ─────────────────────────────────────────────────────────────────
 
+  // Deployed the way production is: the implementation (constructor takes only the UBI
+  // recipient) behind an ERC1967 proxy, initialized with the token and identity.
   async function deploy() {
-    const [owner, alice, bob] = await viem.getWalletClients();
+    const [owner, alice, bob, ubi] = await viem.getWalletClients();
 
     const token    = await viem.deployContract("MockERC20");
     const identity = await viem.deployContract("MockIdentity");
-    const game     = await viem.deployContract("Game2048", [
-      token.address,
-      identity.address,
-    ]);
+    const impl     = await viem.deployContract("Game2048", [ubi.account.address]);
+    const initData = encodeFunctionData({
+      abi: impl.abi,
+      functionName: "initialize",
+      args: [token.address, identity.address],
+    });
+    const proxy = await viem.deployContract("ERC1967Proxy", [impl.address, initData]);
+    const game  = await viem.getContractAt("Game2048", proxy.address);
 
     // Fund treasury with 10 000 G$
     await token.write.mint([owner.account.address, parseEther("10000")]);
@@ -27,7 +33,7 @@ describe("Game2048 — integration", async function () {
     // Whitelist alice
     await identity.write.whitelist([alice.account.address]);
 
-    return { game, token, identity, owner, alice, bob };
+    return { game, token, identity, owner, alice, bob, ubi };
   }
 
   // ── Helpers ──────────────────────────────────────────────────────────────────
@@ -45,9 +51,10 @@ describe("Game2048 — integration", async function () {
     score: bigint,
     highestTile: number,
     moveCount: bigint,
+    comboMoves = 0n,
   ) {
     await game.write.submitScore(
-      [score, highestTile, moveCount, SEED],
+      [score, highestTile, moveCount, SEED, comboMoves],
       { account: account.account },
     );
   }
@@ -76,14 +83,29 @@ describe("Game2048 — integration", async function () {
     assert.equal(balanceAfter - balanceBefore, REWARD_512 + REWARD_256);
   });
 
-  it("rejects unwhitelisted player", async function () {
-    const { game, bob } = await networkHelpers.loadFixture(deploy);
+  // V6 moved the verification gate from startSession to reward payment: an unverified
+  // player can play and score, gets no G$, and the milestone pays once they verify.
+  it("unverified player can play and score but gets no G$ until verified", async function () {
+    const { game, token, identity, bob } = await networkHelpers.loadFixture(deploy);
+    const treasuryBefore = (await token.read.balanceOf([game.address])) as bigint;
 
-    await viem.assertions.revertWithCustomError(
-      game.write.startSession([SEED_HASH], { account: bob.account }),
+    await startSession(game, bob);
+    await viem.assertions.emit(
+      game.write.submitScore([8000n, 512, 200n, SEED, 0n], { account: bob.account }),
       game,
-      "NotVerifiedHuman",
+      "ScoreSubmitted",
     );
+    assert.equal(await token.read.balanceOf([bob.account.address]), 0n);
+    assert.equal(await token.read.balanceOf([game.address]), treasuryBefore);
+    assert.equal(await game.read.claimedMilestones([bob.account.address]), 0);
+    assert.equal(await game.read.bestScore([bob.account.address]), 8000n);
+
+    await identity.write.whitelist([bob.account.address]);
+    await startSession(game, bob);
+    await submitScore(game, bob, 8000n, 512, 200n);
+    const paid = ((await game.read.REWARD_512()) as bigint) + ((await game.read.REWARD_256()) as bigint);
+    assert.equal(await token.read.balanceOf([bob.account.address]), paid);
+    assert.equal(await token.read.balanceOf([game.address]), treasuryBefore - paid);
   });
 
   it("rejects wrong seed on submitScore", async function () {
@@ -93,7 +115,7 @@ describe("Game2048 — integration", async function () {
 
     const badSeed: `0x${string}` = "0x0000000000000000000000000000000000000000000000000000000000000001";
     await viem.assertions.revertWithCustomError(
-      game.write.submitScore([1000n, 256, 100n, badSeed], { account: alice.account }),
+      game.write.submitScore([1000n, 256, 100n, badSeed, 0n], { account: alice.account }),
       game,
       "InvalidSeed",
     );
@@ -108,7 +130,7 @@ describe("Game2048 — integration", async function () {
     await networkHelpers.time.increase(Number(timeout) + 1);
 
     await viem.assertions.revertWithCustomError(
-      game.write.submitScore([1000n, 256, 100n, SEED], { account: alice.account }),
+      game.write.submitScore([1000n, 256, 100n, SEED, 0n], { account: alice.account }),
       game,
       "SessionExpired",
     );
