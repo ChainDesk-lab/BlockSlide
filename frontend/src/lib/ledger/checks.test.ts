@@ -1,13 +1,14 @@
 /**
- * The ledger's server-side checks with fakes: referral payouts (owner transfer to the payout wallet)
- * and Send G$ withdrawals (sender, recipient, exact amount, recency; pending, counted once).
+ * The ledger's server-side checks with fakes: referral payouts (G$ sent to the payout wallet in the
+ * request's transaction, as the admin page checks) and Send G$ withdrawals (sender, recipient, exact amount, recency; pending, counted once).
  */
 import { describe, expect, it, vi } from "vitest";
 import { encodeAbiParameters } from "viem";
 import { GDOLLAR_ADDRESS, TOPICS, addressTopic } from "./config";
-import { referralEntries } from "./referrals";
+import { MATCH_RULE, checkReferralPayouts, referralEntries } from "./referrals";
 import { MAX_AGE_S, matchWithdrawal, parseClaim, recordWithdrawal, recheckPending, PENDING_TTL_MS } from "./withdrawals";
-import { WITHDRAWALS, WITHDRAWALS_PENDING } from "./store";
+import { REFERRAL_CHECKED, REFERRAL_ENTRIES, WITHDRAWALS, WITHDRAWALS_PENDING } from "./store";
+import { PAYOUTS_KEY } from "../referrals";
 import { reportSend } from "./reportSend";
 import { formatG, playerCards, totalsRows } from "./display";
 import { buildFeed } from "./feed";
@@ -27,16 +28,111 @@ const receipt = (logs: unknown[], status: "success" | "reverted" = "success") =>
 
 describe("referral payouts", () => {
   const req = { inviter: PLAYER, payTo: PAYTO };
-  it("counts the owner's G$ transfer to the payout wallet, for the inviter", () => {
+  it("counts a G$ transfer to the payout wallet, for the inviter", () => {
     const r = referralEntries(receipt([transfer(OWNER, PAYTO, 26_350n * G)]), req);
     expect(r.result).toBe("counted");
     expect(r.entries).toEqual([["84000000:4", { kind: "referral", player: PLAYER, wei: (26_350n * G).toString(), block: 84_000_000, tx: HASH, to: PAYTO }]]);
   });
-  it("ignores transfers not from an owner, to another wallet, of another token, or in a failed tx", () => {
-    expect(referralEntries(receipt([transfer(OTHER, PAYTO, G)]), req).result).toBe("no_owner_transfer");
-    expect(referralEntries(receipt([transfer(OWNER, OTHER, G)]), req).result).toBe("no_owner_transfer");
-    expect(referralEntries(receipt([transfer(OWNER, PAYTO, G, 4, OTHER)]), req).result).toBe("no_owner_transfer");
+  it("counts it whichever wallet sent it, as the admin page does when it marks a request paid", () => {
+    expect(referralEntries(receipt([transfer(OTHER, PAYTO, 26_350n * G)]), req).result).toBe("counted");
+  });
+  it("ignores transfers to another wallet, of another token, from another transaction, or in a failed tx", () => {
+    expect(referralEntries(receipt([transfer(OWNER, OTHER, G)]), req).result).toBe("no_transfer");
+    expect(referralEntries(receipt([transfer(OWNER, PAYTO, G, 4, OTHER)]), req).result).toBe("no_transfer");
+    const elsewhere = { ...(transfer(OWNER, PAYTO, G) as object), transactionHash: `0x${"34".repeat(32)}` };
+    expect(referralEntries(receipt([elsewhere]), req).result).toBe("no_transfer");
     expect(referralEntries(receipt([transfer(OWNER, PAYTO, G)], "reverted"), req)).toEqual({ result: "failed", entries: [] });
+  });
+});
+
+/**
+ * Three requests marked paid, as on 3 Dec 2026: 26,350 G$ each, sent to each inviter's own wallet.
+ * Public RPCs often answer "receipt not found" for transactions a few days old; the ledger must still
+ * count all three (79,050 G$), each once.
+ */
+describe("checking requests marked paid", () => {
+  const TX = (n: number) => `0x${String(n).repeat(64)}` as `0x${string}`;
+  const inviter = (n: number) => `0x${"0".repeat(39)}${n}`;
+  const payments = [
+    { id: "altaf", inviter: inviter(1), tx: TX(1), block: 84_397_227, logIndex: 2, from: OWNER },
+    { id: "dilshad", inviter: inviter(2), tx: TX(2), block: 84_397_271, logIndex: 2, from: OWNER },
+    // Sent from a wallet that isn't an owner wallet: the admin page accepted it, so the ledger counts it.
+    { id: "denji", inviter: inviter(3), tx: TX(3), block: 84_397_304, logIndex: 31, from: OTHER },
+  ];
+  const AMOUNT = 26_350n * G;
+  const request = (p: (typeof payments)[number]) => JSON.stringify({
+    id: p.id, inviter: p.inviter, payTo: p.inviter, invitees: [], count: 10, amountG: 26_350, rewardPerReferralG: 2_635,
+    status: "paid", createdAt: 0, decidedAt: 1, txHash: p.tx, paidWei: AMOUNT.toString(), snapshot: { joined: 10, played: 10, verified: 10, eligible: 10 },
+  });
+  const hex = (n: number) => `0x${n.toString(16)}`;
+  /** Each payment's G$ Transfer as eth_getLogs returns it, plus another transaction's transfer to the same wallet in the same block. */
+  const rawLogs = payments.flatMap((p) => [
+    { address: GDOLLAR_ADDRESS, topics: [TOPICS.transfer, addressTopic(p.from), addressTopic(p.inviter)], data: amount(AMOUNT), blockNumber: hex(p.block), logIndex: hex(p.logIndex), transactionHash: p.tx, removed: false },
+    { address: GDOLLAR_ADDRESS, topics: [TOPICS.transfer, addressTopic(OTHER), addressTopic(p.inviter)], data: amount(G), blockNumber: hex(p.block), logIndex: hex(p.logIndex + 1), transactionHash: TX(9), removed: false },
+  ]);
+  /** A fake RPC: `receipts` says which receipts it can find; the transaction and its block's logs are always there unless `down`. */
+  function chain(receipts: (hash: string) => boolean, down = { on: false }) {
+    return {
+      getTransactionReceipt: vi.fn(async ({ hash }: { hash: string }) => {
+        const p = payments.find((x) => x.tx === hash)!;
+        if (down.on || !receipts(hash)) throw new Error(`Transaction receipt with hash "${hash}" could not be found.`);
+        return { status: "success", blockNumber: BigInt(p.block), transactionHash: hash, logs: [{ ...(transfer(p.from, p.inviter, AMOUNT, p.logIndex) as object), transactionHash: hash }] };
+      }),
+      getTransaction: vi.fn(async ({ hash }: { hash: string }) => {
+        if (down.on) throw new Error("RPC unavailable");
+        return { blockNumber: BigInt(payments.find((x) => x.tx === hash)!.block) };
+      }),
+      request: vi.fn(async ({ method, params }: { method: string; params: [{ fromBlock: string; toBlock: string; topics: string[] }] }) => {
+        if (method !== "eth_getLogs" || down.on) throw new Error("RPC unavailable");
+        const [{ fromBlock, toBlock, topics }] = params;
+        return rawLogs.filter((l) => BigInt(l.blockNumber) >= BigInt(fromBlock) && BigInt(l.blockNumber) <= BigInt(toBlock) && l.topics[0] === topics[0]);
+      }),
+    };
+  }
+  const totalWei = (r: ReturnType<typeof fakeRedis>) =>
+    [...(r.h.get(REFERRAL_ENTRIES)?.values() ?? [])].reduce((n, v) => n + BigInt(JSON.parse(v).wei), 0n);
+  const later = () => Date.now() + 60_000;
+
+  it("counts every request marked paid, even when an RPC never finds a receipt", async () => {
+    const redis = fakeRedis();
+    for (const p of payments) await redis.hSet(PAYOUTS_KEY, p.id, request(p));
+    // Altaf's receipt is never found; Dilshad's is found by the second RPC only; denji's by both.
+    const rpcA = chain((h) => h === TX(3));
+    const rpcB = chain((h) => h !== TX(1));
+    const clients = [rpcA, rpcB] as never;
+
+    expect(await checkReferralPayouts(redis as never, clients, later())).toEqual({ checked: 3, added: 3 });
+    expect(totalWei(redis)).toBe(3n * AMOUNT); // 79,050 G$
+    expect(Object.fromEntries([...redis.h.get(REFERRAL_ENTRIES)!].map(([k, v]) => [k, JSON.parse(v).player]))).toEqual({
+      "84397227:2": inviter(1), "84397271:2": inviter(2), "84397304:31": inviter(3),
+    });
+    // The other transaction's transfer in Altaf's block wasn't counted.
+    expect(redis.h.get(REFERRAL_ENTRIES)!.has("84397227:3")).toBe(false);
+
+    // Counted requests aren't read again, and nothing is counted twice.
+    rpcA.getTransactionReceipt.mockClear();
+    expect(await checkReferralPayouts(redis as never, clients, later())).toEqual({ checked: 0, added: 0 });
+    expect(rpcA.getTransactionReceipt).not.toHaveBeenCalled();
+    expect(totalWei(redis)).toBe(3n * AMOUNT);
+  });
+
+  it("checks again a request settled under the old owner-wallet rule, or not readable yet", async () => {
+    const redis = fakeRedis();
+    for (const p of payments) await redis.hSet(PAYOUTS_KEY, p.id, request(p));
+    const t0 = 1_800_000_000_000;
+    // What the first version recorded for denji's request (sent from a non-owner wallet): final, never re-read.
+    await redis.hSet(REFERRAL_CHECKED, "denji", JSON.stringify({ result: "no_owner_transfer", at: t0, tx: TX(3), entries: 0 }));
+    const down = { on: true };
+    const clients = [chain(() => true, down)] as never;
+
+    // Celo unreachable: nothing counted, every request (denji's included) recorded as not found under the new rule.
+    expect(await checkReferralPayouts(redis as never, clients, later(), t0)).toEqual({ checked: 3, added: 0 });
+    expect(JSON.parse((await redis.hGet(REFERRAL_CHECKED, "denji"))!)).toMatchObject({ result: "not_found", rule: MATCH_RULE });
+    // Within 10 minutes they wait; after that they're read again and counted.
+    down.on = false;
+    expect(await checkReferralPayouts(redis as never, clients, later(), t0 + 5 * 60_000)).toEqual({ checked: 0, added: 0 });
+    expect(await checkReferralPayouts(redis as never, clients, later(), t0 + 11 * 60_000)).toEqual({ checked: 3, added: 3 });
+    expect(totalWei(redis)).toBe(3n * AMOUNT);
   });
 });
 
@@ -74,6 +170,7 @@ function fakeRedis() {
     hLen: async (k: string) => of(k).size,
     hSetNX: async (k: string, f: string, v: string) => (of(k).has(f) ? false : (of(k).set(f, v), true)),
     hDel: async (k: string, f: string) => Number(of(k).delete(f)),
+    hSet: async (k: string, f: string, v: string) => (of(k).set(f, v), 1),
     hGetAll: async (k: string) => Object.fromEntries(of(k)),
   };
 }
