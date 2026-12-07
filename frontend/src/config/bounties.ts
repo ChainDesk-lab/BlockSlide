@@ -24,6 +24,13 @@ export interface EligibilityItem {
   check: "on-chain" | "leaderboard" | "team";
 }
 
+/** A winner the team confirmed after every check: the wallet decides, the name is only shown. */
+export interface ConfirmedWinner {
+  place: number;
+  address: `0x${string}`;
+  username: string;
+}
+
 export interface Bounty {
   id: string;
   title: string;
@@ -52,9 +59,12 @@ export interface Bounty {
    * winners by place. When set on an ended bounty, the page shows exactly these players as the
    * final winners (not provisional), with their race XP from the standings, and skips the
    * on-chain purchase scan, so the result can't be held back by a slow or incomplete read.
-   * `username` is matched (case-insensitively) against the race standings.
+   * Each winner is identified by `address`, its wallet (matched case-insensitively against the
+   * standings). `username` is for display only: the page shows the name from the standings, and
+   * falls back to this one if the wallet isn't in them. A username can change or be taken by
+   * someone else; the wallet that was checked and paid can't.
    */
-  confirmedWinners?: { place: number; username: string }[];
+  confirmedWinners?: ConfirmedWinner[];
 }
 
 // Bounty times: Aug 1 2026 12:00 PM WAT (UTC+1) = 2026-08-01T11:00:00Z
@@ -160,10 +170,11 @@ export const bounties: Bounty[] = [
     timeZone: { iana: "Africa/Lagos", label: "WAT" },
     // Confirmed by the team on 27 Nov 2026: the only three players who met every rule (GoodDollar
     // verified, 10+ paid Shop purchases inside the race window, X follow). Places 4 and 5 unfilled.
+    // These are the wallets paid by Safe tx 0x04fb3c3d…f778c0 on 28 Nov 2026.
     confirmedWinners: [
-      { place: 1, username: "1234" },
-      { place: 2, username: "Boloooo" },
-      { place: 3, username: "Xthehacker" },
+      { place: 1, address: "0x00C8279d4B7289b386b60B516151aD54c0cb26C7", username: "1234" },
+      { place: 2, address: "0xD8BC8BD910E2D0b260e34bD9cD0870a80e53D247", username: "Boloooo" },
+      { place: 3, address: "0xF0CEe28C693E945129FdB2c32C90Ac567aA4F781", username: "xthehacker" },
     ],
     // Start inclusive (13:00:00 WAT counts), end exclusive (13:00:00 WAT on 26 Nov doesn't).
     exactWindow: true,

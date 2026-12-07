@@ -324,7 +324,7 @@ const F_END = 2_000n;   // first block at or after 13:00:00 WAT on 26 Nov
 type XpEvent = [block: number, player: number, total: number];
 
 /** A subgraph built from XP events: `players(block: N)` is everyone's latest total at or before N. */
-function fakeSubgraph(events: XpEvent[], names: Record<number, string | null> = {}) {
+function fakeSubgraph(events: XpEvent[], names: Record<number, string | null> = {}, ids: Record<number, string> = {}) {
   const blocks: string[] = [];
   const fn = vi.fn(async (_url: string, init: { body: string }) => {
     const q = JSON.parse(init.body).query as string;
@@ -336,7 +336,7 @@ function fakeSubgraph(events: XpEvent[], names: Record<number, string | null> = 
     for (const [block, p, total] of events) if (block <= at) totals.set(p, total);
     const players = [...totals]
       .filter(([, xp]) => xp > 0)
-      .map(([p, xp]) => ({ id: addr(p), xp: String(xp), username: p in names ? names[p] : `P${p}`, firstSeen: String(1000 + p) }))
+      .map(([p, xp]) => ({ id: ids[p] ?? addr(p), xp: String(xp), username: p in names ? names[p] : `P${p}`, firstSeen: String(1000 + p) }))
       .filter((p) => p.id > after)
       .sort((x, y) => (x.id < y.id ? -1 : 1));
     return new Response(JSON.stringify({ data: { players } }), { status: 200 });
@@ -457,16 +457,24 @@ describe("GET /api/bounties for the race", () => {
     expect(html).toContain("Checked by the team before any prize is paid: Follows @blockslide_app on X.");
   });
 
-  it("ended with team-confirmed winners: shows exactly those players as final, and skips the purchase scan", async () => {
-    vi.stubGlobal("fetch", fakeSubgraph(raceEvents));
+  it("ended with team-confirmed winners: shows exactly those wallets as final, and skips the purchase scan", async () => {
+    // The configured winners' wallets (lowercase, as the subgraph serves them), plus P9, who took the
+    // first-place winner's name and has more XP: matching is by wallet, so P9 doesn't win.
+    const ids = {
+      101: "0x00c8279d4b7289b386b60b516151ad54c0cb26c7",
+      102: "0xd8bc8bd910e2d0b260e34bd9cd0870a80e53d247",
+      103: "0xf0cee28c693e945129fdb2c32c90ac567aa4f781",
+    };
+    const events: XpEvent[] = [...raceEvents, [1_100, 101, 492_365], [1_100, 102, 298_835], [1_100, 103, 295_948], [1_100, 9, 900_000]];
+    vi.stubGlobal("fetch", fakeSubgraph(events, { 101: "1234", 102: "Boloooo", 103: "xthehacker", 9: "1234" }, ids));
     const chain = chainFake(racePurchases, (id) => verifiedIds.has(id));
     const { GET } = await loadRaceRoute("2026-11-27T08:00:00.000Z", chain, { confirmed: true });
     const raw = await (await GET()).text();
     expect(raw).not.toMatch(/0x[0-9a-fA-F]{40}/);
     const s = JSON.parse(raw).bounties[0].standings;
     expect([s.phase, s.provisional, s.confirmed, s.complete]).toEqual(["final", false, true, true]);
-    expect(s.winners.map((w: { rank: number; displayName: string; prizeUsd: number }) => [w.rank, w.displayName, w.prizeUsd]))
-      .toEqual([[1, "1234", 10], [2, "Boloooo", 7], [3, "Xthehacker", 5]]);
+    expect(s.winners.map((w: { rank: number; displayName: string; xp: string; prizeUsd: number }) => [w.rank, w.displayName, w.xp, w.prizeUsd]))
+      .toEqual([[1, "1234", "492365", 10], [2, "Boloooo", "298835", 7], [3, "xthehacker", "295948", 5]]);
     expect(chain.windows).toEqual([]);
     expect(chain.verifyCalls).toEqual([]);
   });

@@ -159,23 +159,25 @@ export function publicStandings(status: "upcoming" | "live" | "ended", rows: Sta
 
 /**
  * An ended rule bounty whose winners the team has confirmed: exactly those players, by place, with
- * their race XP and leaderboard position taken from the standings. A confirmed winner missing
- * from the standings still appears (XP "0"), so a confirmed player is never silently dropped.
+ * their race XP and leaderboard position taken from the standings. Winners are found by wallet
+ * address, never by name; the name shown is the one in the standings, or the configured one when
+ * the wallet isn't there. A confirmed winner missing from the standings still appears (XP "0"),
+ * so a confirmed player is never silently dropped.
  */
 export function confirmedStandings(
   rows: StandingRow[],
-  confirmed: { place: number; username: string }[],
+  confirmed: { place: number; address: string; username: string }[],
   prizeTable?: PrizePlace[],
 ): PublicStandings {
-  const byName = new Map<string, { row: StandingRow; index: number }>();
+  const byWallet = new Map<string, { row: StandingRow; index: number }>();
   rows.forEach((row, index) => {
-    const key = row.username?.trim().toLowerCase();
-    if (key && !byName.has(key)) byName.set(key, { row, index });
+    const key = row.id.trim().toLowerCase();
+    if (key && !byWallet.has(key)) byWallet.set(key, { row, index });
   });
   const winners: Winner[] = [...confirmed]
     .sort((a, b) => a.place - b.place)
     .map((c) => {
-      const hit = byName.get(c.username.trim().toLowerCase());
+      const hit = byWallet.get(c.address.trim().toLowerCase());
       const name = hit?.row.username?.trim() || c.username;
       return {
         rank: c.place,

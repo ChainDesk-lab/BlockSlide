@@ -8,6 +8,7 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import { getAddress } from "viem";
 import { bounties, getBountyStatus } from "../config/bounties";
 import { compareStandings, confirmedStandings, publicStandings, rankStandings, toPublicBounty, type PlayerSnapshot, type StandingRow } from "./bountyStandings";
 import { BountyStandings, PastBountyCard } from "../components/BountyPanels";
@@ -248,60 +249,99 @@ describe("GET /api/bounties", () => {
 
 describe("team-confirmed winners", () => {
   const row = (id: string, username: string | null, xp: bigint): StandingRow => ({ id, username, bountyXp: xp } as StandingRow);
+  // Subgraph ids are lowercase wallet addresses.
+  const A = "0x00c8279d4b7289b386b60b516151ad54c0cb26c7";
+  const B = "0x1111111111111111111111111111111111111111";
+  const C = "0xd8bc8bd910e2d0b260e34bd9cd0870a80e53d247";
+  const D = "0xf0cee28c693e945129fdb2c32c90ac567aa4f781";
   const rows = [
-    row("0xa", "1234", 492_365n),
-    row("0xb", "Champee_01", 313_090n),
-    row("0xc", "Boloooo", 298_835n),
-    row("0xd", "Xthehacker", 295_948n),
+    row(A, "1234", 492_365n),
+    row(B, "Champee_01", 313_090n),
+    row(C, "Boloooo", 298_835n),
+    row(D, "xthehacker", 295_948n),
   ];
   const prizeTable = [{ place: 1, usd: 10 }, { place: 2, usd: 7 }, { place: 3, usd: 5 }, { place: 4, usd: 5 }, { place: 5, usd: 3 }];
+  // As configured: checksummed addresses.
+  const confirmed = [
+    { place: 2, address: "0xD8BC8BD910E2D0b260e34bD9cD0870a80e53D247", username: "Boloooo" },
+    { place: 1, address: "0x00C8279d4B7289b386b60B516151aD54c0cb26C7", username: "1234" },
+    { place: 3, address: "0xF0CEe28C693E945129FdB2c32C90Ac567aA4F781", username: "xthehacker" },
+  ];
 
-  it("shows exactly the confirmed players by place, final and not provisional", () => {
-    const s = confirmedStandings(rows, [{ place: 2, username: "boloooo" }, { place: 1, username: "1234" }, { place: 3, username: "XTHEHACKER" }], prizeTable);
+  it("shows exactly the confirmed wallets by place, final and not provisional", () => {
+    const s = confirmedStandings(rows, confirmed, prizeTable);
     expect(s.phase).toBe("final");
     if (s.phase !== "final") return;
     expect(s.provisional).toBe(false);
     expect(s.confirmed).toBe(true);
     expect(s.complete).toBe(true);
     expect(s.participants).toBe(4);
-    expect(s.winners.map((w) => [w.rank, w.displayName, w.xp, w.leaderboardRank, w.prizeUsd])).toEqual([
-      [1, "1234", "492365", 1, 10],
-      [2, "Boloooo", "298835", 3, 7],
-      [3, "Xthehacker", "295948", 4, 5],
+    expect(s.winners.map((w) => [w.rank, w.displayName, w.profile, w.xp, w.leaderboardRank, w.prizeUsd])).toEqual([
+      [1, "1234", "1234", "492365", 1, 10],
+      [2, "Boloooo", "Boloooo", "298835", 3, 7],
+      [3, "xthehacker", "xthehacker", "295948", 4, 5],
     ]);
   });
 
-  it("never drops a confirmed winner missing from the standings", () => {
-    const s = confirmedStandings(rows, [{ place: 1, username: "ghost" }], prizeTable);
+  it("matches by wallet, not by name: another player taking a winner's name doesn't take their place", () => {
+    const impostor = "0x2222222222222222222222222222222222222222";
+    const withImpostor = [row(impostor, "1234", 900_000n), ...rows.map((r) => (r.id === A ? row(A, "renamed", r.bountyXp) : r))];
+    const s = confirmedStandings(withImpostor, confirmed, prizeTable);
+    if (s.phase !== "final") throw new Error("expected final");
+    // Place 1 is still wallet A, with its XP and its current name; the impostor is not a winner.
+    expect(s.winners[0]).toMatchObject({ rank: 1, displayName: "renamed", xp: "492365", leaderboardRank: 2 });
+    expect(s.winners.map((w) => w.xp)).not.toContain("900000");
+  });
+
+  it("matches the address in any letter case, and keeps the configured name when the player has none", () => {
+    const s = confirmedStandings([row(D.toUpperCase().replace("0X", "0x"), null, 5n)], [{ place: 1, address: D, username: "xthehacker" }], prizeTable);
+    if (s.phase !== "final") throw new Error("expected final");
+    expect(s.winners).toEqual([{ rank: 1, displayName: "xthehacker", profile: "xthehacker", xp: "5", leaderboardRank: 1, prizeUsd: 10 }]);
+  });
+
+  it("never drops a confirmed winner whose wallet is missing from the standings", () => {
+    const s = confirmedStandings(rows, [{ place: 1, address: "0x3333333333333333333333333333333333333333", username: "ghost" }], prizeTable);
     if (s.phase !== "final") throw new Error("expected final");
     expect(s.winners).toEqual([{ rank: 1, displayName: "ghost", profile: "ghost", xp: "0", prizeUsd: 10 }]);
   });
 });
 
 describe("Season 5 Leaderboard Race config", () => {
-  it("lists the three confirmed winners in order", () => {
+  it("identifies the three confirmed winners by wallet address, in order (the prize recipients of Safe tx 0x04fb…78c0)", () => {
     const race = bounties.find((b) => b.id === "bounty-4");
     expect(race?.confirmedWinners).toEqual([
-      { place: 1, username: "1234" },
-      { place: 2, username: "Boloooo" },
-      { place: 3, username: "Xthehacker" },
+      { place: 1, address: "0x00C8279d4B7289b386b60B516151aD54c0cb26C7", username: "1234" },
+      { place: 2, address: "0xD8BC8BD910E2D0b260e34bD9cD0870a80e53D247", username: "Boloooo" },
+      { place: 3, address: "0xF0CEe28C693E945129FdB2c32C90Ac567aA4F781", username: "xthehacker" },
     ]);
+  });
+
+  it("every configured winner address is a valid checksummed address, with no duplicates", () => {
+    for (const b of bounties) {
+      const list = b.confirmedWinners ?? [];
+      for (const w of list) expect(getAddress(w.address)).toBe(w.address);
+      expect(new Set(list.map((w) => w.address.toLowerCase())).size).toBe(list.length);
+      expect(new Set(list.map((w) => w.place)).size).toBe(list.length);
+    }
   });
 });
 
 describe("confirmed winners on the page", () => {
   it("renders them as final winners, not provisional", () => {
     const rows = [
-      { id: "0xa", username: "1234", bountyXp: 492_365n },
-      { id: "0xc", username: "Boloooo", bountyXp: 298_835n },
-      { id: "0xd", username: "Xthehacker", bountyXp: 295_948n },
+      { id: "0x00c8279d4b7289b386b60b516151ad54c0cb26c7", username: "1234", bountyXp: 492_365n },
+      { id: "0xd8bc8bd910e2d0b260e34bd9cd0870a80e53d247", username: "Boloooo", bountyXp: 298_835n },
+      { id: "0xf0cee28c693e945129fdb2c32c90ac567aa4f781", username: "xthehacker", bountyXp: 295_948n },
     ] as StandingRow[];
-    const s = confirmedStandings(rows, [{ place: 1, username: "1234" }, { place: 2, username: "Boloooo" }, { place: 3, username: "Xthehacker" }], [{ place: 1, usd: 10 }, { place: 2, usd: 7 }, { place: 3, usd: 5 }]);
+    const race = bounties.find((b) => b.id === "bounty-4")!;
+    const s = confirmedStandings(rows, race.confirmedWinners!, [{ place: 1, usd: 10 }, { place: 2, usd: 7 }, { place: 3, usd: 5 }]);
     const html = renderToStaticMarkup(createElement(BountyStandings, { standings: s }));
     expect(html).toContain("Winners · Final Standings");
     expect(html).not.toContain("Provisional");
     expect(html).not.toContain("Results Being Checked");
-    for (const n of ["1234", "Boloooo", "Xthehacker"]) expect(html).toContain(n);
+    for (const n of ["1234", "Boloooo", "xthehacker"]) expect(html).toContain(n);
     expect(html).toContain("confirmed by the BlockSlide team");
+    // The address identifies the winner but is never shown.
+    expect(html).not.toMatch(/0x[0-9a-fA-F]{40}/);
   });
 });
