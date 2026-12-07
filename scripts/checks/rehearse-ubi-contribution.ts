@@ -1,30 +1,42 @@
 /**
- * Rehearse the Game2048 UBI-contribution upgrade on a LOCAL FORK of Celo mainnet, in the release order:
+ * Rehearse the Game2048 UBI-contribution go-live on a FORK of Celo mainnet, in the release order of
+ * docs/runbooks/UBI_GO_LIVE_RUNBOOK.md:
  *
- *   a. the current owner transfers ownership of the proxy to the team Safe;
- *   b. the new implementation is deployed with ubiRecipient = GoodDollar's UBIScheme;
- *   c. the Safe calls upgradeToAndCall(newImpl, 0x);
+ *   a. the current owner sends transferOwnership(Safe), with the runbook's exact calldata;
+ *   b. the new implementation is deployed with ubiRecipient = GoodDollar's UBIScheme (in node mode, with the
+ *      runbook's exact `hardhat ignition deploy` command);
+ *   c. the Safe executes upgradeToAndCall(newImpl, 0x) from the Transaction Builder file that
+ *      scripts/release/make-safe-batch.ts writes: two of the Safe's real signers approve it and one executes
+ *      Safe.execTransaction, as on mainnet;
  *   d. for 5 real players, XP, streaks, credits, usernames and every other per-player field read through the
  *      proxy are unchanged, and so are the shop prices and the treasury balance;
  *   e. a real player buys one item of each type: they pay exactly the listed price, 5% reaches the
- *      UBIScheme, 95% stays in the contract, and UbiContribution is emitted.
+ *      UBIScheme, 95% stays in the contract, and UbiContribution is emitted;
+ *   f. the recipient is the address GoodDollar's own NameService names "UBISCHEME";
+ *   g. both rollbacks work from their Transaction Builder files: back to V6 (purchases send nothing to UBI,
+ *      player state kept), then ownership back to the previous owner wallet.
  *
- * Nothing is broadcast. The owner, the Safe and the player are impersonated inside Hardhat's simulator, and
- * the fork is discarded on exit. The only fork-only edits are CELO gas top-ups, when an impersonated account
- * has too little CELO to pay for gas (reported; they never touch G$).
+ * Nothing is broadcast to mainnet. Owners, signers and the player are impersonated on the fork. The only
+ * fork-only edits are CELO gas top-ups for impersonated accounts with too little CELO (reported).
  *
- *   CELO_FORK_URL=<archive rpc> npx hardhat run --build-profile production \
- *     scripts/checks/rehearse-ubi-contribution.ts
+ * In-process fork (quick):
+ *   CELO_FORK_URL=<archive rpc> npx hardhat run --build-profile production scripts/checks/rehearse-ubi-contribution.ts
  *
- * Optional: FORK_BLOCK=<number> (default: the RPC's latest block), REPORT=<path> (writes a JSON report).
- * Exits non-zero if any check fails.
+ * Node mode (full: also runs the runbook's deploy, Safe-file and check commands against the fork):
+ *   CELO_FORK_URL=<archive rpc> npx hardhat --config hardhat.celo-fork.config.ts node --network celoFork --build-profile production   # terminal 1
+ *   NODE_MODE=1 npx hardhat run --network localhost --build-profile production scripts/checks/rehearse-ubi-contribution.ts
+ * (Not `hardhat node --fork …`: Hardhat 3.8.0 ignores --fork and --chain-id; see hardhat.celo-fork.config.ts.)
+ * Node mode refuses to run unless the node reports chain id 42220 and holds the live proxy's code.
+ *
+ * Optional: FORK_BLOCK=<number> (in-process mode), REPORT=<path> (JSON report). Exits non-zero if any check fails.
  */
 import hre, { network } from "hardhat";
-import { writeFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import {
   createPublicClient,
   decodeEventLog,
-  encodeAbiParameters,
   encodeFunctionData,
   getAddress,
   http,
@@ -34,14 +46,11 @@ import {
   type Hex,
   type TransactionReceipt,
 } from "viem";
-
-const PROXY: Address = "0xD551317265B9c4D1D453d399D8b8fa0b98D8ceB6";
-const G_DOLLAR: Address = "0x62B8B11039FcfE5aB0C56E502b1C372A3d2a9c7A";
-const UBI_SCHEME: Address = "0x43d72Ff17701B2DA814620735C39C620Ce0ea4A1"; // GoodDollar production UBIScheme (Celo)
-const OWNER: Address = "0xcb6f72152DB12546b21ef0dD5F614Ca532531838"; // current proxy owner
-const SAFE: Address = "0x53C12c3F238F41a57282579aC659A1741375C773"; // team Safe (SafeL2 1.5.0, 2 of 3)
-const IMPL_SLOT: Hex = "0x360894a13ba1a3210667c828492db98dca3e2076cc3735a920a3ca505d382bbc";
-const UBI_BPS = 500n;
+import {
+  CURRENT_OWNER as OWNER, G_DOLLAR, IMPL_SLOT, PROXY, SAFE, UBI_BPS, UBI_SCHEME, V6_IMPL,
+  callFromBatch, checkImplementation, checkPurchase, constructorArgument, resolveUbiScheme, safeAbi, safeEvents,
+  safeTxHash, transferOwnershipCalldata, txBuilderBatch, upgradeCalldata, type BatchFile,
+} from "../release/ubiGoLive.js";
 
 // Five real players, chosen on 28 Nov 2026 (block 83,985,088) for the spread of their state.
 const PLAYERS: { name: string; address: Address }[] = [
@@ -124,31 +133,57 @@ const same = (a: Address, b: Address) => getAddress(a) === getAddress(b);
 
 // ─── Fork ───────────────────────────────────────────────────────────────────
 
+const NODE_MODE = !!process.env.NODE_MODE;
+const NODE_URL = "http://127.0.0.1:8545";
 const FORK_URL = process.env.CELO_FORK_URL;
-if (!FORK_URL) throw new Error("Set CELO_FORK_URL to an archive RPC, e.g. https://rpc.ankr.com/celo");
-const forkBlock = process.env.FORK_BLOCK
-  ? BigInt(process.env.FORK_BLOCK)
-  : await createPublicClient({ transport: http(FORK_URL) }).getBlockNumber();
-const { viem, networkHelpers } = await network.create({
-  network: "hardhatOp",
-  override: { chainId: 42220, forking: { url: FORK_URL, blockNumber: Number(forkBlock) } },
-});
+if (!NODE_MODE && !FORK_URL) throw new Error("Set CELO_FORK_URL to an archive RPC (e.g. https://rpc.ankr.com/celo), or NODE_MODE=1 with --network localhost");
+const forkBlock = NODE_MODE
+  ? await createPublicClient({ transport: http(NODE_URL) }).getBlockNumber()
+  : process.env.FORK_BLOCK
+    ? BigInt(process.env.FORK_BLOCK)
+    : await createPublicClient({ transport: http(FORK_URL!) }).getBlockNumber();
+const { viem, networkHelpers } = NODE_MODE
+  ? await network.create()
+  : await network.create({ network: "hardhatOp", override: { chainId: 42220, forking: { url: FORK_URL!, blockNumber: Number(forkBlock) } } });
 const pc = await viem.getPublicClient();
+if ((await pc.getChainId()) !== 42220 || ((await pc.getCode({ address: PROXY })) ?? "0x").length <= 2) {
+  throw new Error(`Not a fork of Celo mainnet: chain id ${await pc.getChainId()}, no code at the proxy ${PROXY}`);
+}
 const game = { address: PROXY, abi: gameAbi } as const;
 const forkTime = (await pc.getBlock({ blockNumber: forkBlock })).timestamp;
 const implAt = async () => getAddress(`0x${(await pc.getStorageAt({ address: PROXY, slot: IMPL_SLOT }))!.slice(26)}`);
 const liveImpl = await implAt();
-console.log(`Fork of Celo mainnet at block ${forkBlock} (${new Date(Number(forkTime) * 1000).toISOString()}), RPC ${new URL(FORK_URL).host}`);
+console.log(`Fork of Celo mainnet at block ${forkBlock} (${new Date(Number(forkTime) * 1000).toISOString()}), ${NODE_MODE ? `node ${NODE_URL}` : `RPC ${new URL(FORK_URL!).host}`}`);
 console.log(`Live implementation ${liveImpl}\n`);
+
+/** Node mode: run one of the runbook's commands against the fork node, exactly as written there. */
+const runbookCommands: { command: string; ok: boolean }[] = [];
+function runbook(step: string, args: string[], env: Record<string, string>, input?: string): string {
+  const shown = `${Object.entries(env).map(([k, v]) => `${k}=${v}`).join(" ")} npx ${args.join(" ")}`;
+  let out = "";
+  let ok = true;
+  try {
+    out = execFileSync("npx", args, { env: { ...process.env, ...env, NODE_MODE: "" }, input, encoding: "utf8", stdio: ["pipe", "pipe", "pipe"], timeout: 600_000 });
+  } catch (e) {
+    ok = false;
+    out = String((e as { stdout?: string }).stdout ?? "") + String((e as { stderr?: string }).stderr ?? e);
+  }
+  runbookCommands.push({ command: shown, ok });
+  check(step, `runbook command passes: ${shown}`, ok, ok ? (out.match(/ALL \d+ CHECKS PASSED|Wrote [^\n]+|successfully deployed/)?.[0] ?? "") : out.slice(-600));
+  return out;
+}
+const checkCmd = (step: string, env: Record<string, string>) =>
+  NODE_MODE && runbook(step, ["hardhat", "run", "--build-profile", "production", "scripts/release/check-go-live.ts"], { RPC: NODE_URL, ...env });
 
 const balance = (a: Address) => pc.readContract({ address: G_DOLLAR, abi: erc20Abi, functionName: "balanceOf", args: [a] });
 const topUps: string[] = [];
 async function impersonateWithGas(who: Address, label: string) {
   await networkHelpers.impersonateAccount(who);
   const celo = await pc.getBalance({ address: who });
-  if (celo < 10n ** 17n) {
-    await networkHelpers.setBalance(who, 10n ** 18n);
-    topUps.push(`${label} ${who}: had ${celo} wei CELO, set to 1 CELO for gas`);
+  // Purchases cost ~0.09 CELO of gas each at Celo's current gas price; give fork accounts enough for the run.
+  if (celo < 2n * 10n ** 18n) {
+    await networkHelpers.setBalance(who, 2n * 10n ** 18n);
+    topUps.push(`${label} ${who}: had ${celo} wei CELO, set to 2 CELO for gas`);
   }
   return viem.getWalletClient(who);
 }
@@ -231,15 +266,16 @@ console.log(`  prices: shield ${g$(bp.shieldPrice)}, 2x boost ${g$(bp.boost2xPri
 
 // ─── a. ownership → Safe ────────────────────────────────────────────────────
 
+checkCmd("0", { STEP: "preflight" });
 const ownerBefore = await pc.readContract({ ...game, functionName: "owner" });
 check("a", "the proxy's owner is the expected wallet", same(ownerBefore, OWNER), ownerBefore);
-const transferOwnershipCalldata = encodeFunctionData({ abi: gameAbi, functionName: "transferOwnership", args: [SAFE] });
+// Exactly the bytes the runbook gives the owner to send (MetaMask hex data).
+const transferData = transferOwnershipCalldata(SAFE);
 const ownerWallet = await impersonateWithGas(OWNER, "owner");
-const txA = await ownerWallet.writeContract({ ...game, functionName: "transferOwnership", args: [SAFE] });
+const txA = await ownerWallet.sendTransaction({ to: PROXY, data: transferData, value: 0n });
 const rcA = await receiptOf(txA);
-const inputA = (await pc.getTransaction({ hash: txA })).input;
 const evA = gameEvents(rcA).find((e) => e.eventName === "OwnershipTransferred");
-check("a", "owner calls transferOwnership(Safe)", rcA.status === "success" && inputA === transferOwnershipCalldata, `gas ${rcA.gasUsed}, calldata ${transferOwnershipCalldata}`);
+check("a", "owner sends the runbook's transferOwnership(Safe) calldata to the proxy", rcA.status === "success", `gas ${rcA.gasUsed}, data ${transferData}`);
 check(
   "a",
   "OwnershipTransferred(owner → Safe) emitted; owner() is the Safe",
@@ -253,52 +289,114 @@ try {
   oldOwnerBlocked = String(e).includes("OwnableUnauthorizedAccount");
 }
 check("a", "the previous owner can no longer upgrade (OwnableUnauthorizedAccount)", oldOwnerBlocked);
+checkCmd("a", { STEP: "ownership", TX: txA });
 
 // ─── b. deploy the new implementation ───────────────────────────────────────
 
-const constructorArgument = encodeAbiParameters([{ type: "address" }], [UBI_SCHEME]);
-const { contract: impl, deploymentTransaction } = await viem.sendDeploymentTransaction("Game2048", [UBI_SCHEME]);
-const rcB = await receiptOf(deploymentTransaction.hash);
-const newImpl = getAddress(impl.address);
-check("b", "new implementation deployed with ubiRecipient = UBIScheme", rcB.status === "success", `${newImpl}, gas ${rcB.gasUsed}, constructor argument ${constructorArgument}`);
 const artifact = await hre.artifacts.readArtifact("Game2048");
-const deployedCode = (await pc.getCode({ address: newImpl }))!;
-const refs = Object.values(artifact.immutableReferences ?? {}).flat();
-const immutableValues = new Set(refs.map(({ start, length }) => deployedCode.slice(2 + start * 2, 2 + (start + length) * 2)));
-let zeroed = deployedCode.slice(2);
-for (const { start, length } of refs) zeroed = zeroed.slice(0, start * 2) + "00".repeat(length) + zeroed.slice((start + length) * 2);
-const pad = (a: Address) => a.slice(2).toLowerCase().padStart(64, "0");
-check(
-  "b",
-  "deployed code is the compiled artifact; its immutables are ubiRecipient = UBIScheme and __self = itself",
-  `0x${zeroed}` === artifact.deployedBytecode && immutableValues.size === 2 && immutableValues.has(pad(UBI_SCHEME)) && immutableValues.has(pad(newImpl)),
-  `${(deployedCode.length - 2) / 2} bytes; creation keccak ${keccak256(artifact.bytecode as Hex)}, runtime keccak (immutables zeroed) ${keccak256(artifact.deployedBytecode as Hex)}`,
-);
-const implRead = { address: newImpl, abi: gameAbi } as const;
-check(
-  "b",
-  "implementation: ubiRecipient() = UBIScheme, UBI_CONTRIBUTION_BPS = 500, proxiableUUID = the EIP-1967 slot",
-  same(await pc.readContract({ ...implRead, functionName: "ubiRecipient" }), UBI_SCHEME) &&
-    (await pc.readContract({ ...implRead, functionName: "UBI_CONTRIBUTION_BPS" })) === UBI_BPS &&
-    (await pc.readContract({ ...implRead, functionName: "proxiableUUID" })) === IMPL_SLOT,
-);
-let implLocked = false;
-try {
-  await pc.simulateContract({ ...implRead, functionName: "initialize", args: [G_DOLLAR, G_DOLLAR] });
-} catch (e) {
-  implLocked = String(e).includes("InvalidInitialization");
+let newImpl: Address;
+let deployGas = 0n;
+if (NODE_MODE) {
+  // The runbook's command, against the fork node, appending to a copy of the mainnet deployment record
+  // (ignition/deployments/chain-42220) so the real run's journal handling is rehearsed too.
+  const id = `rehearsal-${Date.now()}`;
+  const dir = join("ignition", "deployments", id);
+  cpSync(join("ignition", "deployments", "chain-42220"), dir, { recursive: true });
+  try {
+    runbook("b", ["hardhat", "ignition", "deploy", "./ignition/modules/Game2048UbiContributionImpl.ts", "--network", "localhost", "--build-profile", "production", "--deployment-id", id], {}, "y\n");
+    const addresses = JSON.parse(readFileSync(join(dir, "deployed_addresses.json"), "utf8")) as Record<string, string>;
+    newImpl = getAddress(addresses["Game2048UbiContributionImpl#Game2048UbiContribution"]);
+    const kept = Object.keys(addresses).filter((k) => !k.startsWith("Game2048UbiContributionImpl#"));
+    check("b", "the deployment record keeps every earlier mainnet entry and adds only the new implementation", kept.length === 10 && Object.keys(addresses).length === 11, `${Object.keys(addresses).length} entries`);
+    const journal = readFileSync(join(dir, "journal.jsonl"), "utf8");
+    const sent = journal.split("\n").filter((l) => l.includes("Game2048UbiContributionImpl#Game2048UbiContribution") && l.includes("\"hash\""));
+    const hash = sent.map((l) => JSON.parse(l)).map((j) => j.transaction?.hash ?? j.hash).find(Boolean) as Hex | undefined;
+    if (hash) deployGas = (await receiptOf(hash)).gasUsed;
+    checkCmd("b", { STEP: "deploy", IMPL: newImpl, ...(hash ? { TX: hash } : {}) });
+  } finally {
+    if (existsSync(dir)) rmSync(dir, { recursive: true, force: true });
+  }
+} else {
+  const { contract: impl, deploymentTransaction } = await viem.sendDeploymentTransaction("Game2048", [UBI_SCHEME]);
+  const rcB = await receiptOf(deploymentTransaction.hash);
+  check("b", "new implementation deployed with ubiRecipient = UBIScheme", rcB.status === "success", `constructor argument ${constructorArgument}`);
+  newImpl = getAddress(impl.address);
+  deployGas = rcB.gasUsed;
 }
-check("b", "the implementation's initializers are disabled (InvalidInitialization)", implLocked);
+console.log(`      new implementation ${newImpl}${deployGas ? `, deploy gas ${deployGas}` : ""}`);
+for (const c of await checkImplementation(pc, newImpl, artifact)) check("b", c.name, c.pass, c.detail);
 
-// ─── c. the Safe upgrades the proxy ─────────────────────────────────────────
+// ─── c. the Safe upgrades the proxy, from the Transaction Builder file ──────
 
-const upgradeCalldata = encodeFunctionData({ abi: gameAbi, functionName: "upgradeToAndCall", args: [newImpl, "0x"] });
-const safeWallet = await impersonateWithGas(SAFE, "Safe");
-const txC = await safeWallet.writeContract({ ...game, functionName: "upgradeToAndCall", args: [newImpl, "0x"] });
-const rcC = await receiptOf(txC);
-const inputC = (await pc.getTransaction({ hash: txC })).input;
+/** Executes a Transaction Builder file through the Safe: threshold-many real signers approve, one executes. */
+async function executeSafeBatch(step: string, batch: BatchFile) {
+  const call = callFromBatch(batch);
+  const [owners, threshold, nonce] = await Promise.all([
+    pc.readContract({ address: SAFE, abi: safeAbi, functionName: "getOwners" }),
+    pc.readContract({ address: SAFE, abi: safeAbi, functionName: "getThreshold" }),
+    pc.readContract({ address: SAFE, abi: safeAbi, functionName: "nonce" }),
+  ]);
+  const hash = safeTxHash(call, nonce);
+  const onChain = await pc.readContract({
+    address: SAFE, abi: safeAbi, functionName: "getTransactionHash",
+    args: [call.to, call.value, call.data, 0, 0n, 0n, 0n, "0x0000000000000000000000000000000000000000", "0x0000000000000000000000000000000000000000", nonce],
+  });
+  check(step, "the Safe transaction hash computed for the signers equals the Safe's own getTransactionHash", hash === onChain, `nonce ${nonce}, ${hash}`);
+  // The signers with the most CELO, as on mainnet (the executor pays the gas).
+  const withCelo = await Promise.all(owners.map(async (o) => ({ o, celo: await pc.getBalance({ address: o }) })));
+  const chosen = withCelo.sort((x, y) => (y.celo > x.celo ? 1 : -1)).slice(0, Number(threshold)).map((x) => x.o);
+  const [executor, ...approvers] = chosen;
+  for (const a of approvers) {
+    const w = await impersonateWithGas(a, `signer ${a.slice(0, 6)}`);
+    await receiptOf(await w.writeContract({ address: SAFE, abi: safeAbi, functionName: "approveHash", args: [hash] }));
+  }
+  // Pre-approved signatures (v = 1): r = signer, s = 0; sorted by signer address, as the Safe requires.
+  const signatures = (`0x${[...chosen].sort((x, y) => (BigInt(x) < BigInt(y) ? -1 : 1))
+    .map((o) => o.slice(2).toLowerCase().padStart(64, "0") + "0".repeat(64) + "01").join("")}`) as Hex;
+  const exec = await impersonateWithGas(executor, `executor ${executor.slice(0, 6)}`);
+  const tx = await exec.writeContract({
+    address: SAFE, abi: safeAbi, functionName: "execTransaction",
+    args: [call.to, call.value, call.data, 0, 0n, 0n, 0n, "0x0000000000000000000000000000000000000000", "0x0000000000000000000000000000000000000000", signatures],
+  });
+  const rc = await receiptOf(tx);
+  const evs = safeEvents(rc);
+  check(
+    step,
+    `the Safe executes it: ${chosen.length} of ${owners.length} signers (${chosen.map((o) => o.slice(0, 6)).join(", ")}), ExecutionSuccess for that hash, nonce +1`,
+    rc.status === "success" && evs.some((e) => e.eventName === "ExecutionSuccess" && e.args.txHash === hash) && !evs.some((e) => e.eventName === "ExecutionFailure") &&
+      (await pc.readContract({ address: SAFE, abi: safeAbi, functionName: "nonce" })) === nonce + 1n,
+    `gas ${rc.gasUsed}, executor ${executor}`,
+  );
+  return { tx, rc, call, hash };
+}
+
+/** The Transaction Builder file for an action: in node mode written by the runbook's command, else in-process. */
+async function safeBatch(step: string, action: "upgrade" | "rollback-upgrade" | "rollback-ownership", impl?: Address): Promise<BatchFile> {
+  const out = join(".rehearsal-safe");
+  rmSync(out, { recursive: true, force: true });
+  try {
+    if (NODE_MODE) {
+      runbook(step, ["hardhat", "run", "--build-profile", "production", "scripts/release/make-safe-batch.ts"], { ACTION: action, RPC: NODE_URL, OUT: out, ...(impl ? { IMPL: impl } : {}) });
+    } else {
+      const data = action === "upgrade" ? upgradeCalldata(impl!) : action === "rollback-upgrade" ? upgradeCalldata(V6_IMPL) : transferOwnershipCalldata(OWNER);
+      mkdirSync(out, { recursive: true });
+      writeFileSync(join(out, "batch.json"), JSON.stringify(txBuilderBatch({ to: PROXY, value: 0n, data, name: action, description: action })));
+    }
+    const files = readdirSync(out).filter((f) => f.endsWith(".json"));
+    return JSON.parse(readFileSync(join(out, files[0]), "utf8")) as BatchFile;
+  } finally {
+    rmSync(out, { recursive: true, force: true });
+  }
+}
+
+const upgradeBatch = await safeBatch("c", "upgrade", newImpl);
+const upgradeData = upgradeCalldata(newImpl);
+check("c", "the Transaction Builder file holds exactly upgradeToAndCall(newImpl, 0x) to the proxy, value 0, valid checksum", (() => {
+  const c = callFromBatch(upgradeBatch);
+  return same(c.to, PROXY) && c.value === 0n && c.data === upgradeData;
+})(), upgradeData);
+const { tx: txC, rc: rcC } = await executeSafeBatch("c", upgradeBatch);
 const evC = gameEvents(rcC).find((e) => e.eventName === "Upgraded");
-check("c", "the Safe calls upgradeToAndCall(newImpl, 0x)", rcC.status === "success" && inputC === upgradeCalldata, `gas ${rcC.gasUsed}`);
 check(
   "c",
   "Upgraded(newImpl) emitted; the EIP-1967 slot holds newImpl",
@@ -311,6 +409,7 @@ check(
     (await pc.readContract({ ...game, functionName: "UBI_CONTRIBUTION_BPS" })) === UBI_BPS &&
     same(await pc.readContract({ ...game, functionName: "owner" }), SAFE),
 );
+checkCmd("c", { STEP: "upgrade", IMPL: newImpl, TX: txC });
 
 // ─── d. nothing else changed ────────────────────────────────────────────────
 
@@ -421,32 +520,73 @@ for (const p of purchases) {
     evs.length === 1 && !!ev && same(ev.buyer, BUYER) && ev.item === p.item && ev.itemId === p.itemId && ev.quantity === p.quantity &&
       ev.amountPaid === p.price && ev.contribution === contribution && same(ev.recipient, UBI_SCHEME),
   );
+  for (const c of await checkPurchase(pc, rc)) check("e", `${tag} (runbook purchase check): ${c.name}`, c.pass, c.detail);
   paidTotal += buyer0 - buyer1;
   ubiTotal += toUbi[0]?.value ?? 0n;
   keptTotal += proxy1 - proxy0;
   results.push({ purchase: p.label, price: p.price, contribution, tx: rc.transactionHash, gas: rc.gasUsed, transfers, event: ev });
 }
 console.log(`\nPurchases: paid ${g$(paidTotal)}, to the UBIScheme ${g$(ubiTotal)}, kept by the contract ${g$(keptTotal)}`);
+check("e", "in total, exactly 5% of what was paid reached the UBIScheme", ubiTotal * 10_000n === paidTotal * UBI_BPS && paidTotal - ubiTotal === keptTotal, `${g$(ubiTotal)} of ${g$(paidTotal)}`);
+checkCmd("e", { STEP: "purchase", TX: results[0].tx as string });
+
+// ─── f. the recipient is GoodDollar's UBIScheme ─────────────────────────────
+
+const registry = await resolveUbiScheme(pc);
+check(
+  "f",
+  "ubiRecipient() is the address GoodDollar's NameService names \"UBISCHEME\" (game.identity() → nameService() → getAddress)",
+  same(registry.ubiScheme, UBI_SCHEME) && same(await pc.readContract({ ...game, functionName: "ubiRecipient" }), registry.ubiScheme),
+  `identity ${registry.identity} → nameService ${registry.nameService} → ${registry.ubiScheme}`,
+);
+check("f", "the UBIScheme is a contract", ((await pc.getCode({ address: UBI_SCHEME })) ?? "0x").length > 2);
+
+// ─── g. rollback: back to V6, then ownership back ───────────────────────────
+
+const beforeRollback = await Promise.all(PLAYERS.map((p) => playerState(p.address)));
+const { tx: txG1 } = await executeSafeBatch("g", await safeBatch("g", "rollback-upgrade"));
+check("g", "rollback: the proxy runs V6 again", same(await implAt(), V6_IMPL), await implAt());
+const afterRollback = await Promise.all(PLAYERS.map((p) => playerState(p.address)));
+check("g", "rollback: every field of the 5 players is unchanged by the rollback", json(afterRollback) === json(beforeRollback));
+let ubiGone = false;
+try { await pc.readContract({ ...game, functionName: "ubiRecipient" }); } catch { ubiGone = true; }
+check("g", "rollback: ubiRecipient() is gone from the proxy", ubiGone);
+await receiptOf(await buyerWallet.writeContract({ address: G_DOLLAR, abi: erc20Abi, functionName: "approve", args: [PROXY, prices.shieldPrice] }));
+const [b2, t2] = [await balance(BUYER), await balance(PROXY)];
+const rcG = await receiptOf(await buyerWallet.writeContract({ ...game, functionName: "buyStreakShield" }));
+const transfersG = g$Transfers(rcG);
+check(
+  "g",
+  "rollback: a purchase works as before the upgrade (full price to the contract, nothing to the UBIScheme, no UbiContribution)",
+  rcG.status === "success" && b2 - (await balance(BUYER)) === prices.shieldPrice && (await balance(PROXY)) - t2 === prices.shieldPrice &&
+    transfersG.length === 1 && same(transfersG[0].to, PROXY) && !gameEvents(rcG).some((e) => e.eventName === "UbiContribution"),
+  `buyer −${g$(prices.shieldPrice)}, contract +${g$((await balance(PROXY)) - t2)}`,
+);
+checkCmd("g", { STEP: "rollback-upgrade", TX: txG1 });
+const { tx: txG2 } = await executeSafeBatch("g", await safeBatch("g", "rollback-ownership"));
+check("g", "rollback: owner() is the previous owner wallet again", same(await pc.readContract({ ...game, functionName: "owner" }), OWNER));
+checkCmd("g", { STEP: "rollback-ownership", TX: txG2 });
 
 // ─── Report ─────────────────────────────────────────────────────────────────
 
 const failed = checks.filter((c) => !c.pass);
 console.log("\nRelease values:");
 console.log(`  constructor argument: ubiRecipient = ${UBI_SCHEME}; ABI-encoded ${constructorArgument}`);
-console.log(`  transferOwnership(Safe) calldata, to the proxy: ${transferOwnershipCalldata}`);
+console.log(`  transferOwnership(Safe) calldata, to the proxy: ${transferData}`);
 console.log(`  upgradeToAndCall(<newImpl>, 0x) calldata, to the proxy, from the Safe: 0x4f1ef286 + <newImpl, left-padded to 32 bytes> + ${"0".repeat(62)}40 + ${"0".repeat(64)}`);
-console.log(`  (with this fork's implementation ${newImpl}: ${upgradeCalldata})`);
+console.log(`  (with this fork's implementation ${newImpl}: ${upgradeData})`);
+if (runbookCommands.length) console.log(`  runbook commands run against the fork: ${runbookCommands.length}, ${runbookCommands.filter((c) => c.ok).length} passed`);
 if (topUps.length) console.log(`  fork-only CELO gas top-ups: ${topUps.join("; ")}`);
 if (process.env.REPORT) {
   writeFileSync(
     process.env.REPORT,
     json({
-      forkBlock, forkTime, rpcHost: new URL(FORK_URL).host, liveImpl, newImpl, constructorArgument, transferOwnershipCalldata, upgradeCalldata,
+      forkBlock, forkTime, mode: NODE_MODE ? "node" : "in-process", liveImpl, newImpl, constructorArgument, transferData, upgradeData, runbookCommands,
       creationKeccak: keccak256(artifact.bytecode as Hex), runtimeKeccakImmutablesZeroed: keccak256(artifact.deployedBytecode as Hex),
       players: PLAYERS.map((p, i) => ({ ...p, before: before.players[i], after: after.players[i] })),
       contractBefore: before.contract, contractAfter: after.contract, purchases: results, topUps, checks,
     }) + "\n",
   );
 }
-console.log(`\n${failed.length === 0 ? "REHEARSAL PASSED" : "REHEARSAL FAILED"}: ${checks.length - failed.length} of ${checks.length} checks passed. Nothing was broadcast; the fork is discarded on exit.`);
+console.log(`\n${failed.length === 0 ? "REHEARSAL PASSED" : "REHEARSAL FAILED"}: ${checks.length - failed.length} of ${checks.length} checks passed. Nothing was broadcast to mainnet.`);
 if (failed.length) process.exitCode = 1;
