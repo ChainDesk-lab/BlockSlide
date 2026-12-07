@@ -1,3 +1,5 @@
+import { securityHeaders } from "./securityHeaders.mjs";
+
 /** @type {import('next').NextConfig} */
 const nextConfig = {
   reactStrictMode: true,
@@ -33,6 +35,8 @@ const nextConfig = {
           { key: "Cross-Origin-Opener-Policy", value: "same-origin-allow-popups" },
         ],
       },
+      // Security headers on every response (see securityHeaders.mjs). The CSP itself is report-only.
+      { source: "/:path*", headers: securityHeaders() },
     ];
   },
   webpack: (config) => {

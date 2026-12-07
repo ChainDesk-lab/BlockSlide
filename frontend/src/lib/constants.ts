@@ -18,6 +18,16 @@ export const CONTRACT_DEPLOYED =
 // remediation has been independently reviewed, verified and upgraded.
 export const UNDO_ENABLED = process.env.NEXT_PUBLIC_UNDO_ENABLED === "true";
 
+// Send G$ operator switch. ON unless a build sets NEXT_PUBLIC_SEND_GDOLLAR_ENABLED to false (or
+// 0 / off / no). Off hides Send G$ in the wallet menu and shows SEND_PAUSED_MESSAGE instead; the
+// send itself also refuses. NEXT_PUBLIC_ values are fixed at build time, so changing it needs a
+// redeploy.
+export function sendGDollarSwitch(value: string | undefined): boolean {
+  return !/^(false|0|off|no)$/i.test((value ?? "").trim());
+}
+export const SEND_GDOLLAR_ENABLED = sendGDollarSwitch(process.env.NEXT_PUBLIC_SEND_GDOLLAR_ENABLED);
+export const SEND_PAUSED_MESSAGE = "Sending is paused for maintenance";
+
 // GoodDollar contracts on Celo mainnet — G$ token (used by the shop) and the
 // identity registry. Addresses must use proper EIP-55 checksum for viem validation.
 export const G_DOLLAR_ADDRESS = getAddress("0x62b8b11039fcfe5ab0c56e502b1c372a3d2a9c7a");

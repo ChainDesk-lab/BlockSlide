@@ -6,7 +6,7 @@ import { describe, expect, it, vi, beforeEach } from "vitest";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { decodeFunctionData, erc20Abi } from "viem";
-import { checkSend, parseGAmount } from "./sendGDollar";
+import { CHECKSUM_MISMATCH, COMMA_IN_AMOUNT, checkAddress, checkSend, exactG, parseGAmount } from "./sendGDollar";
 
 const ME = "0x00000000000000000000000000000000000000aa";
 const FRIEND = "0x1111111111111111111111111111111111111111";
@@ -43,10 +43,80 @@ describe("checkSend", () => {
     if (!r.ok) { expect(r.field).toBe("amount"); expect(r.message).toContain(msg); }
   });
 
-  it("allows sending the whole balance exactly, and amounts with commas or decimals", () => {
+  it("allows sending the whole balance exactly, and amounts with a dot for decimals", () => {
     expect(checkSend({ ...base, amount: "100" }).ok).toBe(true);
     expect(checkSend({ ...base, amount: "12.5" })).toMatchObject({ ok: true, amountWei: G("12.5") });
-    expect(checkSend({ ...base, amount: "1,000", balanceWei: G("5000") })).toMatchObject({ ok: true, amountWei: G("1000") });
+    expect(checkSend({ ...base, amount: " 0.000001 " })).toMatchObject({ ok: true, amountWei: 10n ** 12n });
+  });
+
+  // "12,5" used to be read as 125 (commas were dropped as thousands separators): ten times the intent.
+  it.each(["12,5", "1,000", "1,000.50", ",5", "5,", "0,1", "1,,0"])("refuses any amount with a comma: %s", (amount) => {
+    const r = checkSend({ ...base, amount, balanceWei: G("100000") });
+    expect(r).toEqual({ ok: false, field: "amount", message: "Use a dot for decimals, e.g. 12.5" });
+  });
+
+  it("the comma message is exactly the one asked for", () => {
+    expect(COMMA_IN_AMOUNT).toBe("Use a dot for decimals, e.g. 12.5");
+    expect(parseGAmount("12,5")).toBeNull(); // the parser alone never reads a comma either
+  });
+});
+
+describe("checkAddress: letter case and the EIP-55 checksum", () => {
+  // A real checksummed address (the G$ token) and its variants.
+  const CHECKSUMMED = "0x62B8B11039FcfE5aB0C56E502b1C372A3d2a9c7A";
+  const LOWER = CHECKSUMMED.toLowerCase();
+
+  it("accepts an all-lowercase address (no checksum to check) and returns it checksummed", () => {
+    expect(checkAddress(LOWER)).toEqual({ ok: true, to: CHECKSUMMED });
+  });
+
+  it("accepts an address whose mixed case is a valid checksum", () => {
+    expect(checkAddress(CHECKSUMMED)).toEqual({ ok: true, to: CHECKSUMMED });
+    expect(checkAddress(`  ${CHECKSUMMED}\n`)).toEqual({ ok: true, to: CHECKSUMMED });
+  });
+
+  it("refuses mixed case with a bad checksum, with a clear message", () => {
+    // One letter's case flipped: the kind of change a typo or a tampered copy makes.
+    const i = CHECKSUMMED.indexOf("B", 2);
+    const flipped = CHECKSUMMED.slice(0, i) + "b" + CHECKSUMMED.slice(i + 1);
+    expect(checkAddress(flipped)).toEqual({ ok: false, message: CHECKSUM_MISMATCH });
+    expect(CHECKSUM_MISMATCH).toMatch(/typo/);
+    expect(CHECKSUM_MISMATCH).toMatch(/Copy it again/);
+  });
+
+  it("refuses an all-uppercase address: it is mixed case that fails the checksum", () => {
+    expect(checkAddress("0x" + CHECKSUMMED.slice(2).toUpperCase())).toEqual({ ok: false, message: CHECKSUM_MISMATCH });
+  });
+
+  it("an address with no letters has nothing to checksum, so it is accepted", () => {
+    expect(checkAddress(FRIEND)).toEqual({ ok: true, to: FRIEND });
+  });
+
+  it.each([
+    ["", "Enter the wallet address"],
+    ["0x" + "a".repeat(39), "isn't a valid wallet address"],
+    ["0x" + "a".repeat(41), "isn't a valid wallet address"],
+    ["0X" + LOWER.slice(2), "isn't a valid wallet address"],
+    [LOWER.slice(2), "isn't a valid wallet address"],
+    ["0x" + "g".repeat(40), "isn't a valid wallet address"],
+  ])("refuses %s", (input, msg) => {
+    const r = checkAddress(input);
+    expect(r.ok).toBe(false);
+    if (!r.ok) expect(r.message).toContain(msg);
+  });
+
+  it("checkSend refuses a bad checksum on the address field, before any other check", () => {
+    const bad = "0x62b8B11039FcfE5aB0C56E502b1C372A3d2a9c7A";
+    expect(checkSend({ to: bad, amount: "10", from: ME, balanceWei: G("100") })).toEqual({ ok: false, field: "to", message: CHECKSUM_MISMATCH });
+  });
+});
+
+describe("exactG: the confirm step's amount", () => {
+  it.each([
+    ["0.000001", "0.000001"], ["1000", "1000"], ["12.5", "12.5"], ["1234567.891011", "1234567.891011"],
+    ["0.000000000000000001", "0.000000000000000001"],
+  ])("%s G$ is shown as %s, with no rounding or grouping", (input, shown) => {
+    expect(exactG(G(input))).toBe(shown);
   });
 });
 

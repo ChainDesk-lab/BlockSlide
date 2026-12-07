@@ -7,6 +7,7 @@ import { useContractPublicClient } from "../hooks/useContractData";
 import { useGDollarBalance } from "../hooks/useGDollarBalance";
 import { formatUnits } from "viem";
 import SendGDollarModal from "./SendGDollarModal";
+import { SEND_GDOLLAR_ENABLED, SEND_PAUSED_MESSAGE } from "../lib/constants";
 
 export default function WalletButton() {
   const { address, logout, authType } = useAuth();
@@ -128,13 +129,10 @@ export default function WalletButton() {
               <div className="wallet-dropdown__value">
                 {gDollarBalance ? parseFloat(gDollarBalance).toFixed(2) : "0.00"} G$
               </div>
-              <button
-                className="btn btn--sm btn--secondary wallet-dropdown__send"
-                onClick={() => { setIsOpen(false); setSendOpen(true); }}
-                disabled={!gDollarBalance || Number(gDollarBalance) <= 0}
-              >
-                Send G$
-              </button>
+              <SendGDollarEntry
+                balance={gDollarBalance}
+                onOpen={() => { setIsOpen(false); setSendOpen(true); }}
+              />
             </div>
 
             <div className="wallet-dropdown__section">
@@ -158,7 +156,20 @@ export default function WalletButton() {
           </div>
         </div>
       )}
-      {sendOpen && <SendGDollarModal balance={gDollarBalance || "0"} onClose={() => setSendOpen(false)} />}
+      {sendOpen && SEND_GDOLLAR_ENABLED && <SendGDollarModal balance={gDollarBalance || "0"} onClose={() => setSendOpen(false)} />}
     </div>
+  );
+}
+
+/**
+ * The wallet menu's "Send G$" button. While sending is switched off
+ * (NEXT_PUBLIC_SEND_GDOLLAR_ENABLED=false) the button is gone and the menu says so instead.
+ */
+export function SendGDollarEntry({ balance, onOpen }: { balance: string | null | undefined; onOpen: () => void }) {
+  if (!SEND_GDOLLAR_ENABLED) return <p className="wallet-dropdown__paused" role="status">{SEND_PAUSED_MESSAGE}</p>;
+  return (
+    <button className="btn btn--sm btn--secondary wallet-dropdown__send" onClick={onOpen} disabled={!balance || Number(balance) <= 0}>
+      Send G$
+    </button>
   );
 }
