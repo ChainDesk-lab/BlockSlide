@@ -16,6 +16,7 @@ import Link from "next/link";
 import { BarChart, LineChart } from "../../src/components/stats/Charts";
 import { CatchingUpNotice, CloserLook, Funnel, StatTile } from "../../src/components/stats/StatsPanels";
 import TopInviters from "../../src/components/stats/TopInviters";
+import GFlows from "../../src/components/stats/GFlows";
 import { usePrizePayouts } from "../../src/hooks/usePrizePayouts";
 import { paidToPlayers } from "../../src/lib/prizeDisplay";
 import { catchingUp, shortWeek, utcDayEvents, weekRangeLabel } from "../../src/lib/stats/statsView";
@@ -96,6 +97,8 @@ export default function StatsPage() {
         {error
           ? <p className="state-note state-note--error" role="alert">Stats are unavailable right now: {error.replace(/\.\s*$/, "")}. Nothing is shown rather than guessed.</p>
           : <p className="state-note" role="status">Reading the chain…</p>}
+        {/* The G$ ledger has its own source (/api/ledger), so it still shows when the stats feed can't. */}
+        <GFlows />
         <div className="stats2__footer"><span /><Link href="/?tab=game" className="stats2__back">Back to the game</Link></div>
       </Shell>
     );
@@ -172,6 +175,8 @@ export default function StatsPage() {
             data={data.engagement.map((e) => ({ label: e.bucket.replace("-", "–"), value: e.wallets }))} />
         </div>
       </section>
+
+      <GFlows />
 
       <TopInviters />
 

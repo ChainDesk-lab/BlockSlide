@@ -13,7 +13,8 @@ import { InviteCard, ProfileHeader, ProfileLayout, ProfileStat, RunHistoryCard }
 import { SOLVE_TIME_STAT, countStat, inviteNote, rankStat } from "../../../src/lib/profileState";
 import { useInviteCounts, useMyInvitees, useRequestPayout, type InviteCounts } from "../../../src/hooks/useReferrals";
 import ReferralRewards from "../../../src/components/ReferralRewards";
-import { usePrizePayouts } from "../../../src/hooks/usePrizePayouts";
+import { useGLedger, useLiveGBalance } from "../../../src/hooks/useGLedger";
+import { formatG, playerCards } from "../../../src/lib/ledger/display";
 import { resolveIdentifier, isAddress } from "../../../src/lib/profileUtils";
 
 const SUBGRAPH_URL = process.env.NEXT_PUBLIC_SUBGRAPH_URL ?? "";
@@ -35,8 +36,10 @@ export default function ProfileView({ identifier }: { identifier: string }) {
   const [notFound, setNotFound] = useState(false);
   const [resolving, setResolving] = useState(true);
 
-  const { player, streak, loading, coreLoading, streakLoading, gdollarLoading, ubi, error } = useProfileData(profileAddress, SUBGRAPH_URL);
-  const prizes = usePrizePayouts(profileAddress);
+  const { player, streak, loading, coreLoading, streakLoading, ubi, error } = useProfileData(profileAddress, SUBGRAPH_URL);
+  // G$ earned, spent and withdrawn: the server's ledger of on-chain events (src/lib/ledger).
+  const ledger = useGLedger(profileAddress);
+  const liveBalance = useLiveGBalance(profileAddress);
   // The contract's own rate words the UBI caption; before the UBI upgrade it reads as unavailable.
   const ubiRate = useUbiContribution();
   // Rank: the same first leaderboard page the play and leaderboard screens use (no per-wallet lookup exists).
@@ -129,39 +132,9 @@ export default function ProfileView({ identifier }: { identifier: string }) {
   const gamesPlayed = player?.gamesPlayed ?? 0;
   const streakCount = streak ? Number(streak) : 0;
 
-  const formatGDollar = (wei: string | undefined): string => {
-    if (!wei) return "—";
-    try {
-      const value = BigInt(wei);
-      const divisor = BigInt(10 ** 18);
-      const wholeG = value / divisor;
-      const remainderG = (value % divisor) / BigInt(10 ** 16);
-      const whole = wholeG.toLocaleString("en-US");
-      if (remainderG === 0n) {
-        return whole;
-      }
-      return `${whole}.${remainderG.toString().padStart(2, "0")}`;
-    } catch {
-      return "—";
-    }
-  };
-
-  // G$ Earned = milestone rewards from the game contract + bounty prizes from the prize wallet.
-  const prizeWei = prizes.data?.wallet ? BigInt(prizes.data.wallet.totalWei) : 0n;
-  const gEarned = player?.totalGEarned
-    ? formatGDollar((BigInt(player.totalGEarned) + prizeWei).toString())
-    : null;
-  const gEarnedNote = !gEarned
-    ? undefined
-    : prizes.unavailable
-      ? "Bounty prizes can't be read right now"
-      : prizeWei > 0n ? `Includes ${formatGDollar(prizeWei.toString())} G$ in bounty prizes` : undefined;
-  const gEarnedLoading = gdollarLoading || (prizes.loading && !prizes.unavailable);
-  const gSpent = player?.totalGSpent ? formatGDollar(player.totalGSpent) : null;
-
+  // Earned (rewards + prizes + referral payouts), Spent (Shop) and Withdrawn (Send G$): the ledger.
+  const gCards = playerCards(ledger);
   const ubiCard = ubiStat({ rate: ubiRate, totals: ubi });
-
-  const hasGFields = player && (player.totalGEarned !== undefined || player.totalGSpent !== undefined);
 
   const refLink = `${PRODUCTION_URL}/?ref=${profileAddress}`;
 
@@ -228,19 +201,13 @@ export default function ProfileView({ identifier }: { identifier: string }) {
         <StatCard label="Current Streak" value={streakLoading ? null : streakCount} loading={streakLoading} error={false} />
         <StatCard
           label="G$ Earned"
-          value={gEarnedLoading ? null : gEarned}
-          note={gEarnedLoading ? undefined : gEarnedNote}
-          loading={gEarnedLoading}
-          error={false}
-          comingSoon={!hasGFields && !gdollarLoading && !!player}
+          value={gCards?.earned.value ?? null}
+          note={gCards?.earned.note}
+          title={gCards?.earned.title}
+          muted={gCards?.earned.muted}
+          loading={!gCards}
         />
-        <StatCard
-          label="G$ Spent"
-          value={gdollarLoading ? null : gSpent}
-          loading={gdollarLoading}
-          error={false}
-          comingSoon={!hasGFields && !gdollarLoading && !!player}
-        />
+        <StatCard label="G$ Spent" value={gCards?.spent.value ?? null} note={gCards?.spent.note} muted={gCards?.spent.muted} loading={!gCards} />
         <StatCard
           label="UBI contributed"
           value={ubiCard.state === "shown" ? ubiCard.value : null}
@@ -248,6 +215,14 @@ export default function ProfileView({ identifier }: { identifier: string }) {
           note={ubiCard.state === "shown" ? ubiCard.note : undefined}
           muted={ubiCard.state === "shown" && ubiCard.muted}
           title={ubiCard.state === "shown" ? ubiCard.title : undefined}
+        />
+        <StatCard label="G$ Withdrawn" value={gCards?.withdrawn.value ?? null} note={gCards?.withdrawn.note} muted={gCards?.withdrawn.muted} loading={!gCards} />
+        <StatCard
+          label="G$ Balance"
+          value={liveBalance.error ? "Unavailable" : liveBalance.wei === null ? null : formatG(liveBalance.wei)}
+          muted={liveBalance.error}
+          note={liveBalance.error ? "Celo can't be read right now" : "Live from Celo"}
+          loading={liveBalance.loading}
         />
         <StatCard
           label="Players invited"

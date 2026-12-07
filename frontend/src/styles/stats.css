@@ -12,6 +12,10 @@
 .stats {
   --viz-1: #6b4eff;
   --viz-2: #1baf7a;
+  /* Slot 3 (G$ flows chart): validated with slots 1-2, all pairs, both modes: CVD ΔE ≥ 9.8,
+   * normal-vision ΔE ≥ 26.7. Light #f47230 is 2.88:1 on white, so that chart has a legend,
+   * a tooltip listing every series, and a data table. */
+  --viz-3: #f47230;
   --viz-grid: rgba(31, 41, 55, 0.09);
   --viz-axis: #6b7280;
   --viz-surface: #ffffff;
@@ -28,6 +32,7 @@
 @media (prefers-color-scheme: dark) {
   .stats {
     --viz-2: #199e70;
+    --viz-3: #e76624;
     --viz-grid: rgba(243, 244, 246, 0.12);
     --viz-axis: #9ca3af;
     --viz-surface: #1a1f2e;
@@ -102,6 +107,27 @@
 
 .stats-chart__line { fill: none; stroke: var(--viz-1); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 .stats-chart__area { fill: var(--viz-1); opacity: 0.1; }
+.stats-chart__line--s2 { stroke: var(--viz-2); }
+.stats-chart__line--s3 { stroke: var(--viz-3); }
+.stats-chart__marker--s2 { background: var(--viz-2); }
+.stats-chart__marker--s3 { background: var(--viz-3); }
+
+/* Legend: a line key per series (mirrors the mark); the text stays in text colours. */
+.stats-chart__legend { display: flex; flex-wrap: wrap; gap: 4px 16px; list-style: none; margin: 0 0 8px; padding: 0; font-size: 0.76rem; color: var(--text-muted, #6b7280); }
+.stats-chart__legend li { display: inline-flex; align-items: center; gap: 6px; }
+.stats-chart__key { display: inline-block; width: 14px; height: 2px; border-radius: 1px; background: var(--viz-1); flex: none; }
+.stats-chart__key--s2 { background: var(--viz-2); }
+.stats-chart__key--s3 { background: var(--viz-3); }
+.stats-chart__tip--multi { gap: 3px; }
+.stats-chart__tip-row { display: flex; align-items: center; gap: 6px; }
+
+/* G$ flows: totals table. */
+.stats-gtable { width: 100%; border-collapse: collapse; font-size: 0.85rem; font-variant-numeric: tabular-nums; }
+.stats-gtable th, .stats-gtable td { padding: 7px 8px; border-bottom: 1px solid var(--viz-grid); text-align: right; }
+.stats-gtable th:first-child { text-align: left; font-weight: 600; }
+.stats-gtable thead th { font-size: 0.72rem; text-transform: uppercase; letter-spacing: 0.05em; color: var(--text-muted, #6b7280); }
+.stats-gtable .is-sub th { padding-left: 22px; font-weight: 400; color: var(--text-muted, #6b7280); }
+.stats-gtable .is-muted td { color: var(--text-muted, #6b7280); }
 .stats-chart__crosshair { stroke: var(--viz-axis); stroke-width: 1; stroke-dasharray: 3 3; }
 
 .stats-chart__xaxis {
@@ -164,8 +190,8 @@
 }
 
 /* The app's own theme toggle (html.dark-mode / html.light-mode) wins over the system setting. */
-html.dark-mode .stats { --viz-2: #199e70; --viz-grid: rgba(243, 244, 246, 0.12); --viz-axis: #9ca3af; --viz-surface: #1a1f2e; }
-html.light-mode .stats { --viz-2: #1baf7a; --viz-grid: rgba(31, 41, 55, 0.09); --viz-axis: #6b7280; --viz-surface: #ffffff; }
+html.dark-mode .stats { --viz-2: #199e70; --viz-3: #e76624; --viz-grid: rgba(243, 244, 246, 0.12); --viz-axis: #9ca3af; --viz-surface: #1a1f2e; }
+html.light-mode .stats { --viz-2: #1baf7a; --viz-3: #f47230; --viz-grid: rgba(31, 41, 55, 0.09); --viz-axis: #6b7280; --viz-surface: #ffffff; }
 
 /* ── Stats screen (Figma frame 5) ─────────────────────────────────────── */
 .stats2.stats { max-width: 1280px; padding: 0; display: flex; flex-direction: column; gap: 28px; }
@@ -184,6 +210,10 @@ html.light-mode .stats { --viz-2: #1baf7a; --viz-grid: rgba(31, 41, 55, 0.09); -
 .stats2__tile .kicker { margin: 0; }
 .stats2__tile-value { font-family: var(--font-display); font-weight: 800; font-size: clamp(1.6rem, 2.6vw, 2.1rem); margin: 10px 0 4px; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
 .stats2__tile-value--green { color: var(--accent-green); }
+/* A status in a number's place ("Not counted yet"): smaller and muted, so it doesn't read as a figure. */
+.stats2__tile-value--muted { color: var(--text-muted); font-size: clamp(1.1rem, 1.6vw, 1.3rem); }
+/* G$ flows: tiles, then the totals table and chart, with the page's usual gap between them. */
+.stats2__stack { display: grid; gap: 20px; }
 .stats2__tile-sub { margin: 0; font-size: 0.8rem; color: var(--text-muted); }
 
 .stats2__section-head { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; flex-wrap: wrap; margin-bottom: 14px; }

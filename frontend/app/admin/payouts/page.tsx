@@ -197,6 +197,28 @@ export default function AdminPayoutsPage() {
     }
   };
 
+  // G$ ledger export: one CSV row per player (earned by source, spent, withdrawn).
+  const [exporting, setExporting] = useState(false);
+  const downloadLedger = async () => {
+    if (!session) return;
+    setExporting(true);
+    try {
+      const res = await fetch("/api/admin/ledger/export", { headers: { Authorization: `Bearer ${session.token}` }, cache: "no-store" }).catch(() => null);
+      if (!res) { setError("Couldn't reach the server for the G$ ledger export."); return; }
+      if (res.status === 401) { signOut(); setError("Your admin session ended. Sign in again."); return; }
+      if (!res.ok) { setError(`Couldn't export the G$ ledger (${res.status}).`); return; }
+      const name = /filename="([^"]+)"/.exec(res.headers.get("Content-Disposition") ?? "")?.[1] ?? "blockslide-gdollar-ledger.csv";
+      const url = URL.createObjectURL(await res.blob());
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = name;
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(url), 10_000);
+    } finally {
+      setExporting(false);
+    }
+  };
+
   const load = useCallback(async (s: Session) => {
     const res = await fetch("/api/referrals/payouts", { headers: { Authorization: `Bearer ${s.token}` }, cache: "no-store" }).catch(() => null);
     if (!res) { setError("Couldn't reach the server. Retrying…"); return; }
@@ -332,6 +354,7 @@ export default function AdminPayoutsPage() {
                 <button type="button" className={`admin__tab ${filter === "all" ? "admin__tab--on" : ""}`} aria-pressed={filter === "all"} onClick={() => setFilter("all")}>All ({requests?.length ?? 0})</button>
               </div>
               <button type="button" className="admin__ghost" onClick={() => session && load(session)}>Refresh</button>
+              <button type="button" className="admin__ghost" onClick={downloadLedger} disabled={exporting}>{exporting ? "Preparing CSV…" : "Download G$ ledger (CSV)"}</button>
             </div>
             {error && <p className="admin__error" role="alert">{error}</p>}
             {requests === null && !error && <p className="admin__hint">Loading…</p>}
