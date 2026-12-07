@@ -97,6 +97,8 @@ export default function StatsPage() {
         {error
           ? <p className="state-note state-note--error" role="alert">Stats are unavailable right now: {error.replace(/\.\s*$/, "")}. Nothing is shown rather than guessed.</p>
           : <p className="state-note" role="status">Reading the chain…</p>}
+        {/* The G$ ledger has its own source (/api/ledger), so it still shows when the stats feed can't. */}
+        <GFlows />
         <div className="stats2__footer"><span /><Link href="/?tab=game" className="stats2__back">Back to the game</Link></div>
       </Shell>
     );

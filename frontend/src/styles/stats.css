@@ -210,6 +210,10 @@ html.light-mode .stats { --viz-2: #1baf7a; --viz-3: #f47230; --viz-grid: rgba(31
 .stats2__tile .kicker { margin: 0; }
 .stats2__tile-value { font-family: var(--font-display); font-weight: 800; font-size: clamp(1.6rem, 2.6vw, 2.1rem); margin: 10px 0 4px; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
 .stats2__tile-value--green { color: var(--accent-green); }
+/* A status in a number's place ("Not counted yet"): smaller and muted, so it doesn't read as a figure. */
+.stats2__tile-value--muted { color: var(--text-muted); font-size: clamp(1.1rem, 1.6vw, 1.3rem); }
+/* G$ flows: tiles, then the totals table and chart, with the page's usual gap between them. */
+.stats2__stack { display: grid; gap: 20px; }
 .stats2__tile-sub { margin: 0; font-size: 0.8rem; color: var(--text-muted); }
 
 .stats2__section-head { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; flex-wrap: wrap; margin-bottom: 14px; }

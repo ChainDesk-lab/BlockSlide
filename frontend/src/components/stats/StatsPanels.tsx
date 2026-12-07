@@ -4,7 +4,7 @@ import { pct } from "../../lib/stats/statsView";
 
 const fmt = new Intl.NumberFormat("en-US");
 
-export function StatTile({ label, value, sub, tone = "default" }: { label: string; value: string; sub?: string; tone?: "default" | "green" }) {
+export function StatTile({ label, value, sub, tone = "default" }: { label: string; value: string; sub?: string; tone?: "default" | "green" | "muted" }) {
   return (
     <div className="stats2__tile card">
       <p className="kicker">{label}</p>

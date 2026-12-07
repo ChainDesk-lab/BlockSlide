@@ -208,14 +208,6 @@ export default function ProfileView({ identifier }: { identifier: string }) {
           loading={!gCards}
         />
         <StatCard label="G$ Spent" value={gCards?.spent.value ?? null} note={gCards?.spent.note} muted={gCards?.spent.muted} loading={!gCards} />
-        <StatCard label="G$ Withdrawn" value={gCards?.withdrawn.value ?? null} note={gCards?.withdrawn.note} muted={gCards?.withdrawn.muted} loading={!gCards} />
-        <StatCard
-          label="G$ Balance"
-          value={liveBalance.error ? "Unavailable" : liveBalance.wei === null ? null : formatG(liveBalance.wei)}
-          muted={liveBalance.error}
-          note={liveBalance.error ? "Celo can't be read right now" : "Live from Celo"}
-          loading={liveBalance.loading}
-        />
         <StatCard
           label="UBI contributed"
           value={ubiCard.state === "shown" ? ubiCard.value : null}
@@ -223,6 +215,14 @@ export default function ProfileView({ identifier }: { identifier: string }) {
           note={ubiCard.state === "shown" ? ubiCard.note : undefined}
           muted={ubiCard.state === "shown" && ubiCard.muted}
           title={ubiCard.state === "shown" ? ubiCard.title : undefined}
+        />
+        <StatCard label="G$ Withdrawn" value={gCards?.withdrawn.value ?? null} note={gCards?.withdrawn.note} muted={gCards?.withdrawn.muted} loading={!gCards} />
+        <StatCard
+          label="G$ Balance"
+          value={liveBalance.error ? "Unavailable" : liveBalance.wei === null ? null : formatG(liveBalance.wei)}
+          muted={liveBalance.error}
+          note={liveBalance.error ? "Celo can't be read right now" : "Live from Celo"}
+          loading={liveBalance.loading}
         />
         <StatCard
           label="Players invited"
