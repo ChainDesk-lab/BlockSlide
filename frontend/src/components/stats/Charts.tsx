@@ -307,3 +307,79 @@ export function HBarChart({
     </figure>
   );
 }
+
+export interface LineSeries { name: string; values: number[] }
+
+/**
+ * Up to three lines on one axis (same unit), with a legend, a crosshair whose tooltip lists every
+ * series at that point, and a data table. Colours are the page's categorical slots in fixed order
+ * (--viz-1, --viz-2, --viz-3; validated together, light and dark, in stats.css). No end labels:
+ * the lines often converge near zero, so the legend, tooltip and table carry the names and values.
+ */
+export function MultiLineChart({
+  labels, series, title, subtitle, note, unit, periodLabel = "Week", xLabels = "spread",
+}: {
+  labels: string[]; series: LineSeries[]; title: string; subtitle?: string; note?: string; unit: string; periodLabel?: string; xLabels?: XLabels;
+}) {
+  const [hovered, setHovered] = useState(-1);
+  const id = useId();
+  const n = labels.length;
+  if (!n || !series.length) return <Empty title={title} subtitle={subtitle} />;
+  const shown = series.slice(0, 3);
+  const max = niceMax(Math.max(...shown.flatMap((s) => s.values), 1));
+  const plotH = H - PAD.top - PAD.bottom;
+  const xOf = (i: number) => (n === 1 ? W / 2 : (i / (n - 1)) * W);
+  const yOf = (v: number) => PAD.top + (1 - v / max) * plotH;
+  const path = (vals: number[]) => vals.map((v, i) => `${i === 0 ? "M" : "L"}${xOf(i).toFixed(1)},${yOf(v).toFixed(1)}`).join(" ");
+  const cell = W / Math.max(n - 1, 1);
+  const tipY = hovered >= 0 ? Math.min(...shown.map((s) => yOf(s.values[hovered] ?? 0))) : 0;
+  const edge = hovered >= 0 ? (xOf(hovered) < W * 0.2 ? " stats-chart__tip--start" : xOf(hovered) > W * 0.8 ? " stats-chart__tip--end" : "") : "";
+  const g = (v: number) => `${fmt.format(v)} ${unit}`;
+
+  return (
+    <figure className="stats-chart">
+      <Head title={title} subtitle={subtitle} note={note} />
+      <ul className="stats-chart__legend">
+        {shown.map((s, k) => (
+          <li key={s.name}><span className={`stats-chart__key stats-chart__key--s${k + 1}`} aria-hidden="true" />{s.name}</li>
+        ))}
+      </ul>
+      <div className="stats-chart__plot" onMouseLeave={() => setHovered(-1)}>
+        <svg viewBox={`0 0 ${W} ${H}`} role="img" aria-labelledby={id} preserveAspectRatio="none">
+          <title id={id}>{title}</title>
+          <Grid max={max} />
+          {shown.map((s, k) => (
+            <path key={s.name} d={path(s.values)} className={`stats-chart__line stats-chart__line--s${k + 1}`} vectorEffect="non-scaling-stroke" />
+          ))}
+          {hovered >= 0 && (
+            <line x1={xOf(hovered)} x2={xOf(hovered)} y1={PAD.top} y2={PAD.top + plotH} className="stats-chart__crosshair" vectorEffect="non-scaling-stroke" aria-hidden="true" />
+          )}
+          {labels.map((label, i) => (
+            <rect key={label + i} x={xOf(i) - cell / 2} y={PAD.top} width={cell} height={plotH} fill="transparent"
+              onMouseEnter={() => setHovered(i)} onFocus={() => setHovered(i)} />
+          ))}
+          <line x1={0} x2={W} y1={PAD.top + plotH} y2={PAD.top + plotH} className="stats-chart__baseline" vectorEffect="non-scaling-stroke" />
+        </svg>
+        <YAxis max={max} />
+        {hovered >= 0 && shown.map((s, k) => (
+          <span key={s.name} className={`stats-chart__marker stats-chart__marker--s${k + 1}`} aria-hidden="true"
+            style={{ left: xPos(xOf(hovered)), top: yPos(yOf(s.values[hovered] ?? 0)) }} />
+        ))}
+        {hovered >= 0 && (
+          <div className={`stats-chart__tip stats-chart__tip--multi${edge}`} style={{ left: xPos(xOf(hovered)), top: yPos(tipY) }} role="status">
+            <span className="stats-chart__tip-label">{labels[hovered]}</span>
+            {shown.map((s, k) => (
+              <span key={s.name} className="stats-chart__tip-row">
+                <span className={`stats-chart__key stats-chart__key--s${k + 1}`} aria-hidden="true" />
+                <span className="stats-chart__tip-value">{g(s.values[hovered] ?? 0)}</span>
+                <span className="stats-chart__tip-label">{s.name}</span>
+              </span>
+            ))}
+          </div>
+        )}
+      </div>
+      <XAxis data={labels.map((label) => ({ label, value: 0 }))} mode={xLabels} centred={false} />
+      <DataTable head={[periodLabel, ...shown.map((s) => `${s.name} (${unit})`)]} rows={labels.map((l, i) => [l, ...shown.map((s) => s.values[i] ?? 0)])} />
+    </figure>
+  );
+}

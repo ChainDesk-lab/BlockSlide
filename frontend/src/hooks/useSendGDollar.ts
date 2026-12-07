@@ -8,6 +8,7 @@ import { useNoGas } from "../contexts/NoGasContext";
 import { isInsufficientGasError } from "../lib/gasError";
 import { classifyTxError } from "../lib/txErrors";
 import { G_DOLLAR_ADDRESS, SEND_GDOLLAR_ENABLED, SEND_PAUSED_MESSAGE, TARGET_CHAIN } from "../lib/constants";
+import { reportSend } from "../lib/ledger/reportSend";
 
 export type SendStatus =
   | { phase: "idle" }
@@ -78,6 +79,8 @@ export function useSendGDollar() {
       }
 
       setStatus({ phase: "confirming", hash });
+      // Withdrawal tracking: the server checks the send on Celo before counting it (G$ ledger).
+      const report = () => { void reportSend({ txHash: hash, from: address, to, amountWei }); };
       try {
         const receipt = await publicClient.waitForTransactionReceipt({ hash, timeout: 120_000 });
         if (receipt.status !== "success") {
@@ -85,10 +88,13 @@ export function useSendGDollar() {
           return false;
         }
       } catch {
-        // Sent but not seen yet: never suggest sending again, which could pay twice.
+        // Sent but not seen yet: never suggest sending again, which could pay twice. The server
+        // keeps the report pending and counts it once it's mined.
+        report();
         setStatus({ phase: "error", hash, message: "The transfer was sent but hasn't confirmed yet. Check it on Celoscan before trying again." });
         return false;
       }
+      report();
       setStatus({ phase: "done", hash });
       window.dispatchEvent(new Event("gdBalanceChanged"));
       return true;
