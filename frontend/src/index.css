@@ -5532,6 +5532,9 @@ html.dark-mode {
 
 /* ── Send G$ (wallet menu) ──────────────────────────────────────────── */
 .wallet-dropdown__send { margin-top: 8px; width: 100%; }
+.wallet-dropdown__paused { margin: 8px 0 0; font-size: 0.8rem; color: var(--text-muted); }
+.send-g__step { margin: 0 0 8px; font-weight: 700; }
+.send-g__full-address { word-break: break-all; overflow-wrap: anywhere; font-size: 0.85rem; }
 .send-g__label { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; font-size: 0.78rem; font-weight: 600; color: var(--text); margin: 12px 0 6px; }
 .send-g__balance { font-weight: 500; color: var(--text-muted); }
 .send-g__amount { display: flex; align-items: center; gap: 10px; }

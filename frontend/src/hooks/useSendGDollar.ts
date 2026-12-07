@@ -7,7 +7,7 @@ import { useContractAddress, useContractPublicClient } from "./useContractData";
 import { useNoGas } from "../contexts/NoGasContext";
 import { isInsufficientGasError } from "../lib/gasError";
 import { classifyTxError } from "../lib/txErrors";
-import { G_DOLLAR_ADDRESS, TARGET_CHAIN } from "../lib/constants";
+import { G_DOLLAR_ADDRESS, SEND_GDOLLAR_ENABLED, SEND_PAUSED_MESSAGE, TARGET_CHAIN } from "../lib/constants";
 
 export type SendStatus =
   | { phase: "idle" }
@@ -34,6 +34,11 @@ export function useSendGDollar() {
 
   const send = useCallback(
     async (to: `0x${string}`, amountWei: bigint): Promise<boolean> => {
+      // The switch also guards the send itself, not only the button that opens it.
+      if (!SEND_GDOLLAR_ENABLED) {
+        setStatus({ phase: "error", message: `${SEND_PAUSED_MESSAGE}. Nothing was sent.` });
+        return false;
+      }
       if (!address || !publicClient) {
         setStatus({ phase: "error", message: "Your wallet is still connecting. Please wait a moment and try again." });
         return false;

@@ -1,14 +1,16 @@
 "use client";
 
 import { useState } from "react";
-import { formatUnits } from "viem";
 import { useAuth } from "../auth/AuthContext";
-import { useSendGDollar } from "../hooks/useSendGDollar";
-import { celoscanTx, checkSend, parseGAmount, shortAddress, G_DECIMALS } from "../lib/sendGDollar";
+import { useSendGDollar, type SendStatus } from "../hooks/useSendGDollar";
+import { SEND_GDOLLAR_ENABLED, SEND_PAUSED_MESSAGE } from "../lib/constants";
+import { celoscanTx, checkSend, exactG, parseGAmount, shortAddress } from "../lib/sendGDollar";
 
 /**
- * "Send G$": move G$ from the player's BlockSlide wallet to any Celo address. Two steps (enter,
- * then confirm) because a transfer can't be undone. Works for email (Magic) and browser wallets.
+ * "Send G$": move G$ from the player's BlockSlide wallet to any Celo address. Two steps because a
+ * transfer can't be undone: enter, then confirm a summary with the full recipient address and the
+ * exact amount; only "Confirm and send" asks the wallet to sign. Works for email (Magic) and
+ * browser wallets. While sending is switched off (NEXT_PUBLIC_SEND_GDOLLAR_ENABLED), it only says so.
  */
 export default function SendGDollarModal({ balance, onClose }: { balance: string; onClose: () => void }) {
   const { address } = useAuth();
@@ -23,7 +25,6 @@ export default function SendGDollarModal({ balance, onClose }: { balance: string
   const check = checkSend({ to, amount, from: address ?? undefined, balanceWei });
   const busy = status.phase === "signing" || status.phase === "confirming";
   const done = status.phase === "done";
-  const fmt = (wei: bigint) => Number(formatUnits(wei, G_DECIMALS)).toLocaleString(undefined, { maximumFractionDigits: 4 });
 
   const close = () => { if (!busy) { reset(); onClose(); } };
 
@@ -34,7 +35,12 @@ export default function SendGDollarModal({ balance, onClose }: { balance: string
         <p className="htp-label">Wallet</p>
         <h2 className="username-modal__title">Send G$</h2>
 
-        {done ? (
+        {!SEND_GDOLLAR_ENABLED ? (
+          <>
+            <p className="rewards__notice" role="status">{SEND_PAUSED_MESSAGE}. Your G$ is safe in your wallet.</p>
+            <div className="rewards__actions"><button className="btn btn--primary" onClick={close}>Close</button></div>
+          </>
+        ) : done ? (
           <>
             <p className="rewards__notice rewards__notice--ok">
               Sent! The G$ is on its way to {check.ok ? shortAddress(check.to) : "the address you entered"}.
@@ -69,32 +75,55 @@ export default function SendGDollarModal({ balance, onClose }: { balance: string
             </div>
           </>
         ) : (
-          <>
-            <div className="send-g__summary">
-              <p><span>You send</span><strong>{fmt(check.amountWei)} G$</strong></p>
-              <p><span>To</span><code>{check.to}</code></p>
-              <p><span>Network</span><strong>Celo</strong></p>
-            </div>
-            <p className="rewards__notice">Check the address carefully. Transfers can&apos;t be reversed, and BlockSlide can&apos;t recover G$ sent to a wrong address.</p>
-            {status.phase === "error" && (
-              <p className="send-g__error" role="alert">
-                {status.message}{" "}
-                {status.hash && <a href={celoscanTx(status.hash)} target="_blank" rel="noopener noreferrer">Celoscan ↗</a>}
-              </p>
-            )}
-            <div className="rewards__actions">
-              <button
-                className="btn btn--primary"
-                disabled={busy || (status.phase === "error" && !!status.hash)}
-                onClick={() => void send(check.to, check.amountWei)}
-              >
-                {status.phase === "signing" ? "Confirm in your wallet…" : status.phase === "confirming" ? "Sending…" : "Send G$"}
-              </button>
-              <button className="rewards__link" disabled={busy} onClick={() => { reset(); setStep("form"); }}>Back</button>
-            </div>
-          </>
+          <SendConfirmation
+            to={check.to}
+            amountWei={check.amountWei}
+            status={status}
+            onSend={() => void send(check.to, check.amountWei)}
+            onBack={() => { reset(); setStep("form"); }}
+          />
         )}
       </div>
     </div>
+  );
+}
+
+/**
+ * The confirm step: the full recipient address and the exact amount, shown before the wallet is
+ * asked to sign. Only "Confirm and send" sends.
+ */
+export function SendConfirmation({ to, amountWei, status, onSend, onBack }: {
+  to: `0x${string}`;
+  amountWei: bigint;
+  status: SendStatus;
+  onSend: () => void;
+  onBack: () => void;
+}) {
+  const busy = status.phase === "signing" || status.phase === "confirming";
+  return (
+    <>
+      <p className="send-g__step">Confirm the transfer</p>
+      <div className="send-g__summary" data-testid="send-g-confirm">
+        <p><span>You send</span><strong>{exactG(amountWei)} G$</strong></p>
+        <p><span>To</span><code className="send-g__full-address">{to}</code></p>
+        <p><span>Network</span><strong>Celo</strong></p>
+      </div>
+      <p className="rewards__notice">
+        Check every character of the address against the wallet you&apos;re sending to. Transfers can&apos;t be reversed, and
+        BlockSlide can&apos;t recover G$ sent to a wrong address.
+      </p>
+      {status.phase === "error" && (
+        <p className="send-g__error" role="alert">
+          {status.message}{" "}
+          {status.hash && <a href={celoscanTx(status.hash)} target="_blank" rel="noopener noreferrer">Celoscan ↗</a>}
+        </p>
+      )}
+      <div className="rewards__actions">
+        <button className="btn btn--primary" disabled={busy || (status.phase === "error" && !!status.hash)} onClick={onSend}>
+          {status.phase === "signing" ? "Confirm in your wallet…" : status.phase === "confirming" ? "Sending…" : "Confirm and send"}
+        </button>
+        <button className="rewards__link" disabled={busy} onClick={onBack}>Back</button>
+      </div>
+    </>
   );
 }
