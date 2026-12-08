@@ -50,7 +50,13 @@ npx hardhat test --build-profile production          # expect 77 passing, 0 fail
 ```bash
 CELO_FORK_URL=https://rpc.ankr.com/celo npx hardhat run --build-profile production scripts/checks/rehearse-ubi-contribution.ts
 # expect: REHEARSAL PASSED: 89 of 89
+
+CELO_FORK_URL=https://rpc.ankr.com/celo npx hardhat run --build-profile production scripts/checks/feature-parity-fork.ts
+# expect: FEATURE PARITY PASSED: 112 of 112
 ```
+
+The second one plays the same 33 player actions on V6 and on the upgraded proxy, and requires identical
+results apart from the 5% (see "What the rehearsal proved").
 
 **Preflight** (read-only, against forno):
 
@@ -64,8 +70,8 @@ You should see `ALL 12 CHECKS PASSED` (11 without `DEPLOYER`). The checks are: t
 can pay gas; NameService still names the same UBIScheme; current gas price; the owner can pay for step 1;
 the deployer holds 1.5× the deploy cost.
 
-On 7 Dec (block 84,760,731) gas was 202.5 gwei, so the deploy costs ≈ 0.71 CELO. **The owner wallet held
-0.447 CELO, which is enough for step 1 but not for the deploy.** Deploy from a wallet with ≥ 1.1 CELO, or
+On 8 Dec (block 84,788,820) gas was 202.7 gwei, so the deploy (3,418,873 gas) costs ≈ 0.69 CELO. **The owner
+wallet held 0.411 CELO, which is enough for step 1 (≈ 0.007 CELO) but not for the deploy.** Deploy from a wallet with ≥ 1.1 CELO, or
 top the owner wallet up first. The implementation has no owner and its initializer is disabled, so whoever
 deploys it gets no rights over the game.
 
@@ -98,7 +104,7 @@ STEP=ownership TX=<tx hash> npx hardhat run --build-profile production scripts/r
 
 From here, every `onlyOwner` function needs the Safe: upgrades, `setShopPrices`, `setCosmeticPrice`,
 `removeCosmeticItem`, `fundTreasury`, `withdrawTreasury`, `setTokens` and `seedLeaderboard`. No server code
-on master (c8c2aa3f) calls any of them. The manual scripts in `scripts/admin/` that do (`set-shop-prices`,
+on master (f7e541f4, 8 Dec) calls any of them. The manual scripts in `scripts/admin/` that do (`set-shop-prices`,
 `seedLeaderboard`, the old upgrade scripts) will revert if they're run with the owner key. G$ that the owner
 wallet sends itself, such as referral payouts, is a plain token transfer and isn't affected.
 
@@ -161,8 +167,8 @@ The file can't be made before step 2 because it contains IMPL's address.
 
    If any of them differs, don't sign.
 4. First signer signs. Second signer opens Transactions → Queue, makes the same checks, then signs and
-   **executes**. The executor pays ~80,000 gas, about 0.016 CELO at 202.5 gwei. All three signers held at least
-   0.6 CELO on 7 Dec.
+   **executes**. The executor pays ~80,000 gas, about 0.016 CELO at 202.7 gwei. On 8 Dec the signers held
+   0.70 (`0xA536`), 0.56 (`0x0c9a`) and 0.93 (`0x17E3`) CELO, so any of them can execute.
 
 Once a transaction has 2 signatures, **anyone** can execute it. To stop a fully signed transaction that
 hasn't run yet, execute a rejection at the same nonce (Queue → Reject).
@@ -293,16 +299,29 @@ and 5.
 
 **G$ already sent to the UBIScheme stays there.** It's GoodDollar's UBI pool and nobody can take it back.
 
-## What the rehearsal proved (7 Dec 2026)
+## What the rehearsal proved (8 Dec 2026)
 
-Two complete runs on forks of Celo mainnet, in the order above. Each one ran: ownership → deploy → Safe
-upgrade from the Transaction Builder file → 5 purchases → recipient → rollback of the upgrade → rollback of
-ownership.
+Two complete runs on forks of Celo mainnet, in the order above, on PR #97 merged into master f7e541f4. Each
+one ran: ownership → deploy → Safe upgrade from the Transaction Builder file → 5 purchases → recipient →
+rollback of the upgrade → rollback of ownership. A third run compared every player feature before and after.
 
 | Run | Fork block | Result |
 |---|---|---|
-| In-process (`CELO_FORK_URL=… hardhat run …`) | 84,760,278 | **89 of 89** checks passed |
-| Fork node, running this runbook's commands exactly (preflight, Ignition deploy, make-safe-batch ×3, check-go-live ×7) | 84,760,454 | **100 of 100** passed; 11 of 11 runbook commands |
+| In-process (`CELO_FORK_URL=… hardhat run …`) | 84,787,459 | **89 of 89** checks passed |
+| Fork node, running this runbook's commands exactly (preflight, Ignition deploy, make-safe-batch ×3, check-go-live ×7) | 84,788,567 | **100 of 100** passed; 11 of 11 runbook commands |
+| Feature parity (`scripts/checks/feature-parity-fork.ts`): the same 33 player actions on V6, then after steps 1–3 | 84,788,894 | **112 of 112** passed |
+
+The 7 Dec runs (blocks 84,760,278 and 84,760,454) gave the same results.
+
+- **Feature parity.** From one snapshot, the same actions ran on the live V6 and then on the upgraded proxy,
+  each at the same fixed timestamp: sessions, scores with milestone rewards and the leaderboard, a 2× boost,
+  a shield used up by missed days, undo, cosmetics, an unverified player (XP, no G$), session expiry,
+  referrals and usernames. It also ran 14 actions that must revert (wrong seed, no session, too-early expiry,
+  taken name, no undo credits, no G$, invalid boost or cosmetic, and others). Every action had the same
+  result, the same revert reason and the same game events and G$ transfers in both runs. Every player field,
+  the leaderboard, usernames, cosmetics and prices ended the same. The only differences were one
+  `UbiContribution` per purchase and its transfer of exactly 5% to the UBIScheme: 130 G$ of 2,600 G$. The
+  game's G$ balance was lower, and the UBIScheme's higher, by exactly that amount.
 
 - Each Safe step was executed by 2 of the Safe's real signer addresses, impersonated on the fork: one approved
   the hash on-chain (`approveHash`) and the other executed it. Safe{Wallet} collects off-chain signatures
