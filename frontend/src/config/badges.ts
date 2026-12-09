@@ -13,3 +13,20 @@ export interface BadgeRace {
 }
 
 export const BADGE_RACES: BadgeRace[] = [];
+
+/**
+ * Race top 10 = the first ten wallets of the race's final standings (the bounty page's ranking: race XP,
+ * then first seen, then address) that are GoodDollar-verified and not team wallets. frontend/scripts/
+ * badge-lists.ts builds the list for review; the Safe sets the root only after the list is reviewed.
+ */
+export const RACE_BADGE_SIZE = 10;
+
+/**
+ * First UBI contribution: the Game2048 upgrade that sends 5% of every Shop payment to GoodDollar UBI
+ * went live in this block (Upgraded → 0xe6365e2c…16bd, tx 0x05d6074a…0cb6, 9 Dec 2026 12:50 UTC).
+ * UbiContribution events can't exist before it; the contributor list is read from here.
+ */
+export const UBI_CONTRIBUTIONS_FROM_BLOCK = 84_919_897n;
+
+/** Written by scripts/badges/ubi-root.ts; the claim is offered only when its root equals ubiContributorRoot(). */
+export const UBI_LIST_PATH = "/badges/lists/ubi-contributors.json";

@@ -56,6 +56,11 @@ export const BADGES_ABI = [
     "type": "error"
   },
   {
+    "inputs": [],
+    "name": "UbiListClosed",
+    "type": "error"
+  },
+  {
     "inputs": [
       {
         "internalType": "uint256",
@@ -143,6 +148,19 @@ export const BADGES_ABI = [
   {
     "inputs": [
       {
+        "internalType": "bytes32[]",
+        "name": "proof",
+        "type": "bytes32[]"
+      }
+    ],
+    "name": "claimUbiContributor",
+    "outputs": [],
+    "stateMutability": "nonpayable",
+    "type": "function"
+  },
+  {
+    "inputs": [
+      {
         "internalType": "address",
         "name": "player",
         "type": "address"
@@ -201,6 +219,19 @@ export const BADGES_ABI = [
       {
         "internalType": "bytes32",
         "name": "root",
+        "type": "bytes32"
+      }
+    ],
+    "stateMutability": "view",
+    "type": "function"
+  },
+  {
+    "inputs": [],
+    "name": "ubiContributorRoot",
+    "outputs": [
+      {
+        "internalType": "bytes32",
+        "name": "",
         "type": "bytes32"
       }
     ],

@@ -1,6 +1,7 @@
 /**
- * Profile Badges section (docs/design/ACHIEVEMENT_BADGES.md): each tile's state, the race-proof checks that
- * decide whether a claim is offered, and the card's markup.
+ * Profile Badges section (docs/design/ACHIEVEMENT_BADGES.md): each tile's state, the proof checks that decide
+ * whether a list badge's claim is offered, the card's markup, the list builders' selection rules, and the
+ * files wallets and explorers read.
  */
 import { describe, expect, it } from "vitest";
 import { createElement } from "react";
@@ -8,22 +9,28 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { concat, keccak256, zeroHash, type Hex } from "viem";
-import { BADGES, badgeTiles, claimErrorMessage, claimKey, type BadgeReads } from "./badges";
-import { claimableProof, parseRaceProofFile, proofReachesRoot, raceBadgeId, raceLeaf } from "./badgeProof";
+import { BADGES, BADGE_GROUPS, badgeTiles, claimErrorMessage, claimKey, type BadgeReads } from "./badges";
+import {
+  claimableProof, claimableUbiProof, parseRaceProofFile, parseUbiProofFile, proofReachesRoot, raceBadgeId, raceLeaf, ubiContributorLeaf,
+} from "./badgeProof";
+import { raceBadgeList, teamWallets, ubiContributorList, type UbiContributionLog } from "./badgeLists";
+import type { StandingRow } from "./bountyStandings";
 import { BadgesCard } from "../components/BadgesCard";
 import { BADGES_ADDRESS } from "./constants";
-import { BADGE_RACES } from "../config/badges";
+import { BADGE_RACES, RACE_BADGE_SIZE, UBI_CONTRIBUTIONS_FROM_BLOCK, UBI_LIST_PATH } from "../config/badges";
 
 const A = "0x00C8279d4B7289b386b60B516151aD54c0cb26C7";
 const B = "0xD8BC8BD910E2D0b260e34bD9cD0870a80e53D247";
 const C = "0x2287BB8c72A14955C86c107Dcbb3E8b8a33056f4";
 const pair = (x: Hex, y: Hex) => (BigInt(x) < BigInt(y) ? keccak256(concat([x, y])) : keccak256(concat([y, x])));
 
+const none = { 1: false, 2: false, 3: false, 4: false, 5: false, 6: false, 7: false } as const;
 const reads = (over: Partial<BadgeReads> = {}): BadgeReads => ({
-  held: { 1: false, 2: false, 3: false },
-  eligible: { 1: false, 2: false, 3: false },
+  held: { ...none, 8: false },
+  eligible: { ...none },
   bestTile: 1024,
-  streak: 3,
+  streak: 2,
+  ubiProof: null,
   races: [],
   ...over,
 });
@@ -54,7 +61,6 @@ describe("Badges: race proofs match the contract", () => {
   it("a listed wallet's proof is offered only when the file's root is the one on-chain", () => {
     const parsed = parseRaceProofFile(file, 4)!;
     expect(parsed).not.toBeNull();
-    expect(proofReachesRoot(4, A, [leafB], root)).toBe(true);
     expect(claimableProof(parsed, A, root)).toEqual([leafB]);
     expect(claimableProof(parsed, B.toLowerCase(), root.toUpperCase().replace("0X", "0x") as Hex)).toEqual([leafA]);
     expect(claimableProof(parsed, C, root)).toBeNull(); // not listed
@@ -66,7 +72,6 @@ describe("Badges: race proofs match the contract", () => {
   it("a proof doesn't carry over to another race or another wallet", () => {
     expect(proofReachesRoot(5, A, [leafB], root)).toBe(false);
     expect(proofReachesRoot(4, C, [leafB], root)).toBe(false);
-    // A file whose proofs don't reach its own root offers nothing.
     const bad = parseRaceProofFile({ ...file, proofs: { [A]: [leafA] } }, 4)!;
     expect(claimableProof(bad, A, root)).toBeNull();
   });
@@ -82,28 +87,89 @@ describe("Badges: race proofs match the contract", () => {
   });
 });
 
+describe("Badges: UBI contributor proofs match the contract", () => {
+  it("the leaf is the contract's ubiContributorLeaf (vector from Foundry's cast, not viem)", () => {
+    // cast keccak $(cast keccak $(cast abi-encode "f(address)" 0x00C8…26C7))
+    expect(ubiContributorLeaf(A)).toBe("0x7db8b9ea01e10dee01acf4d09a6ece5e135de34f8b03d9b047381b84c354f443");
+    expect(ubiContributorLeaf(A)).not.toBe(raceLeaf(8, A));
+  });
+
+  const pinnedRoot = "0xd03b95f4e51046c1d01912fcd0503b3f4025c74a0f751632ea9dd6a09be9c3b1" as Hex;
+  const pinnedProofOfA: Hex[] = [
+    "0xab77de65df3bf770b6ebe3c1e3170adf75a56efbf100b2fb6f71a90a1e3558c0",
+    "0x95de167aca4c5d7d32b79306f3b4260731350228e4d1b75f6b8a381c0bdafabf",
+  ];
+  const file = { badgeId: 8, root: pinnedRoot, listedThroughBlock: 84_941_000, proofs: { [A]: pinnedProofOfA } };
+
+  it("accepts the tree test/BlockSlideBadges.ts builds and claims on the contract, only against the on-chain root", () => {
+    const parsed = parseUbiProofFile(file)!;
+    expect(parsed).not.toBeNull();
+    expect(claimableUbiProof(parsed, A, pinnedRoot)).toEqual(pinnedProofOfA);
+    expect(claimableUbiProof(parsed, A.toLowerCase(), pinnedRoot)).toEqual(pinnedProofOfA);
+    expect(claimableUbiProof(parsed, B, pinnedRoot)).toBeNull(); // not in the file
+    expect(claimableUbiProof(parsed, A, zeroHash)).toBeNull(); // claims closed / root not set
+    expect(claimableUbiProof(parsed, A, null)).toBeNull();
+    expect(claimableUbiProof(parsed, A, raceLeaf(4, A))).toBeNull(); // the Safe set another list
+    // A file whose proof doesn't reach its own root offers nothing.
+    expect(claimableUbiProof(parseUbiProofFile({ ...file, proofs: { [A]: [pinnedProofOfA[0]] } })!, A, pinnedRoot)).toBeNull();
+  });
+
+  it("a race proof file is never read as a contributor file, and malformed files are refused", () => {
+    expect(parseUbiProofFile({ raceId: 8, badgeId: 1008, title: "x", root: pinnedRoot, proofs: {} })).toBeNull();
+    expect(parseUbiProofFile({ ...file, badgeId: 4 })).toBeNull();
+    expect(parseUbiProofFile({ ...file, root: "0x12" })).toBeNull();
+    expect(parseUbiProofFile({ ...file, proofs: { [A]: ["0x12"] } })).toBeNull();
+    expect(parseUbiProofFile(undefined)).toBeNull();
+  });
+});
+
 describe("Badges: tile states", () => {
+  it("nine tiles in three groups, ids 1–8 then the race tile", () => {
+    expect(BADGES.map((b) => b.id)).toEqual([1, 2, 3, 4, 5, 6, 7, 8, null]);
+    expect(BADGE_GROUPS.map((g) => g.key)).toEqual(["tiles", "streaks", "community"]);
+    expect(BADGES.filter((b) => b.group === "tiles").map((b) => b.key)).toEqual(["firstGame", "reached512", "reached1024", "first2048"]);
+    expect(BADGES.filter((b) => b.group === "streaks").map((b) => b.key)).toEqual(["streak3", "streak7", "streak30"]);
+  });
+
   it("loading and unreadable states never show a claim or a progress number", () => {
     expect(badgeTiles("loading", true).every((t) => t.state.kind === "loading")).toBe(true);
     expect(badgeTiles("error", true).every((t) => t.state.kind === "unavailable")).toBe(true);
   });
 
-  it("own profile: eligible is claimable, held is earned, the rest shows progress", () => {
-    const tiles = badgeTiles(reads({ eligible: { 1: true, 2: false, 3: false }, bestTile: 2048, streak: 3 }), true);
-    expect(stateOf(tiles, "first2048")).toEqual({ kind: "claimable", target: { type: "badge", badgeId: 1 } });
-    expect(stateOf(tiles, "streak7")).toEqual({ kind: "locked", progress: "Current streak 3 of 7 days" });
-    expect(stateOf(tiles, "streak30")).toEqual({ kind: "locked", progress: "Current streak 3 of 30 days" });
+  it("own profile: eligible is claimable, held is earned, the rest shows progress toward its own target", () => {
+    const tiles = badgeTiles(reads({ eligible: { ...none, 1: true, 2: true, 3: true }, bestTile: 1024, streak: 2 }), true);
+    expect(stateOf(tiles, "firstGame")).toEqual({ kind: "claimable", target: { type: "badge", badgeId: 1 } });
+    expect(stateOf(tiles, "reached512")).toEqual({ kind: "claimable", target: { type: "badge", badgeId: 2 } });
+    expect(stateOf(tiles, "reached1024")).toEqual({ kind: "claimable", target: { type: "badge", badgeId: 3 } });
+    expect(stateOf(tiles, "first2048")).toEqual({ kind: "locked", progress: "Best tile 1,024 of 2,048" });
+    expect(stateOf(tiles, "streak3")).toEqual({ kind: "locked", progress: "Current streak 2 of 3 days" });
+    expect(stateOf(tiles, "streak7")).toEqual({ kind: "locked", progress: "Current streak 2 of 7 days" });
+    expect(stateOf(tiles, "streak30")).toEqual({ kind: "locked", progress: "Current streak 2 of 30 days" });
     expect(stateOf(tiles, "race")).toEqual({ kind: "locked", progress: "Finish in the top 10 of a Leaderboard Race" });
 
-    const after = badgeTiles(reads({ held: { 1: true, 2: false, 3: false }, eligible: { 1: true, 2: false, 3: false } }), true);
-    expect(stateOf(after, "first2048")).toEqual({ kind: "earned" });
-    expect(stateOf(badgeTiles(reads({ bestTile: 1024 }), true), "first2048")).toEqual({ kind: "locked", progress: "Best tile 1,024 of 2,048" });
-    expect(stateOf(badgeTiles(reads({ bestTile: 0 }), true), "first2048")).toEqual({ kind: "locked", progress: "Reach the 2048 tile" });
+    const fresh = badgeTiles(reads({ bestTile: 0, streak: 0 }), true);
+    expect(stateOf(fresh, "firstGame")).toEqual({ kind: "locked", progress: "Finish your first game" });
+    expect(stateOf(fresh, "reached512")).toEqual({ kind: "locked", progress: "Reach the 512 tile" });
+    expect(stateOf(badgeTiles(reads({ bestTile: 256 }), true), "reached512")).toEqual({ kind: "locked", progress: "Best tile 256 of 512" });
+
+    const after = badgeTiles(reads({ held: { ...none, 1: true, 5: true, 8: false }, eligible: { ...none, 1: true, 5: true } }), true);
+    expect(stateOf(after, "firstGame")).toEqual({ kind: "earned" });
+    expect(stateOf(after, "streak3")).toEqual({ kind: "earned" });
+  });
+
+  it("UBI tile: claimable only with a proof valid on-chain; earned once held; otherwise says how to earn it", () => {
+    const proof = [zeroHash];
+    expect(stateOf(badgeTiles(reads({ ubiProof: proof }), true), "ubi")).toEqual({ kind: "claimable", target: { type: "ubi", proof } });
+    expect(stateOf(badgeTiles(reads({ held: { ...none, 8: true }, ubiProof: proof }), true), "ubi")).toEqual({ kind: "earned" });
+    const locked = stateOf(badgeTiles(reads(), true), "ubi");
+    expect(locked.kind).toBe("locked");
+    expect((locked as { progress: string }).progress).toMatch(/Shop.*5% goes to GoodDollar UBI/);
+    expect(stateOf(badgeTiles(reads({ ubiProof: proof }), false), "ubi")).toEqual({ kind: "locked", progress: "Not earned yet" });
   });
 
   it("someone else's profile: earned or not earned yet, never a claim or their progress", () => {
-    const tiles = badgeTiles(reads({ held: { 1: false, 2: true, 3: false }, eligible: { 1: true, 2: true, 3: false } }), false);
-    expect(stateOf(tiles, "first2048")).toEqual({ kind: "locked", progress: "Not earned yet" });
+    const tiles = badgeTiles(reads({ held: { ...none, 6: true, 8: false }, eligible: { ...none, 1: true, 6: true } }), false);
+    expect(stateOf(tiles, "firstGame")).toEqual({ kind: "locked", progress: "Not earned yet" });
     expect(stateOf(tiles, "streak7")).toEqual({ kind: "earned" });
     expect(tiles.some((t) => t.state.kind === "claimable")).toBe(false);
   });
@@ -116,9 +182,7 @@ describe("Badges: tile states", () => {
     expect(stateOf(badgeTiles(reads({ races: [r(4, "Season 5", true, proof)] }), true), "race")).toEqual({ kind: "earned", detail: "Season 5" });
     expect(stateOf(badgeTiles(reads({ races: [r(4, "Season 5", true, null), r(6, "Season 6", true, null)] }), false), "race"))
       .toEqual({ kind: "earned", detail: "2 races: Season 5, Season 6" });
-    // Holding one race badge doesn't hide the claim for another.
     expect(stateOf(badgeTiles(reads({ races: [r(4, "Season 5", true, null), r(6, "Season 6", false, proof)] }), true), "race").kind).toBe("claimable");
-    // Not the player's own profile: a proof is never offered.
     expect(stateOf(badgeTiles(reads({ races: [r(4, "Season 5", false, proof)] }), false), "race")).toEqual({ kind: "locked", progress: "Not earned yet" });
   });
 
@@ -127,8 +191,10 @@ describe("Badges: tile states", () => {
     expect(claimErrorMessage({ shortMessage: 'reverted with custom error "AlreadyClaimed(uint256)"' })).toBe("You already have this badge.");
     expect(claimErrorMessage(new Error("NotEligible(1)"))).toMatch(/doesn't qualify/);
     expect(claimErrorMessage(new Error("RaceClosed(4)"))).toMatch(/closed/);
+    expect(claimErrorMessage(new Error("UbiListClosed()"))).toMatch(/paused/);
     expect(claimErrorMessage(new Error("boom"))).toMatch(/didn't go through/);
     expect(claimKey({ type: "badge", badgeId: 2 })).toBe("badge-2");
+    expect(claimKey({ type: "ubi", proof: [] })).toBe("ubi");
     expect(claimKey({ type: "race", raceId: 4, proof: [] })).toBe("race-4");
   });
 });
@@ -136,26 +202,30 @@ describe("Badges: tile states", () => {
 describe("Badges: card markup", () => {
   const render = (props: Partial<Parameters<typeof BadgesCard>[0]> = {}) =>
     renderToStaticMarkup(createElement(BadgesCard, {
-      tiles: badgeTiles(reads({ eligible: { 1: true, 2: false, 3: false } }), true),
+      tiles: badgeTiles(reads({ eligible: { ...none, 1: true } }), true),
       canClaim: true, pending: null, error: null, claimed: null, onClaim: () => {}, ...props,
     }));
 
-  it("shows all four badges and a Claim button only where one is claimable", () => {
+  it("shows every badge under its group heading, and a Claim button only where one is claimable", () => {
     const html = render();
     for (const b of BADGES) expect(html).toContain(b.name);
+    for (const g of BADGE_GROUPS) expect(html).toContain(`>${g.title}</h3>`);
+    expect(html.indexOf(">Tiles</h3>")).toBeLessThan(html.indexOf("First Game"));
+    expect(html.indexOf(">Streaks</h3>")).toBeLessThan(html.indexOf("3-Day Streak"));
+    expect(html.indexOf(">Community</h3>")).toBeLessThan(html.indexOf("First UBI Contribution"));
     expect(html.match(/<button/g)?.length).toBe(1);
-    expect(html).toContain('aria-label="Claim the First 2048 badge"');
+    expect(html).toContain('aria-label="Claim the First Game badge"');
     expect(html).toContain("can&#x27;t be transferred");
   });
 
   it("a claim in flight disables every button and says so", () => {
-    const html = render({ pending: "badge-1" });
+    const html = render({ tiles: badgeTiles(reads({ eligible: { ...none, 1: true, 2: true } }), true), pending: "badge-1" });
     expect(html).toContain("Claiming…");
-    expect(html).toMatch(/<button[^>]*disabled/);
+    expect(html.match(/<button[^>]*disabled/g)?.length).toBe(2);
   });
 
   it("someone else's profile: no buttons and no claim note", () => {
-    const html = render({ tiles: badgeTiles(reads({ held: { 1: true, 2: false, 3: false } }), false), canClaim: false });
+    const html = render({ tiles: badgeTiles(reads({ held: { ...none, 1: true, 8: false } }), false), canClaim: false });
     expect(html).not.toContain("<button");
     expect(html).toContain("✓ Earned");
     expect(html).toContain("Not earned yet");
@@ -167,21 +237,107 @@ describe("Badges: card markup", () => {
   });
 });
 
-describe("Badges: release state", () => {
+describe("Badges: list builders", () => {
+  const row = (n: number, xp: number, username: string | null = `P${n}`): StandingRow =>
+    ({ id: `0x${n.toString(16).padStart(40, "0")}`, username, firstSeen: 1000 + n, bountyXp: BigInt(xp) });
+
+  it("team wallets: owners, the prize Safe, the funding wallet, the Safe signers and any extra, lowercase", () => {
+    const t = teamWallets(["0xAAAA000000000000000000000000000000000001"], ["0xBBBB000000000000000000000000000000000002 "]);
+    expect(t.has("0x53c12c3f238f41a57282579ac659a1741375c773")).toBe(true); // the Safe
+    expect(t.has("0xcb6f72152db12546b21ef0dd5f614ca532531838")).toBe(true); // owner / funding wallet
+    expect(t.has("0x6816e23a509a0c8ba9c5877ca5209574e7e5e112")).toBe(true); // owner
+    expect(t.has("0xaaaa000000000000000000000000000000000001")).toBe(true);
+    expect(t.has("0xbbbb000000000000000000000000000000000002")).toBe(true);
+  });
+
+  it("race: the first ten verified non-team wallets in rank order, with every skip and its reason", () => {
+    const rows = Array.from({ length: 15 }, (_, i) => row(i + 1, 10_000 - i * 100));
+    const verified = new Map(rows.map((r) => [r.id, true] as [string, boolean | null]));
+    verified.set(rows[1].id, false);
+    verified.set(rows[4].id, false);
+    const team = new Set([rows[2].id]);
+    const res = raceBadgeList(rows, verified, team, RACE_BADGE_SIZE);
+    expect(res.complete).toBe(true);
+    expect(res.listed.map((r) => r.rank)).toEqual([1, 4, 6, 7, 8, 9, 10, 11, 12, 13]);
+    expect(res.skipped.map((s) => [s.rank, s.reason])).toEqual([[2, "not GoodDollar-verified"], [3, "team wallet"], [5, "not GoodDollar-verified"]]);
+    expect(res.listed[0]).toMatchObject({ wallet: "0x0000000000000000000000000000000000000001", raceXp: "10000", username: "P1", verified: true });
+  });
+
+  it("race: an unread verification above the cut stops the list instead of skipping the wallet", () => {
+    const rows = Array.from({ length: 12 }, (_, i) => row(i + 1, 5_000 - i));
+    const verified = new Map(rows.map((r) => [r.id, true] as [string, boolean | null]));
+    verified.set(rows[3].id, null);
+    const res = raceBadgeList(rows, verified, new Set(), 10);
+    expect(res.complete).toBe(false);
+    expect(res.unreadAt?.rank).toBe(4);
+    // A team wallet needs no verification read.
+    expect(raceBadgeList(rows, verified, new Set([rows[3].id]), 10).complete).toBe(true);
+    // Fewer than ten eligible: the list is just shorter.
+    expect(raceBadgeList(rows.slice(0, 3), verified, new Set(), 10).listed).toHaveLength(3);
+  });
+
+  it("UBI: one row per buyer, merged across sources, ordered by first contribution, team wallets skipped", () => {
+    const log = (buyer: string, block: number, tx: string, i: number, wei: bigint): UbiContributionLog =>
+      ({ buyer, blockNumber: BigInt(block), transactionHash: tx, logIndex: i, amountPaid: wei * 20n, contribution: wei });
+    const team = teamWallets([]);
+    const logs = [
+      log(B.toLowerCase(), 200, "0xb2", 1, 5n),
+      log(A, 150, "0xa1", 0, 25n),
+      log(B, 120, "0xb1", 3, 10n),
+      log(B, 120, "0xB1", 3, 10n), // the same log again (another source, other case)
+      log("0xcb6f72152DB12546b21ef0dD5F614Ca532531838", 100, "0xc1", 0, 25n),
+    ];
+    const res = ubiContributorList(logs, team);
+    expect(res.logs).toBe(4);
+    expect(res.listed).toEqual([
+      { wallet: B, purchases: 2, contributed: "15", firstBlock: 120, firstTransaction: "0xb1" },
+      { wallet: A, purchases: 1, contributed: "25", firstBlock: 150, firstTransaction: "0xa1" },
+    ]);
+    expect(res.skipped.map((s) => [s.wallet, s.reason])).toEqual([["0xcb6f72152DB12546b21ef0dD5F614Ca532531838", "team wallet"]]);
+  });
+
+  it("the contributor list starts at the UBI upgrade block", () => {
+    expect(UBI_CONTRIBUTIONS_FROM_BLOCK).toBe(84_919_897n);
+  });
+});
+
+describe("Badges: release state and the files wallets read", () => {
+  const pub = join(__dirname, "../../public/badges");
+
   it("stays hidden until the deployed contract is set in a reviewed change", () => {
     expect(BADGES_ADDRESS).toBeNull();
     expect(BADGE_RACES).toEqual([]);
+    // No list is published before the Safe has a reviewed one to set.
+    expect(existsSync(join(__dirname, "../../public", UBI_LIST_PATH))).toBe(false);
     const view = readFileSync(join(__dirname, "../../app/profile/[identifier]/ProfileView.tsx"), "utf8");
     expect(view).toContain("if (!badges.enabled) return null;");
   });
 
-  it("every metadata file the contract's uri() points to exists, with an image the app serves", () => {
-    const pub = join(__dirname, "../../public/badges");
-    for (const f of ["1.json", "2.json", "3.json", "collection.json"]) {
+  /** Width and height from a PNG's IHDR chunk; null if the file isn't a PNG. */
+  const pngSize = (path: string) => {
+    const b = readFileSync(path);
+    if (b.subarray(0, 8).toString("hex") !== "89504e470d0a1a0a" || b.subarray(12, 16).toString("ascii") !== "IHDR") return null;
+    return { width: b.readUInt32BE(16), height: b.readUInt32BE(20) };
+  };
+
+  it("every metadata file uri() points to (1–8, collection) names a 512×512 PNG the app serves", () => {
+    const names = new Map(BADGES.filter((b) => b.id !== null).map((b) => [b.id, b.name]));
+    for (const f of ["1.json", "2.json", "3.json", "4.json", "5.json", "6.json", "7.json", "8.json", "collection.json"]) {
       const meta = JSON.parse(readFileSync(join(pub, "metadata", f), "utf8"));
-      expect(meta.image).toMatch(/^https:\/\/blockslide\.app\/badges\/img\/[a-z0-9-]+\.svg$/);
-      expect(existsSync(join(pub, "img", meta.image.split("/").pop()))).toBe(true);
+      expect(meta.name).toBeTruthy();
+      expect(meta.description).toBeTruthy();
+      expect(meta.image).toMatch(/^https:\/\/blockslide\.app\/badges\/img\/[a-z0-9-]+\.png$/);
+      expect(pngSize(join(pub, "img", meta.image.split("/").pop()))).toEqual({ width: 512, height: 512 });
+      const id = Number(f.split(".")[0]);
+      if (Number.isInteger(id)) expect(meta.name).toBe(names.get(id as 1));
     }
-    for (const b of BADGES) expect(existsSync(join(pub, "img", b.image.split("/").pop()!))).toBe(true);
+  });
+
+  it("every tile's SVG exists, with a PNG beside it for the race metadata the list script writes", () => {
+    for (const b of BADGES) {
+      const svg = join(pub, "img", b.image.split("/").pop()!);
+      expect(existsSync(svg)).toBe(true);
+      expect(pngSize(svg.replace(/\.svg$/, ".png"))).toEqual({ width: 512, height: 512 });
+    }
   });
 });

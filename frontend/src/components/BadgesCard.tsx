@@ -1,4 +1,4 @@
-import { claimKey, type BadgeDef, type BadgeTileState, type ClaimTarget } from "../lib/badges";
+import { BADGE_GROUPS, claimKey, type BadgeDef, type BadgeTileState, type ClaimTarget } from "../lib/badges";
 
 /**
  * The profile's Badges section (docs/design/ACHIEVEMENT_BADGES.md). Presentational: useBadges owns the
@@ -18,15 +18,24 @@ export function BadgesCard({ tiles, canClaim, pending, error, claimed, onClaim }
   return (
     <section className="card profile2__badges" aria-label="Badges">
       <h2 className="card__title profile2__badges-title">Badges</h2>
-      <ul className="profile2__badge-grid">
-        {tiles.map(({ def, state }) => (
-          <li key={def.key} className={`profile2__badge profile2__badge--${state.kind}`}>
-            <img className="profile2__badge-img" src={def.image} alt="" width={64} height={64} />
-            <p className="profile2__badge-name">{def.name}</p>
-            <BadgeStatus def={def} state={state} pending={pending} claimed={claimed} onClaim={onClaim} />
-          </li>
-        ))}
-      </ul>
+      {BADGE_GROUPS.map((group) => {
+        const inGroup = tiles.filter((t) => t.def.group === group.key);
+        if (inGroup.length === 0) return null;
+        return (
+          <div key={group.key} className="profile2__badge-group">
+            <h3 className="profile2__badge-group-title" id={`badges-${group.key}`}>{group.title}</h3>
+            <ul className="profile2__badge-grid" aria-labelledby={`badges-${group.key}`}>
+              {inGroup.map(({ def, state }) => (
+                <li key={def.key} className={`profile2__badge profile2__badge--${state.kind}`}>
+                  <img className="profile2__badge-img" src={def.image} alt="" width={64} height={64} />
+                  <p className="profile2__badge-name">{def.name}</p>
+                  <BadgeStatus def={def} state={state} pending={pending} claimed={claimed} onClaim={onClaim} />
+                </li>
+              ))}
+            </ul>
+          </div>
+        );
+      })}
       {error && <p className="profile2__badges-note profile2__badges-note--error" role="alert">{error}</p>}
       {canClaim && (
         <p className="profile2__badges-note">

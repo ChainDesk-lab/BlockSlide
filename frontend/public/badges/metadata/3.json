@@ -1,16 +1,16 @@
 {
-  "name": "30-Day Streak",
-  "description": "Played BlockSlide 30 days in a row. Soulbound: it stays with the wallet that claimed it and can't be transferred.",
-  "image": "https://blockslide.app/badges/img/streak-30.svg",
+  "name": "Reached 1024",
+  "description": "Reached the 1024 tile in BlockSlide. Soulbound: it stays with the wallet that claimed it and can't be transferred.",
+  "image": "https://blockslide.app/badges/img/reached-1024.png",
   "external_url": "https://blockslide.app",
   "attributes": [
     {
       "trait_type": "Badge",
-      "value": "30-Day Streak"
+      "value": "Reached 1024"
     },
     {
       "trait_type": "Rule",
-      "value": "Game2048 streakCount of 30 or more"
+      "value": "Game2048 bestTile of 1024 or more"
     },
     {
       "trait_type": "Soulbound",

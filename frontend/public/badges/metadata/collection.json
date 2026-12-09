@@ -1,6 +1,6 @@
 {
   "name": "BlockSlide Badges",
-  "description": "Soulbound achievement badges from BlockSlide, onchain 2048 on Celo. Players claim their own: First 2048, 7-Day Streak, 30-Day Streak and Race Top 10.",
-  "image": "https://blockslide.app/badges/img/first-2048.svg",
+  "description": "Soulbound achievement badges from BlockSlide, onchain 2048 on Celo. Players claim their own: tiles (First Game, 512, 1024, 2048), streaks (3, 7 and 30 days), First UBI Contribution and Race Top 10.",
+  "image": "https://blockslide.app/badges/img/first-2048.png",
   "external_link": "https://blockslide.app"
 }

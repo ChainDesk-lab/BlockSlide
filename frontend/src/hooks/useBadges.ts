@@ -5,8 +5,10 @@ import { encodeFunctionData, getAddress, isAddress, toHex, type Address, type He
 import { BADGES_ABI } from "../lib/abiBadges";
 import { GAME2048_ABI } from "../lib/abi";
 import { BADGES_ADDRESS, GAME2048_ADDRESS, TARGET_CHAIN } from "../lib/constants";
-import { BADGE_RACES } from "../config/badges";
-import { claimableProof, parseRaceProofFile, raceBadgeId, type RaceProofFile } from "../lib/badgeProof";
+import { BADGE_RACES, UBI_LIST_PATH } from "../config/badges";
+import {
+  claimableProof, claimableUbiProof, parseRaceProofFile, parseUbiProofFile, raceBadgeId, type RaceProofFile, type UbiProofFile,
+} from "../lib/badgeProof";
 import { badgeTiles, claimErrorMessage, claimKey, type BadgeReads, type ClaimTarget } from "../lib/badges";
 import { isInsufficientGasError } from "../lib/gasError";
 import { classifyTxError } from "../lib/txErrors";
@@ -28,7 +30,8 @@ export function useBadges(profileAddress: string | null, isOwnProfile: boolean) 
   const canClaim = enabled && isOwnProfile && !!connected && getAddress(connected) === player;
 
   const raceIds = BADGE_RACES.map((r) => r.raceId);
-  const ids = [1n, 2n, 3n, ...raceIds.map((r) => BigInt(raceBadgeId(r)))];
+  // Ids 1–7 (game badges) and 8 (First UBI contribution), then one per race.
+  const ids = [1n, 2n, 3n, 4n, 5n, 6n, 7n, 8n, ...raceIds.map((r) => BigInt(raceBadgeId(r)))];
   const badges = BADGES_ADDRESS ?? "0x0000000000000000000000000000000000000000";
   const who = player ?? "0x0000000000000000000000000000000000000000";
   const reads = useReadContracts({
@@ -37,8 +40,13 @@ export function useBadges(profileAddress: string | null, isOwnProfile: boolean) 
       { address: badges, abi: BADGES_ABI, functionName: "isEligible", args: [who, 1n] },
       { address: badges, abi: BADGES_ABI, functionName: "isEligible", args: [who, 2n] },
       { address: badges, abi: BADGES_ABI, functionName: "isEligible", args: [who, 3n] },
+      { address: badges, abi: BADGES_ABI, functionName: "isEligible", args: [who, 4n] },
+      { address: badges, abi: BADGES_ABI, functionName: "isEligible", args: [who, 5n] },
+      { address: badges, abi: BADGES_ABI, functionName: "isEligible", args: [who, 6n] },
+      { address: badges, abi: BADGES_ABI, functionName: "isEligible", args: [who, 7n] },
       { address: GAME2048_ADDRESS, abi: GAME2048_ABI, functionName: "bestTile", args: [who] },
       { address: GAME2048_ADDRESS, abi: GAME2048_ABI, functionName: "streakCount", args: [who] },
+      { address: badges, abi: BADGES_ABI, functionName: "ubiContributorRoot" },
     ] as const,
     query: { enabled, staleTime: 30_000 },
   });
@@ -66,29 +74,50 @@ export function useBadges(profileAddress: string | null, isOwnProfile: boolean) 
     },
   });
 
+  // The contributor list, likewise only on the player's own profile.
+  const ubiFile = useQuery({
+    queryKey: ["badge-ubi-file"],
+    enabled: canClaim,
+    staleTime: 5 * 60_000,
+    queryFn: async (): Promise<UbiProofFile | null> => {
+      try {
+        const res = await fetch(UBI_LIST_PATH, { cache: "no-cache" });
+        return res.ok ? parseUbiProofFile(await res.json()) : null;
+      } catch {
+        return null;
+      }
+    },
+  });
+
   const state: BadgeReads | "loading" | "error" = useMemo(() => {
     if (!enabled || reads.isLoading || (raceIds.length > 0 && roots.isLoading)) return "loading";
     const r = reads.data;
     if (!r || r.some((x) => x.status !== "success")) return "error";
-    const [balances, e1, e2, e3, tile, streak] = r.map((x) => x.result) as [readonly bigint[], boolean, boolean, boolean, number, bigint];
+    const [balances, e1, e2, e3, e4, e5, e6, e7, tile, streak, ubiRoot] = r.map((x) => x.result) as [
+      readonly bigint[], boolean, boolean, boolean, boolean, boolean, boolean, boolean, number, bigint, Hex,
+    ];
     // A race root that can't be read just means no claim is offered for that race.
     const rootOf = (i: number) => (roots.data?.[i]?.status === "success" ? (roots.data[i].result as Hex) : null);
     return {
-      held: { 1: balances[0] > 0n, 2: balances[1] > 0n, 3: balances[2] > 0n },
-      eligible: { 1: e1, 2: e2, 3: e3 },
+      held: {
+        1: balances[0] > 0n, 2: balances[1] > 0n, 3: balances[2] > 0n, 4: balances[3] > 0n,
+        5: balances[4] > 0n, 6: balances[5] > 0n, 7: balances[6] > 0n, 8: balances[7] > 0n,
+      },
+      eligible: { 1: e1, 2: e2, 3: e3, 4: e4, 5: e5, 6: e6, 7: e7 },
       bestTile: Number(tile),
       streak: Number(streak),
+      ubiProof: ubiFile.data && player ? claimableUbiProof(ubiFile.data, player, ubiRoot) : null,
       races: BADGE_RACES.map((race, i) => {
         const file = files.data?.[race.raceId] ?? null;
         return {
           raceId: race.raceId,
           title: race.title,
-          held: balances[3 + i] > 0n,
+          held: balances[8 + i] > 0n,
           proof: file && player ? claimableProof(file, player, rootOf(i)) : null,
         };
       }),
     };
-  }, [enabled, reads.isLoading, reads.data, roots.isLoading, roots.data, raceIds.length, files.data, player]);
+  }, [enabled, reads.isLoading, reads.data, roots.isLoading, roots.data, raceIds.length, files.data, ubiFile.data, player]);
 
   // ── Claiming ──────────────────────────────────────────────────────────────
   const { writeContractAsync } = useWriteContract();
@@ -104,7 +133,9 @@ export function useBadges(profileAddress: string | null, isOwnProfile: boolean) 
     if (!BADGES_ADDRESS || !connected) throw new Error("No wallet connected");
     const call = target.type === "badge"
       ? { functionName: "claim" as const, args: [BigInt(target.badgeId)] as const }
-      : { functionName: "claimRace" as const, args: [target.raceId, target.proof] as const };
+      : target.type === "ubi"
+        ? { functionName: "claimUbiContributor" as const, args: [target.proof] as const }
+        : { functionName: "claimRace" as const, args: [target.raceId, target.proof] as const };
     if (authType !== "magic") {
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       return writeContractAsync({ address: BADGES_ADDRESS, abi: BADGES_ABI, chainId: TARGET_CHAIN.id, ...call } as any);

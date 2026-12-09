@@ -1,16 +1,16 @@
 {
-  "name": "7-Day Streak",
-  "description": "Played BlockSlide 7 days in a row. Soulbound: it stays with the wallet that claimed it and can't be transferred.",
-  "image": "https://blockslide.app/badges/img/streak-7.svg",
+  "name": "Reached 512",
+  "description": "Reached the 512 tile in BlockSlide. Soulbound: it stays with the wallet that claimed it and can't be transferred.",
+  "image": "https://blockslide.app/badges/img/reached-512.png",
   "external_url": "https://blockslide.app",
   "attributes": [
     {
       "trait_type": "Badge",
-      "value": "7-Day Streak"
+      "value": "Reached 512"
     },
     {
       "trait_type": "Rule",
-      "value": "Game2048 streakCount of 7 or more"
+      "value": "Game2048 bestTile of 512 or more"
     },
     {
       "trait_type": "Soulbound",
