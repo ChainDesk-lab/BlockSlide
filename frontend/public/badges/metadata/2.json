@@ -1,0 +1,20 @@
+{
+  "name": "7-Day Streak",
+  "description": "Played BlockSlide 7 days in a row. Soulbound: it stays with the wallet that claimed it and can't be transferred.",
+  "image": "https://blockslide.app/badges/img/streak-7.svg",
+  "external_url": "https://blockslide.app",
+  "attributes": [
+    {
+      "trait_type": "Badge",
+      "value": "7-Day Streak"
+    },
+    {
+      "trait_type": "Rule",
+      "value": "Game2048 streakCount of 7 or more"
+    },
+    {
+      "trait_type": "Soulbound",
+      "value": "Yes"
+    }
+  ]
+}

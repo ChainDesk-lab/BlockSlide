@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" role="img" aria-label="Race top 10 badge">
+  <defs><linearGradient id="t" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#67E8F9"/><stop offset="1" stop-color="#6B4EFF"/></linearGradient></defs>
+  <circle cx="64" cy="64" r="60" fill="#1F1446"/>
+  <circle cx="64" cy="64" r="54" fill="none" stroke="url(#t)" stroke-width="5"/>
+  <path d="M40 34h48v12a24 24 0 0 1-48 0z" fill="url(#t)"/>
+  <path d="M40 38H30a10 10 0 0 0 10 14M88 38h10a10 10 0 0 1-10 14" fill="none" stroke="#67E8F9" stroke-width="4"/>
+  <rect x="58" y="68" width="12" height="12" fill="#67E8F9"/>
+  <rect x="44" y="80" width="40" height="10" rx="3" fill="url(#t)"/>
+  <text x="64" y="56" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-weight="800" font-size="20" fill="#1F1446">10</text>
+</svg>

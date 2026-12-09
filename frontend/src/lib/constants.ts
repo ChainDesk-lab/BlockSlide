@@ -39,3 +39,8 @@ export const FUNDING_WALLET_ADDRESS = getAddress("0xcb6f72152db12546b21ef0dd5f61
 
 // GoodDollar faucet contract on Celo mainnet (Tier 1 gas sponsorship)
 export const GOODDOLLAR_FAUCET_ADDRESS = getAddress("0x4F93Fa058b03953C851eFaA2e4FC5C34afDFAb84");
+
+// Achievement badges (docs/design/ACHIEVEMENT_BADGES.md): the BlockSlideBadges contract. null until it is
+// deployed and checked (docs/runbooks/BADGES_GO_LIVE_RUNBOOK.md); while null the profile's Badges section is
+// hidden and nothing reads or sends to it. Set it in its own reviewed change after the deploy checks pass.
+export const BADGES_ADDRESS: `0x${string}` | null = null;
