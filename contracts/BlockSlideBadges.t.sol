@@ -58,8 +58,20 @@ contract BlockSlideBadgesTest is Test {
     address alice = makeAddr("alice");
     address bob = makeAddr("bob");
 
+    uint256 constant FIRST_GAME = 1;
+    uint256 constant REACHED_512 = 2;
+    uint256 constant REACHED_1024 = 3;
+    uint256 constant FIRST_2048 = 4;
+    uint256 constant STREAK_3 = 5;
+    uint256 constant STREAK_7 = 6;
+    uint256 constant STREAK_30 = 7;
+    uint256 constant UBI_CONTRIBUTOR = 8;
+    /// The badges read from the game: ids 1–7.
+    uint256 constant LAST_GAME_BADGE = 7;
+
     event BadgeClaimed(address indexed player, uint256 indexed badgeId);
     event RaceRootSet(uint32 indexed raceId, bytes32 root);
+    event UbiContributorRootSet(bytes32 root);
     event MetadataBaseSet(string base);
     event TransferSingle(address indexed operator, address indexed from, address indexed to, uint256 id, uint256 value);
 
@@ -93,6 +105,21 @@ contract BlockSlideBadgesTest is Test {
         for (uint256 i = 0; i < members.length; i++) leaves[i] = badges.raceLeaf(raceId, members[i]);
     }
 
+    function _ubiLeaves(address[] memory members) internal view returns (bytes32[] memory leaves) {
+        leaves = new bytes32[](members.length);
+        for (uint256 i = 0; i < members.length; i++) leaves[i] = badges.ubiContributorLeaf(members[i]);
+    }
+
+    function _setUbiRoot(bytes32 root) internal {
+        vm.prank(SAFE);
+        badges.setUbiContributorRoot(root);
+    }
+
+    function _claimUbi(address player, bytes32[] memory proof) internal {
+        vm.prank(player);
+        badges.claimUbiContributor(proof);
+    }
+
     // ─── Deployment ───────────────────────────────────────────────────────────
 
     function test_Deploy_OwnerIsTheSafeAndGameIsSet() public view {
@@ -121,89 +148,139 @@ contract BlockSlideBadgesTest is Test {
         new BlockSlideBadges(IGame2048Stats(address(game)), address(0), BASE);
     }
 
+    function test_BadgeIds() public view {
+        assertEq(badges.FIRST_GAME(), FIRST_GAME);
+        assertEq(badges.REACHED_512(), REACHED_512);
+        assertEq(badges.REACHED_1024(), REACHED_1024);
+        assertEq(badges.FIRST_2048(), FIRST_2048);
+        assertEq(badges.STREAK_3(), STREAK_3);
+        assertEq(badges.STREAK_7(), STREAK_7);
+        assertEq(badges.STREAK_30(), STREAK_30);
+        assertEq(badges.UBI_CONTRIBUTOR(), UBI_CONTRIBUTOR);
+        assertEq(badges.RACE_BADGE_BASE(), 1000);
+    }
+
     function test_SupportsErc1155Interfaces() public view {
         assertTrue(badges.supportsInterface(type(IERC1155).interfaceId));
         assertTrue(badges.supportsInterface(type(IERC1155MetadataURI).interfaceId));
         assertTrue(badges.supportsInterface(0x01ffc9a7)); // ERC-165
     }
 
-    // ─── Eligibility (ids 1–3) ────────────────────────────────────────────────
+    // ─── Eligibility (ids 1–7) ────────────────────────────────────────────────
 
     function test_Eligibility_ThresholdsExactly() public {
+        // A wallet that never submitted a game qualifies for nothing.
+        for (uint256 b = 1; b <= LAST_GAME_BADGE; b++) assertFalse(badges.isEligible(alice, b));
+
+        game.setBestTile(alice, 2);
+        assertTrue(badges.isEligible(alice, FIRST_GAME));
+        assertFalse(badges.isEligible(alice, REACHED_512));
+        game.setBestTile(alice, 256);
+        assertFalse(badges.isEligible(alice, REACHED_512));
+        game.setBestTile(alice, 512);
+        assertTrue(badges.isEligible(alice, REACHED_512));
+        assertFalse(badges.isEligible(alice, REACHED_1024));
         game.setBestTile(alice, 1024);
-        assertFalse(badges.isEligible(alice, 1));
+        assertTrue(badges.isEligible(alice, REACHED_1024));
+        assertFalse(badges.isEligible(alice, FIRST_2048));
         game.setBestTile(alice, 2048);
-        assertTrue(badges.isEligible(alice, 1));
+        assertTrue(badges.isEligible(alice, FIRST_2048));
         game.setBestTile(alice, 4096);
-        assertTrue(badges.isEligible(alice, 1));
+        for (uint256 b = FIRST_GAME; b <= FIRST_2048; b++) assertTrue(badges.isEligible(alice, b));
 
+        game.setStreak(alice, 2);
+        assertFalse(badges.isEligible(alice, STREAK_3));
+        game.setStreak(alice, 3);
+        assertTrue(badges.isEligible(alice, STREAK_3));
         game.setStreak(alice, 6);
-        assertFalse(badges.isEligible(alice, 2));
+        assertFalse(badges.isEligible(alice, STREAK_7));
         game.setStreak(alice, 7);
-        assertTrue(badges.isEligible(alice, 2));
-        assertFalse(badges.isEligible(alice, 3));
+        assertTrue(badges.isEligible(alice, STREAK_7));
+        assertFalse(badges.isEligible(alice, STREAK_30));
         game.setStreak(alice, 29);
-        assertFalse(badges.isEligible(alice, 3));
+        assertFalse(badges.isEligible(alice, STREAK_30));
         game.setStreak(alice, 30);
-        assertTrue(badges.isEligible(alice, 3));
-        assertTrue(badges.isEligible(alice, 2));
+        for (uint256 b = STREAK_3; b <= STREAK_30; b++) assertTrue(badges.isEligible(alice, b));
     }
 
-    function testFuzz_First2048_EligibleExactlyFromTile2048(address player, uint32 tile) public {
+    function testFuzz_TileBadges_EligibleExactlyFromTheirTile(address player, uint32 tile) public {
         game.setBestTile(player, tile);
-        assertEq(badges.isEligible(player, 1), tile >= 2048);
+        assertEq(badges.isEligible(player, FIRST_GAME), tile != 0);
+        assertEq(badges.isEligible(player, REACHED_512), tile >= 512);
+        assertEq(badges.isEligible(player, REACHED_1024), tile >= 1024);
+        assertEq(badges.isEligible(player, FIRST_2048), tile >= 2048);
+        // The tile never makes a streak badge claimable, nor the reverse.
+        for (uint256 b = STREAK_3; b <= STREAK_30; b++) assertFalse(badges.isEligible(player, b));
     }
 
-    function testFuzz_Streaks_EligibleExactlyFrom7And30(address player, uint256 streak) public {
+    function testFuzz_StreakBadges_EligibleExactlyFrom3And7And30(address player, uint256 streak) public {
         game.setStreak(player, streak);
-        assertEq(badges.isEligible(player, 2), streak >= 7);
-        assertEq(badges.isEligible(player, 3), streak >= 30);
+        assertEq(badges.isEligible(player, STREAK_3), streak >= 3);
+        assertEq(badges.isEligible(player, STREAK_7), streak >= 7);
+        assertEq(badges.isEligible(player, STREAK_30), streak >= 30);
+        for (uint256 b = FIRST_GAME; b <= FIRST_2048; b++) assertFalse(badges.isEligible(player, b));
     }
 
+    /// 0, the UBI badge (8, list only) and everything above are not claimable with claim().
     function testFuzz_UnknownBadgeIds_Revert(uint256 badgeId) public {
-        vm.assume(badgeId == 0 || badgeId > 3);
+        vm.assume(badgeId == 0 || badgeId > LAST_GAME_BADGE);
+        game.setBestTile(alice, 131_072);
+        game.setStreak(alice, type(uint256).max);
         vm.expectRevert(abi.encodeWithSelector(BlockSlideBadges.UnknownBadge.selector, badgeId));
         badges.isEligible(alice, badgeId);
         vm.expectRevert(abi.encodeWithSelector(BlockSlideBadges.UnknownBadge.selector, badgeId));
         _claim(alice, badgeId);
     }
 
-    // ─── Claims (ids 1–3) ─────────────────────────────────────────────────────
+    function test_UbiAndRaceBadges_CannotBeClaimedFromTheGame() public {
+        game.setBestTile(alice, 131_072);
+        game.setStreak(alice, 1000);
+        vm.expectRevert(abi.encodeWithSelector(BlockSlideBadges.UnknownBadge.selector, UBI_CONTRIBUTOR));
+        _claim(alice, UBI_CONTRIBUTOR);
+        vm.expectRevert(abi.encodeWithSelector(BlockSlideBadges.UnknownBadge.selector, 1004));
+        _claim(alice, 1004);
+    }
+
+    // ─── Claims (ids 1–7) ─────────────────────────────────────────────────────
 
     function test_Claim_MintsOneToTheCallerAndEmits() public {
         game.setBestTile(alice, 2048);
         vm.expectEmit(true, true, true, true, address(badges));
-        emit TransferSingle(alice, address(0), alice, 1, 1);
+        emit TransferSingle(alice, address(0), alice, FIRST_2048, 1);
         vm.expectEmit(true, true, false, true, address(badges));
-        emit BadgeClaimed(alice, 1);
-        _claim(alice, 1);
-        assertEq(badges.balanceOf(alice, 1), 1);
-        assertTrue(badges.hasBadge(alice, 1));
-        assertFalse(badges.hasBadge(bob, 1));
+        emit BadgeClaimed(alice, FIRST_2048);
+        _claim(alice, FIRST_2048);
+        assertEq(badges.balanceOf(alice, FIRST_2048), 1);
+        assertTrue(badges.hasBadge(alice, FIRST_2048));
+        assertFalse(badges.hasBadge(bob, FIRST_2048));
     }
 
     function test_Claim_NotEligibleReverts() public {
         game.setBestTile(alice, 1024);
-        vm.expectRevert(abi.encodeWithSelector(BlockSlideBadges.NotEligible.selector, 1));
-        _claim(alice, 1);
-        assertEq(badges.balanceOf(alice, 1), 0);
+        vm.expectRevert(abi.encodeWithSelector(BlockSlideBadges.NotEligible.selector, FIRST_2048));
+        _claim(alice, FIRST_2048);
+        assertEq(badges.balanceOf(alice, FIRST_2048), 0);
+        vm.expectRevert(abi.encodeWithSelector(BlockSlideBadges.NotEligible.selector, FIRST_GAME));
+        _claim(bob, FIRST_GAME);
     }
 
     function test_Claim_OnlyForTheCaller() public {
         // Bob qualifies, Alice doesn't: Alice calling can't mint Bob's badge to anyone.
         game.setStreak(bob, 7);
-        vm.expectRevert(abi.encodeWithSelector(BlockSlideBadges.NotEligible.selector, 2));
-        _claim(alice, 2);
-        assertEq(badges.balanceOf(alice, 2), 0);
-        assertEq(badges.balanceOf(bob, 2), 0);
+        vm.expectRevert(abi.encodeWithSelector(BlockSlideBadges.NotEligible.selector, STREAK_7));
+        _claim(alice, STREAK_7);
+        assertEq(badges.balanceOf(alice, STREAK_7), 0);
+        assertEq(badges.balanceOf(bob, STREAK_7), 0);
     }
 
     function test_Claim_StaysAfterTheStreakResets() public {
         game.setStreak(alice, 7);
-        _claim(alice, 2);
+        _claim(alice, STREAK_3);
+        _claim(alice, STREAK_7);
         game.setStreak(alice, 1);
-        assertTrue(badges.hasBadge(alice, 2));
-        assertFalse(badges.isEligible(alice, 2));
+        assertTrue(badges.hasBadge(alice, STREAK_3));
+        assertTrue(badges.hasBadge(alice, STREAK_7));
+        assertFalse(badges.isEligible(alice, STREAK_3));
     }
 
     /// Whatever the game says, every claim succeeds exactly when eligible, and never twice.
@@ -211,7 +288,7 @@ contract BlockSlideBadgesTest is Test {
         vm.assume(player.code.length == 0 && player != address(0));
         game.setBestTile(player, tile);
         game.setStreak(player, streak);
-        for (uint256 id = 1; id <= 3; id++) {
+        for (uint256 id = 1; id <= LAST_GAME_BADGE; id++) {
             bool eligible = badges.isEligible(player, id);
             if (!eligible) vm.expectRevert(abi.encodeWithSelector(BlockSlideBadges.NotEligible.selector, id));
             _claim(player, id);
@@ -228,25 +305,25 @@ contract BlockSlideBadgesTest is Test {
 
     function test_Transfer_RevertsSoulbound() public {
         game.setBestTile(alice, 2048);
-        _claim(alice, 1);
+        _claim(alice, FIRST_2048);
         vm.prank(alice);
         vm.expectRevert(BlockSlideBadges.Soulbound.selector);
-        badges.safeTransferFrom(alice, bob, 1, 1, "");
+        badges.safeTransferFrom(alice, bob, FIRST_2048, 1, "");
         uint256[] memory ids = new uint256[](1);
         uint256[] memory amounts = new uint256[](1);
-        ids[0] = 1;
+        ids[0] = FIRST_2048;
         amounts[0] = 1;
         vm.prank(alice);
         vm.expectRevert(BlockSlideBadges.Soulbound.selector);
         badges.safeBatchTransferFrom(alice, bob, ids, amounts, "");
-        assertEq(badges.balanceOf(alice, 1), 1);
-        assertEq(badges.balanceOf(bob, 1), 0);
+        assertEq(badges.balanceOf(alice, FIRST_2048), 1);
+        assertEq(badges.balanceOf(bob, FIRST_2048), 0);
     }
 
     /// Any caller, recipient, id and amount, single or batch: the badge never moves.
     function testFuzz_TransfersNeverMoveABadge(address operator, address to, uint256 id, uint256 amount, bool batch) public {
-        game.setBestTile(alice, 2048);
-        _claim(alice, 1);
+        game.setBestTile(alice, 2);
+        _claim(alice, FIRST_GAME);
         uint256[] memory ids = new uint256[](1);
         uint256[] memory amounts = new uint256[](1);
         ids[0] = id;
@@ -255,18 +332,18 @@ contract BlockSlideBadgesTest is Test {
         vm.expectRevert();
         if (batch) badges.safeBatchTransferFrom(alice, to, ids, amounts, "");
         else badges.safeTransferFrom(alice, to, id, amount, "");
-        assertEq(badges.balanceOf(alice, 1), 1);
-        if (to != alice) assertEq(badges.balanceOf(to, 1), 0);
+        assertEq(badges.balanceOf(alice, FIRST_GAME), 1);
+        if (to != alice) assertEq(badges.balanceOf(to, FIRST_GAME), 0);
     }
 
     /// The holder sending to a real recipient hits the soulbound rule itself, for any amount (0 included).
     function testFuzz_HolderTransfer_IsSoulbound(address to, uint256 amount) public {
         vm.assume(to != address(0));
         game.setStreak(alice, 30);
-        _claim(alice, 3);
+        _claim(alice, STREAK_30);
         vm.prank(alice);
         vm.expectRevert(BlockSlideBadges.Soulbound.selector);
-        badges.safeTransferFrom(alice, to, 3, amount, "");
+        badges.safeTransferFrom(alice, to, STREAK_30, amount, "");
     }
 
     function testFuzz_Approvals_AlwaysRevert(address caller, address operator, bool approved) public {
@@ -281,17 +358,17 @@ contract BlockSlideBadgesTest is Test {
     function test_ReentrantClaim_GetsAlreadyClaimed() public {
         ReentrantBadgeClaimer wallet = new ReentrantBadgeClaimer(IBadgeClaim(address(badges)));
         game.setBestTile(address(wallet), 2048);
-        wallet.claim(1);
+        wallet.claim(FIRST_2048);
         assertTrue(wallet.reentered());
-        assertEq(wallet.reentryError(), abi.encodeWithSelector(BlockSlideBadges.AlreadyClaimed.selector, 1));
-        assertEq(badges.balanceOf(address(wallet), 1), 1);
+        assertEq(wallet.reentryError(), abi.encodeWithSelector(BlockSlideBadges.AlreadyClaimed.selector, FIRST_2048));
+        assertEq(badges.balanceOf(address(wallet), FIRST_2048), 1);
     }
 
     function test_ContractWalletWithoutReceiverHook_CannotClaim() public {
         NonReceiverWallet wallet = new NonReceiverWallet();
         game.setBestTile(address(wallet), 2048);
         vm.expectRevert(abi.encodeWithSelector(IERC1155Errors.ERC1155InvalidReceiver.selector, address(wallet)));
-        wallet.claim(IBadgeClaim(address(badges)), 1);
+        wallet.claim(IBadgeClaim(address(badges)), FIRST_2048);
     }
 
     // ─── Races ────────────────────────────────────────────────────────────────
@@ -413,6 +490,121 @@ contract BlockSlideBadgesTest is Test {
         badges.claimRace(9, proof);
     }
 
+    // ─── UBI contributor list (id 8) ──────────────────────────────────────────
+
+    function test_Ubi_LeafIsTheStandardMerkleTreeLeaf() public view {
+        assertEq(badges.ubiContributorLeaf(alice), keccak256(bytes.concat(keccak256(abi.encode(alice)))));
+        // Never equal to a race leaf of the same wallet (32-byte vs 64-byte preimage).
+        assertTrue(badges.ubiContributorLeaf(alice) != badges.raceLeaf(8, alice));
+    }
+
+    function test_Ubi_ClosedUntilTheSafeSetsARoot() public {
+        vm.expectRevert(BlockSlideBadges.UbiListClosed.selector);
+        _claimUbi(alice, new bytes32[](0));
+    }
+
+    function test_Ubi_SingleContributorTree() public {
+        bytes32 leaf = badges.ubiContributorLeaf(alice);
+        vm.expectEmit(false, false, false, true, address(badges));
+        emit UbiContributorRootSet(leaf);
+        _setUbiRoot(leaf);
+        assertEq(badges.ubiContributorRoot(), leaf);
+        vm.expectRevert(abi.encodeWithSelector(BlockSlideBadges.NotEligible.selector, UBI_CONTRIBUTOR));
+        _claimUbi(bob, new bytes32[](0));
+        vm.expectEmit(true, true, false, true, address(badges));
+        emit BadgeClaimed(alice, UBI_CONTRIBUTOR);
+        _claimUbi(alice, new bytes32[](0));
+        assertEq(badges.balanceOf(alice, UBI_CONTRIBUTOR), 1);
+        vm.expectRevert(abi.encodeWithSelector(BlockSlideBadges.AlreadyClaimed.selector, UBI_CONTRIBUTOR));
+        _claimUbi(alice, new bytes32[](0));
+    }
+
+    /// Lists of 1–16 wallets: each contributor claims once with its own proof, and the proof does
+    /// nothing for an outsider or for another contributor.
+    function testFuzz_Ubi_ContributorsClaimOnceAndNobodyElse(uint256 seed, uint256 size, address outsider) public {
+        size = bound(size, 1, 16);
+        address[] memory members = _members(seed, size);
+        for (uint256 i = 0; i < size; i++) vm.assume(outsider != members[i]);
+        bytes32[] memory leaves = _ubiLeaves(members);
+        _setUbiRoot(TestMerkle.root(leaves));
+
+        for (uint256 i = 0; i < size; i++) {
+            bytes32[] memory proof = TestMerkle.proof(leaves, i);
+            vm.expectRevert(abi.encodeWithSelector(BlockSlideBadges.NotEligible.selector, UBI_CONTRIBUTOR));
+            _claimUbi(outsider, proof);
+            if (size > 1) {
+                vm.expectRevert(abi.encodeWithSelector(BlockSlideBadges.NotEligible.selector, UBI_CONTRIBUTOR));
+                _claimUbi(members[(i + 1) % size], proof);
+            }
+            _claimUbi(members[i], proof);
+            assertEq(badges.balanceOf(members[i], UBI_CONTRIBUTOR), 1);
+            vm.expectRevert(abi.encodeWithSelector(BlockSlideBadges.AlreadyClaimed.selector, UBI_CONTRIBUTOR));
+            _claimUbi(members[i], proof);
+        }
+        assertEq(badges.balanceOf(outsider, UBI_CONTRIBUTOR), 0);
+    }
+
+    /// A race list can't open the UBI badge and a UBI list can't open a race, even when the Safe
+    /// sets the same root for both.
+    function testFuzz_Ubi_AndRaceListsDontMix(uint256 seed, uint256 size, uint32 raceId) public {
+        size = bound(size, 1, 16);
+        raceId = uint32(bound(raceId, 1, type(uint32).max));
+        address[] memory members = _members(seed, size);
+
+        bytes32[] memory raceLeaves = _leaves(raceId, members);
+        bytes32 raceTreeRoot = TestMerkle.root(raceLeaves);
+        _setUbiRoot(raceTreeRoot);
+        for (uint256 i = 0; i < size; i++) {
+            vm.expectRevert(abi.encodeWithSelector(BlockSlideBadges.NotEligible.selector, UBI_CONTRIBUTOR));
+            _claimUbi(members[i], TestMerkle.proof(raceLeaves, i));
+        }
+
+        bytes32[] memory ubiLeaves = _ubiLeaves(members);
+        _setRoot(raceId, TestMerkle.root(ubiLeaves));
+        for (uint256 i = 0; i < size; i++) {
+            vm.prank(members[i]);
+            vm.expectRevert(abi.encodeWithSelector(BlockSlideBadges.NotEligible.selector, 1000 + uint256(raceId)));
+            badges.claimRace(raceId, TestMerkle.proof(ubiLeaves, i));
+        }
+    }
+
+    /// The Safe replaces the list with a longer one as contributions come in: earlier claims stay,
+    /// earlier proofs stop working, new contributors can claim. Root 0 closes claims.
+    function testFuzz_Ubi_LongerListAndClose(uint256 seed, uint256 size) public {
+        size = bound(size, 2, 16);
+        address[] memory everyone = _members(seed, size);
+        address[] memory first = new address[](size - 1);
+        for (uint256 i = 0; i < size - 1; i++) first[i] = everyone[i];
+
+        bytes32[] memory firstLeaves = _ubiLeaves(first);
+        _setUbiRoot(TestMerkle.root(firstLeaves));
+        _claimUbi(first[0], TestMerkle.proof(firstLeaves, 0));
+        vm.expectRevert(abi.encodeWithSelector(BlockSlideBadges.NotEligible.selector, UBI_CONTRIBUTOR));
+        _claimUbi(everyone[size - 1], new bytes32[](0));
+
+        bytes32[] memory allLeaves = _ubiLeaves(everyone);
+        _setUbiRoot(TestMerkle.root(allLeaves));
+        _claimUbi(everyone[size - 1], TestMerkle.proof(allLeaves, size - 1));
+        assertEq(badges.balanceOf(everyone[size - 1], UBI_CONTRIBUTOR), 1);
+        if (size > 2) {
+            // An old proof against the replaced root no longer verifies.
+            vm.expectRevert(abi.encodeWithSelector(BlockSlideBadges.NotEligible.selector, UBI_CONTRIBUTOR));
+            _claimUbi(first[1], TestMerkle.proof(firstLeaves, 1));
+        }
+
+        _setUbiRoot(bytes32(0));
+        vm.expectRevert(BlockSlideBadges.UbiListClosed.selector);
+        _claimUbi(everyone[1], TestMerkle.proof(allLeaves, 1));
+        assertEq(badges.balanceOf(first[0], UBI_CONTRIBUTOR), 1);
+    }
+
+    function testFuzz_Ubi_RandomProofsFail(address player, bytes32 root, bytes32[] memory proof) public {
+        vm.assume(root != bytes32(0) && root != badges.ubiContributorLeaf(player));
+        _setUbiRoot(root);
+        vm.expectRevert(abi.encodeWithSelector(BlockSlideBadges.NotEligible.selector, UBI_CONTRIBUTOR));
+        _claimUbi(player, proof);
+    }
+
     // ─── Owner ────────────────────────────────────────────────────────────────
 
     function testFuzz_OwnerActions_OnlyTheSafe(address caller, uint32 raceId, bytes32 root) public {
@@ -423,8 +615,12 @@ contract BlockSlideBadgesTest is Test {
         badges.setRaceRoot(raceId, root);
         vm.prank(caller);
         vm.expectRevert(abi.encodeWithSelector(Ownable.OwnableUnauthorizedAccount.selector, caller));
+        badges.setUbiContributorRoot(root);
+        vm.prank(caller);
+        vm.expectRevert(abi.encodeWithSelector(Ownable.OwnableUnauthorizedAccount.selector, caller));
         badges.setMetadataBase("https://evil.example/");
         assertEq(badges.raceRoot(raceId), bytes32(0));
+        assertEq(badges.ubiContributorRoot(), bytes32(0));
         assertEq(badges.uri(1), string.concat(BASE, "1.json"));
     }
 
@@ -449,6 +645,13 @@ contract BlockSlideBadgesGameTest is Test {
     address alice = makeAddr("alice");
     bytes32 constant SEED = bytes32(uint256(0xbad9e5));
 
+    uint256 constant FIRST_GAME = 1;
+    uint256 constant REACHED_512 = 2;
+    uint256 constant REACHED_1024 = 3;
+    uint256 constant FIRST_2048 = 4;
+    uint256 constant STREAK_3 = 5;
+    uint256 constant STREAK_7 = 6;
+
     function setUp() public {
         MockERC20 token = new MockERC20();
         id = new MockIdentity();
@@ -467,40 +670,70 @@ contract BlockSlideBadgesGameTest is Test {
         vm.stopPrank();
     }
 
-    function test_First2048_FromARealGame() public {
+    function test_TileBadges_FromRealGames() public {
+        for (uint256 b = FIRST_GAME; b <= FIRST_2048; b++) assertFalse(badges.isEligible(alice, b));
+        _play(alice, 64);
+        assertEq(game.bestTile(alice), 64);
+        assertTrue(badges.isEligible(alice, FIRST_GAME));
+        assertFalse(badges.isEligible(alice, REACHED_512));
+        vm.prank(alice);
+        badges.claim(FIRST_GAME);
+
+        _play(alice, 512);
+        assertTrue(badges.isEligible(alice, REACHED_512));
+        assertFalse(badges.isEligible(alice, REACHED_1024));
         _play(alice, 1024);
-        assertFalse(badges.isEligible(alice, 1));
+        assertTrue(badges.isEligible(alice, REACHED_1024));
+        assertFalse(badges.isEligible(alice, FIRST_2048));
         _play(alice, 2048);
         assertEq(game.bestTile(alice), 2048);
-        vm.prank(alice);
-        badges.claim(1);
-        assertTrue(badges.hasBadge(alice, 1));
-        // A later, smaller game doesn't change bestTile or the badge.
+        for (uint256 b = REACHED_512; b <= FIRST_2048; b++) {
+            vm.prank(alice);
+            badges.claim(b);
+            assertTrue(badges.hasBadge(alice, b));
+        }
+        // A later, smaller game doesn't change bestTile or the badges.
         _play(alice, 256);
-        assertTrue(badges.isEligible(alice, 1));
+        assertTrue(badges.isEligible(alice, FIRST_2048));
     }
 
-    function test_SevenDayStreak_FromDailyGames() public {
+    function test_StartingAGameWithoutSubmittingIsNotAFirstGame() public {
+        vm.prank(alice);
+        game.startSession(keccak256(abi.encodePacked(SEED)));
+        assertFalse(badges.isEligible(alice, FIRST_GAME));
+        vm.prank(alice);
+        vm.expectRevert(abi.encodeWithSelector(BlockSlideBadges.NotEligible.selector, FIRST_GAME));
+        badges.claim(FIRST_GAME);
+    }
+
+    function test_ThreeAndSevenDayStreaks_FromDailyGames() public {
         for (uint256 day = 1; day <= 7; day++) {
             _play(alice, 128);
             assertEq(game.streakCount(alice), day);
+            assertEq(badges.isEligible(alice, STREAK_3), day >= 3);
+            if (day == 3) {
+                vm.prank(alice);
+                badges.claim(STREAK_3);
+            }
             if (day < 7) {
                 vm.prank(alice);
-                vm.expectRevert(abi.encodeWithSelector(BlockSlideBadges.NotEligible.selector, 2));
-                badges.claim(2);
+                vm.expectRevert(abi.encodeWithSelector(BlockSlideBadges.NotEligible.selector, STREAK_7));
+                badges.claim(STREAK_7);
                 vm.warp(block.timestamp + 25 hours);
             }
         }
         vm.prank(alice);
-        badges.claim(2);
-        assertTrue(badges.hasBadge(alice, 2));
+        badges.claim(STREAK_7);
+        assertTrue(badges.hasBadge(alice, 6));
 
-        // A missed day with no shield resets the streak at the next game; the badge stays.
+        // A missed day with no shield resets the streak at the next game; the badges stay.
         vm.warp(block.timestamp + 3 days);
         _play(alice, 128);
         assertEq(game.streakCount(alice), 1);
-        assertFalse(badges.isEligible(alice, 2));
-        assertTrue(badges.hasBadge(alice, 2));
+        assertFalse(badges.isEligible(alice, STREAK_3));
+        assertFalse(badges.isEligible(alice, STREAK_7));
+        assertTrue(badges.hasBadge(alice, 5));
+        assertTrue(badges.hasBadge(alice, 6));
     }
 
     function test_SameDayGamesDontExtendTheStreak() public {
@@ -509,6 +742,6 @@ contract BlockSlideBadgesGameTest is Test {
             vm.warp(block.timestamp + 1 hours);
         }
         assertEq(game.streakCount(alice), 1);
-        assertFalse(badges.isEligible(alice, 2));
+        assertFalse(badges.isEligible(alice, STREAK_3));
     }
 }
