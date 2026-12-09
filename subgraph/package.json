@@ -1,12 +1,14 @@
 {
   "name": "blockslide-leaderboard-subgraph",
-  "version": "3.0.0",
+  "version": "3.0.1",
   "private": true,
   "description": "Indexes Game2048 events on Celo into an XP leaderboard (deployed via Goldsky)",
   "scripts": {
     "codegen": "graph codegen",
-    "build": "graph build",
+    "build": "graph build && node scripts/check-wasm-start.mjs",
+    "check:start": "node scripts/check-wasm-start.mjs",
     "deploy:goldsky": "goldsky subgraph deploy blockslide-leaderboard-staging/3.0.0 --path .",
+    "pretest": "node scripts/require-dev-deps.mjs",
     "test": "graph test"
   },
   "dependencies": {

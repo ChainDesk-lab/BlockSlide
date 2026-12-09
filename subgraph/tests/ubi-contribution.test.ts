@@ -2,7 +2,7 @@ import { afterEach, assert, describe, newMockEvent, test, clearStore } from "mat
 import { Address, BigInt, Bytes, ethereum } from "@graphprotocol/graph-ts";
 import { ShieldPurchased, UbiContribution as UbiContributionEvent } from "../generated/Game2048/Game2048";
 import { Player } from "../generated/schema";
-import { G_DOLLAR, TRANSFER_TOPIC, handleShieldPurchased, handleUbiContribution } from "../src/mapping";
+import { G_DOLLAR_HEX, TRANSFER_TOPIC_HEX, handleShieldPurchased, handleUbiContribution } from "../src/mapping";
 
 const GAME = Address.fromString("0xd551317265b9c4d1d453d399d8b8fa0b98d8ceb6");
 const UBI = Address.fromString("0x43d72ff17701b2da814620735c39c620ce0ea4a1");
@@ -12,6 +12,9 @@ const OTHER = Address.fromString("0x0000000000000000000000000000000000000bad");
 const TX1 = "0x1111111111111111111111111111111111111111111111111111111111111111";
 const TX2 = "0x2222222222222222222222222222222222222222222222222222222222222222";
 const G = BigInt.fromString("1000000000000000000"); // 1 G$ in wei
+// Built here, not at module level in the mapping (see src/mapping.ts).
+const G_DOLLAR = Address.fromString(G_DOLLAR_HEX);
+const TRANSFER_TOPIC = Bytes.fromHexString(TRANSFER_TOPIC_HEX);
 
 function g(n: i32): BigInt { return G.times(BigInt.fromI32(n)); }
 function addressTopic(a: Address): Bytes {
