@@ -11,7 +11,7 @@ next step until that check prints `ALL n CHECKS PASSED`.
 | 2 | Deploy the new implementation | any wallet holding ≥ 1.1 CELO (it gets no rights) | ~3,420,000 |
 | 3 | `upgradeToAndCall(newImpl, 0x)` | the Safe: 2 of 3 signers sign, 1 executes | ~80,000 |
 | 4 | First paid Shop purchase | any player | ~370,000 |
-| 5 | Subgraph `blockslide-leaderboard/3.0.0`, then the frontend URL switch | Goldsky + Vercel | none |
+| 5 | Subgraph `blockslide-leaderboard/3.0.1`, then the frontend URL switch | Goldsky + Vercel | none |
 
 ## Addresses
 
@@ -212,7 +212,7 @@ The checks:
 For a shield: the buyer pays 500 G$, 25 G$ goes to the UBIScheme and the game keeps 475 G$. Don't call the
 contributions live until this check passes.
 
-## Step 5: subgraph 3.0.0 and the frontend URL
+## Step 5: subgraph 3.0.1 and the frontend URL
 
 `subgraph/` is master's V6 subgraph plus the `UbiContribution` handler. The schema only adds to master's:
 `totalUbiContributed`, `ubiContributionCount`, `totalUbiUnverified`, `ubiUnverifiedCount` and a
@@ -228,16 +228,19 @@ Only the URL switch below has to wait.
 
 ```bash
 cd subgraph
-npm ci
-npm run codegen && npm run build && npm test     # 12 tests pass
+npm ci --include=dev                              # --include=dev: with NODE_ENV=production npm skips matchstick-as
+npm run codegen && npm run build && npm test     # build ends with START CHECK PASSED; 14 tests pass
 goldsky login                                     # interactive, if not logged in
-goldsky subgraph list                             # blockslide-leaderboard/3.0.0 must NOT exist yet: never overwrite a deployment
-goldsky subgraph deploy blockslide-leaderboard/3.0.0 --path .
+goldsky subgraph list                             # blockslide-leaderboard/3.0.1 must NOT exist yet: never overwrite a deployment
+goldsky subgraph deploy blockslide-leaderboard/3.0.1 --path .
 ```
 
 Don't use `npm run deploy:goldsky`: it deploys to the staging name `blockslide-leaderboard-staging/3.0.0`.
 
-**Check (before switching the URL):** query the 3.0.0 endpoint Goldsky printed.
+3.0.0 never indexed anything: it failed at its first event (block 69,635,473) because the mapping made a host
+call while the module started. 3.0.1 fixes that, and `npm run build` now fails if a build does it again.
+
+**Check (before switching the URL):** query the 3.0.1 endpoint Goldsky printed.
 
 ```graphql
 { _meta { block { number } hasIndexingErrors }
@@ -250,7 +253,7 @@ Don't use `npm run deploy:goldsky`: it deploys to the staging name `blockslide-l
   recipient `0x43d72ff1…4a1`.
 
 **Switch the frontend:** Vercel → project → Settings → Environment Variables → `NEXT_PUBLIC_SUBGRAPH_URL`
-(Production) = `https://api.goldsky.com/api/public/<project>/subgraphs/blockslide-leaderboard/3.0.0/gn`.
+(Production) = `https://api.goldsky.com/api/public/<project>/subgraphs/blockslide-leaderboard/3.0.1/gn`.
 - Store it as a plain variable, **not "Secret"/"Sensitive"**. Secrets are write-only and once hid a stale URL
   for 12 days.
 - Write down the current 2.0.0 value first: you'll need it to roll back.
@@ -258,10 +261,10 @@ Don't use `npm run deploy:goldsky`: it deploys to the staging name `blockslide-l
 
 Then open /leaderboard, a profile (it should show the "UBI contributed" card) and /bounty.
 
-The URL switch also moves the leaderboard, profiles, bounties and the verification gate to 3.0.0. Two numbers
+The URL switch also moves the leaderboard, profiles, bounties and the verification gate to 3.0.1. Two numbers
 will change, and that's expected:
-- **G$ Spent:** the live 2.0.0 build predates V6 and misses V6 purchases, so 3.0.0 shows higher totals.
-- **gamesStarted:** 2.0.0 doesn't have it, so the verification gate uses the exact on-chain count from 3.0.0.
+- **G$ Spent:** the live 2.0.0 build predates V6 and misses V6 purchases, so 3.0.1 shows higher totals.
+- **gamesStarted:** 2.0.0 doesn't have it, so the verification gate uses the exact on-chain count from 3.0.1.
 
 ## Rolling back
 
@@ -290,7 +293,7 @@ Safe shows.
 | `STEP=deploy` fails for the deployed address | the proxy is untouched | **Don't upgrade to it.** An implementation the proxy doesn't point to does nothing. Find the cause before deploying again. |
 | Step 3: the Safe execution reverts or emits `ExecutionFailure` | the proxy still runs V6 (`STEP=upgrade` fails on the slot) | Investigate. If you won't retry, use Queue → Reject at the same nonce. |
 | After step 3, `STEP=upgrade` or `STEP=purchase` fails, or players report a broken Shop | the proxy runs IMPL | The Safe executes `rollback-upgrade-to-V6.json`. Check with `STEP=rollback-upgrade TX=…` (4 checks): the proxy runs V6 and `ubiRecipient()` is gone. |
-| Step 5: the subgraph has errors or wrong numbers | the frontend is on 2.0.0 or 3.0.0 | Set `NEXT_PUBLIC_SUBGRAPH_URL` back to the 2.0.0 URL and redeploy Production. The 3.0.0 deployment can stay. |
+| Step 5: the subgraph has errors or wrong numbers | the frontend is on 2.0.0 or 3.0.1 | Set `NEXT_PUBLIC_SUBGRAPH_URL` back to the 2.0.0 URL and redeploy Production. The 3.0.1 deployment can stay. |
 
 The rehearsal tested the rollback-upgrade: every field of 5 real players was unchanged, and a purchase after
 it worked as before (full price to the contract, nothing to the UBIScheme, no `UbiContribution`). To undo

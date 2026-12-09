@@ -37,11 +37,26 @@ Limits:
 ## Build
 ```bash
 cd subgraph
-npm install
+npm ci --include=dev   # dev dependencies too: npm skips them when NODE_ENV=production
 npm run codegen
-npm run build
+npm run build   # graph build, then scripts/check-wasm-start.mjs (must print START CHECK PASSED)
 npm test        # matchstick unit tests (downloads the matchstick binary on first run)
 ```
+
+Without `matchstick-as` (a dev dependency) the tests fail to compile with
+"matchstick-as/assembly/index.ts not found"; `npm test` now says so and how to fix it.
+
+### Module-level constants: literals only
+Don't build an `Address`, `Bytes` or `BigInt` at module level in `src/mapping.ts` (for example
+`export const X = Address.fromString(...)`). It runs while graph-node starts the module, before
+AssemblyScript has set up its heap, and the host call makes graph-node write over the module's static
+strings. That stopped `blockslide-leaderboard/3.0.0` at its first event with "Attempted to read past end of
+string content bytes chunk". Keep a string literal and convert it inside the handler.
+
+Matchstick can't catch this, because in its test modules matchstick-as's own setup allocates first. So
+`npm run build` runs `scripts/check-wasm-start.mjs` on the built mapping. It fails if any host function runs
+during `_start`. It also replays the first indexed event (Soso's SessionStarted, block 69,635,473) with a
+model of graph-node's memory handling, and checks that the Player saves intact.
 
 ## Deploy to Goldsky
 ```bash
@@ -55,16 +70,17 @@ curl https://goldsky.com | sh
 goldsky login
 
 # 3. Check the version doesn't exist yet (never overwrite a deployment), then build + deploy
-#    (from the subgraph/ directory). The UBI contribution release is 3.0.0; see
-#    docs/runbooks/UBI_GO_LIVE_RUNBOOK.md, step 5. Not `npm run deploy:goldsky`: that targets staging.
+#    (from the subgraph/ directory). The UBI contribution release is 3.0.1 (3.0.0 failed at its first
+#    event; see above); see docs/runbooks/UBI_GO_LIVE_RUNBOOK.md, step 5. Not `npm run deploy:goldsky`:
+#    that targets staging.
 goldsky subgraph list
 npm run codegen && npm run build && npm test
-goldsky subgraph deploy blockslide-leaderboard/3.0.0 --path .
+goldsky subgraph deploy blockslide-leaderboard/3.0.1 --path .
 ```
 Goldsky prints a GraphQL **query URL**. Once it has synced, put it in the frontend env (local and Vercel, as
 a plain variable, not a Secret), then redeploy:
 ```
-NEXT_PUBLIC_SUBGRAPH_URL=https://api.goldsky.com/api/public/<project>/subgraphs/blockslide-leaderboard/3.0.0/gn
+NEXT_PUBLIC_SUBGRAPH_URL=https://api.goldsky.com/api/public/<project>/subgraphs/blockslide-leaderboard/3.0.1/gn
 ```
 
 ## Query the frontend uses

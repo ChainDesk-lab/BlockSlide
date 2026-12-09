@@ -19,9 +19,15 @@ import { Player, UbiContribution } from "../generated/schema";
 // The contract's token is owner-settable (setTokens); if it ever changes, this
 // constant must change with it or new contributions stop verifying (they are
 // then recorded as unverified, never counted).
-export const G_DOLLAR = Address.fromString("0x62B8B11039FcfE5aB0C56E502b1C372A3d2a9c7A");
+//
+// Module-level constants must stay plain literals. An Address or Bytes built at
+// module level (Address.fromString, Bytes.fromHexString) runs in `_start`, and a
+// host call there makes graph-node write over the module's static strings: that
+// stopped blockslide-leaderboard/3.0.0 at its first event. They are converted
+// where they're used instead; scripts/check-wasm-start.mjs guards this.
+export const G_DOLLAR_HEX = "0x62B8B11039FcfE5aB0C56E502b1C372A3d2a9c7A";
 // keccak256("Transfer(address,address,uint256)")
-export const TRANSFER_TOPIC = Bytes.fromHexString("0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef");
+export const TRANSFER_TOPIC_HEX = "0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef";
 
 function loadPlayer(addr: Address, ts: BigInt): Player {
   let p = Player.load(addr);
@@ -183,14 +189,16 @@ export function handleCosmeticPurchased(event: CosmeticPurchased): void {
 export function findUbiTransfer(event: UbiContributionEvent): i32 {
   let receipt = event.receipt;
   if (receipt === null) return -1;
+  let gDollar = Address.fromString(G_DOLLAR_HEX);
+  let transferTopic = Bytes.fromHexString(TRANSFER_TOPIC_HEX);
   let logs = receipt.logs;
   let best = -1;
   for (let i = 0; i < logs.length; i++) {
     let log = logs[i];
     if (!log.logIndex.lt(event.logIndex)) continue;
-    if (!log.address.equals(G_DOLLAR)) continue;
+    if (!log.address.equals(gDollar)) continue;
     if (log.topics.length != 3) continue;
-    if (!log.topics[0].equals(TRANSFER_TOPIC)) continue;
+    if (!log.topics[0].equals(transferTopic)) continue;
     if (!topicAddress(log.topics[1]).equals(event.address)) continue;
     if (!topicAddress(log.topics[2]).equals(event.params.recipient)) continue;
     if (log.data.length != 32) continue;
