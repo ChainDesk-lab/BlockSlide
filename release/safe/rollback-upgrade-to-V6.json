@@ -1,0 +1,22 @@
+{
+  "version": "1.0",
+  "chainId": "42220",
+  "createdAt": 1796660768316,
+  "meta": {
+    "name": "BlockSlide ROLLBACK: Game2048 back to the V6 implementation",
+    "description": "upgradeToAndCall(0x03225350AD18e2D6Aa5eA2ce421fC596357c2249, 0x) on the Game2048 proxy 0xD551317265B9c4D1D453d399D8b8fa0b98D8ceB6: the implementation that was live before the UBI upgrade. Value 0.",
+    "txBuilderVersion": "1.19.0",
+    "createdFromSafeAddress": "0x53C12c3F238F41a57282579aC659A1741375C773",
+    "createdFromOwnerAddress": "",
+    "checksum": "0x3f0550437610c516ffd013c6a3c7a58fca70f31096c74b4cc5a689512cdfda85"
+  },
+  "transactions": [
+    {
+      "to": "0xD551317265B9c4D1D453d399D8b8fa0b98D8ceB6",
+      "value": "0",
+      "data": "0x4f1ef28600000000000000000000000003225350ad18e2d6aa5ea2ce421fc596357c224900000000000000000000000000000000000000000000000000000000000000400000000000000000000000000000000000000000000000000000000000000000",
+      "contractMethod": null,
+      "contractInputsValues": null
+    }
+  ]
+}

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: UNLICENSED
 pragma solidity ^0.8.28;
 
-import { Test } from "forge-std/Test.sol";
+import { Test, Vm } from "forge-std/Test.sol";
 import { Game2048 } from "./Game2048.sol";
 import { MockERC20 } from "./test/MockERC20.sol";
 import { MockIdentity } from "./test/MockIdentity.sol";
@@ -14,6 +14,8 @@ contract Game2048Test is Test {
     MockIdentity id;
 
     address alice = makeAddr("alice");
+    // Stand-in for the GoodDollar UBIScheme that receives the 5% contribution.
+    address ubi   = makeAddr("ubi");
     address bob   = makeAddr("bob");
 
     bytes32 constant SEED      = bytes32(uint256(0xdeadbeef));
@@ -23,7 +25,7 @@ contract Game2048Test is Test {
         token = new MockERC20();
         id    = new MockIdentity();
 
-        Game2048 impl = new Game2048();
+        Game2048 impl = new Game2048(ubi);
         ERC1967Proxy proxy = new ERC1967Proxy(
             address(impl),
             abi.encodeCall(Game2048.initialize, (address(token), address(id)))
@@ -55,10 +57,37 @@ contract Game2048Test is Test {
 
     // ─── startSession ─────────────────────────────────────────────────────────
 
-    function test_StartSession_RevertsIfNotWhitelisted() public {
+    // V6 moved the GoodDollar verification gate from startSession to reward payment
+    // (_payMilestoneRewards): anyone can play and score, only verified humans get G$.
+
+    function test_StartSession_AllowsUnverifiedPlayer() public {
+        assertFalse(id.isWhitelisted(alice));
         vm.prank(alice);
-        vm.expectRevert(Game2048.NotVerifiedHuman.selector);
         game.startSession(SEED_HASH);
+        assertTrue(game.getSession(alice).active);
+    }
+
+    function test_UnverifiedPlayer_ScoresButEarnsNoReward_UntilVerified() public {
+        uint256 treasuryBefore = token.balanceOf(address(game));
+
+        // Unverified: the score counts, but no G$ moves and no milestone is marked claimed.
+        vm.prank(alice);
+        game.startSession(SEED_HASH);
+        vm.recordLogs();
+        _submit(alice, 2048, 512, 0);
+        assertEq(token.balanceOf(alice), 0);
+        assertEq(token.balanceOf(address(game)), treasuryBefore);
+        assertEq(game.claimedMilestones(alice), 0);
+        assertEq(game.bestScore(alice), 2048);
+        bytes32 rewardPaid = keccak256("RewardPaid(address,uint32,uint256)");
+        Vm.Log[] memory logs = vm.getRecordedLogs();
+        assertGt(logs.length, 0);
+        for (uint256 i = 0; i < logs.length; i++) assertTrue(logs[i].topics[0] != rewardPaid);
+
+        // Once verified, the same milestones pay out (they were never burned).
+        _playAndSubmit(alice, 512);
+        assertEq(token.balanceOf(alice), game.REWARD_512() + game.REWARD_256());
+        assertEq(token.balanceOf(address(game)), treasuryBefore - game.REWARD_512() - game.REWARD_256());
     }
 
     function test_StartSession_CreatesSession() public {

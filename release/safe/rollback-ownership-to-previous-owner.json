@@ -1,0 +1,22 @@
+{
+  "version": "1.0",
+  "chainId": "42220",
+  "createdAt": 1796660771247,
+  "meta": {
+    "name": "BlockSlide ROLLBACK: give Game2048 ownership back to the previous owner wallet",
+    "description": "transferOwnership(0xcb6f72152DB12546b21ef0dD5F614Ca532531838) on the Game2048 proxy 0xD551317265B9c4D1D453d399D8b8fa0b98D8ceB6. Value 0.",
+    "txBuilderVersion": "1.19.0",
+    "createdFromSafeAddress": "0x53C12c3F238F41a57282579aC659A1741375C773",
+    "createdFromOwnerAddress": "",
+    "checksum": "0x733359fc771a5b596cf6c3b2488c630687864ffaee4215865f5de45ed2f0b794"
+  },
+  "transactions": [
+    {
+      "to": "0xD551317265B9c4D1D453d399D8b8fa0b98D8ceB6",
+      "value": "0",
+      "data": "0xf2fde38b000000000000000000000000cb6f72152db12546b21ef0dd5f614ca532531838",
+      "contractMethod": null,
+      "contractInputsValues": null
+    }
+  ]
+}
