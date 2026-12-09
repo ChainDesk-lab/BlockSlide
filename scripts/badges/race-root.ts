@@ -2,9 +2,10 @@
  * Builds a race's top-10 badge list: the Merkle root the Safe sets with setRaceRoot, the proof file the app
  * reads, and the badge's metadata. Reads and sends nothing on-chain.
  *
- *   RACE=4 LIST=<file.json> TITLE="Season 5 Leaderboard Race" npx hardhat run scripts/badges/race-root.ts
+ *   RACE=4 LIST=release/badges/race-4-list.json npx hardhat run scripts/badges/race-root.ts
  *
- * LIST is a JSON array of wallet addresses (at most 10, no duplicates; order doesn't matter).
+ * LIST is the reviewed list from frontend/scripts/badge-lists.ts (its title is used), or a plain JSON array
+ * of wallet addresses with TITLE set. At most 10 wallets, no duplicates; order doesn't matter.
  * Writes:
  *   frontend/public/badges/races/<RACE>.json            root + each wallet's proof (served to the app)
  *   frontend/public/badges/metadata/<1000 + RACE>.json  the badge's ERC-1155 metadata
@@ -13,20 +14,20 @@
  */
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { buildRaceTree } from "./raceTree.js";
+import { buildRaceTree } from "./badgeTrees.js";
+import { readListFile } from "./listFile.js";
 
 const SITE = "https://blockslide.app";
 const PUBLIC = "frontend/public/badges";
 
 const raceId = Number(process.env.RACE);
 const listPath = process.env.LIST;
-const title = (process.env.TITLE ?? "").trim();
-if (!listPath) throw new Error("Set LIST to a JSON file with the race's top-10 wallet addresses");
+if (!listPath) throw new Error("Set LIST to the reviewed race list (release/badges/race-<id>-list.json)");
+const list = readListFile(listPath, "race");
+if (list.raceId !== undefined && list.raceId !== raceId) throw new Error(`${listPath} is the list for race ${list.raceId}, not race ${raceId}`);
+const title = (process.env.TITLE ?? list.title ?? "").trim();
 if (!title) throw new Error('Set TITLE to the race name, e.g. TITLE="Season 5 Leaderboard Race"');
-
-const list: unknown = JSON.parse(readFileSync(listPath, "utf8"));
-if (!Array.isArray(list) || !list.every((w) => typeof w === "string")) throw new Error(`${listPath} must be a JSON array of addresses`);
-const tree = buildRaceTree(raceId, list);
+const tree = buildRaceTree(raceId, list.wallets);
 
 const proofFile = join(PUBLIC, "races", `${raceId}.json`);
 if (existsSync(proofFile)) {
@@ -43,7 +44,7 @@ write(proofFile, { raceId, badgeId: tree.badgeId, title, root: tree.root, proofs
 write(join(PUBLIC, "metadata", `${tree.badgeId}.json`), {
   name: `Race Top 10 · ${title}`,
   description: `Finished in the top 10 of the BlockSlide ${title}. Soulbound: it can't be transferred.`,
-  image: `${SITE}/badges/img/race-top-10.svg`,
+  image: `${SITE}/badges/img/race-top-10.png`,
   external_url: SITE,
   attributes: [
     { trait_type: "Badge", value: "Race Top 10" },

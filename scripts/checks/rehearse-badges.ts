@@ -4,25 +4,30 @@
  *
  *   a. deploy BlockSlideBadges(proxy, Safe, metadata base) with the production build; the go-live deploy
  *      checks pass against it;
- *   b. the real wallet with bestTile 2048 claims First 2048, once; the badge can't be moved;
- *   c. real wallets below the thresholds are refused, and isEligible matches the game's getters;
+ *   b. for each game badge (ids 1–7), every sample wallet the game says qualifies claims it, once, and every
+ *      other sample wallet is refused; a claimed badge can't be moved;
+ *   c. isEligible matches the game's getters for every sample wallet and badge;
  *   d. the Safe opens a race from a Transaction Builder file: its real signers approve and one executes;
  *      every listed wallet can claim, an unlisted one can't;
- *   e. the Safe closes the race: no more claims, the claimed badge stays; a non-owner can't set roots.
+ *   e. the Safe closes the race: no more claims, the claimed badge stays; a non-owner can't set roots;
+ *   f. First UBI contribution: the contributor list is read from the real UbiContribution events since the
+ *      UBI upgrade; the Safe opens it, a contributor claims badge 8, a non-contributor can't;
+ *   g. the Safe replaces it with a longer list: the new wallet claims, the earlier badge stays; then closes it.
  *
  * Nothing is broadcast to mainnet. Players and Safe signers are impersonated on the fork; the only fork-only
  * edits are CELO gas top-ups for impersonated accounts (reported).
  *
- *   CELO_FORK_URL=https://forno.celo.org npx hardhat run --build-profile production scripts/checks/rehearse-badges.ts
+ *   CELO_FORK_URL=https://rpc.ankr.com/celo npx hardhat run --build-profile production scripts/checks/rehearse-badges.ts
  *
- * Optional: FORK_BLOCK=<number>. Exits non-zero if any check fails.
+ * Optional: FORK_BLOCK=<number>, LOG_CHUNK (eth_getLogs range, default 1000). Exits non-zero if any check fails.
  */
 import hre, { network } from "hardhat";
 import { createPublicClient, decodeEventLog, getAddress, http, type Address, type Hex, type PublicClient, type TransactionReceipt } from "viem";
-import { buildRaceTree } from "../badges/raceTree.js";
+import { parseAbiItem } from "viem";
+import { buildRaceTree, buildUbiTree } from "../badges/badgeTrees.js";
 import {
-  METADATA_BASE, PROXY, SAFE, SAMPLE_PLAYERS, badgesAbi, checkBadgesDeployment, checkEligibilityMatchesGame, checkRaceOnChain,
-  setRaceRootCalldata, type RaceFile,
+  GAME_BADGES, METADATA_BASE, PROXY, SAFE, SAMPLE_PLAYERS, badgesAbi, checkBadgesDeployment, checkEligibilityMatchesGame,
+  checkRaceOnChain, checkUbiOnChain, gameStatsAbi, setRaceRootCalldata, setUbiRootCalldata, type RaceFile, type UbiFile,
 } from "../release/badgesGoLive.js";
 import { callFromBatch, safeAbi, safeEvents, safeTxHash, txBuilderBatch, type BatchFile, type Check } from "../release/ubiGoLive.js";
 
@@ -64,14 +69,14 @@ const badgeEvents = (rc: TransactionReceipt, at: Address) =>
     }
   });
 /** The custom error a call reverts with, or "ok". */
-async function outcome(account: Address, functionName: "claim" | "claimRace" | "setRaceRoot" | "safeTransferFrom", args: readonly unknown[]) {
+async function outcome(account: Address, functionName: "claim" | "claimRace" | "claimUbiContributor" | "setRaceRoot" | "safeTransferFrom", args: readonly unknown[]) {
   try {
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     await pc.simulateContract({ address: badges, abi: badgesAbi, functionName, args, account } as any);
     return "ok";
   } catch (e) {
     const s = String((e as { shortMessage?: string }).shortMessage ?? "") + String(e);
-    return s.match(/(AlreadyClaimed|NotEligible|RaceClosed|Soulbound|OwnableUnauthorizedAccount)/)?.[1] ?? s.slice(0, 120);
+    return s.match(/(AlreadyClaimed|NotEligible|RaceClosed|UbiListClosed|UnknownBadge|Soulbound|OwnableUnauthorizedAccount)/)?.[1] ?? s.slice(0, 120);
   }
 }
 
@@ -85,20 +90,37 @@ const artifact = await hre.artifacts.readArtifact("BlockSlideBadges");
 for (const c of await checkBadgesDeployment(pc, badges, artifact)) check("a", `go-live deploy check: ${c.name}`, c.pass, c.detail);
 check("a", "the deploying wallet has no owner powers", (await outcome(deployer.account.address, "setRaceRoot", [4, `0x${"11".repeat(32)}`])) === "OwnableUnauthorizedAccount");
 
-// ── b. A real 2048 claims ──────────────────────────────────────────────────────
+// ── b. Real wallets claim the game badges ──────────────────────────────────────
 const tilePlayer = SAMPLE_PLAYERS[0].address;
-const w2048 = await impersonate(tilePlayer, "2048 player");
-const claimRc = await receipt(await w2048.writeContract({ address: badges, abi: badgesAbi, functionName: "claim", args: [1n] }));
-check("b", "the real bestTile-2048 wallet claims First 2048",
-  claimRc.status === "success" && badgeEvents(claimRc, badges).some((e) => e.eventName === "BadgeClaimed" && getAddress(e.args.player) === tilePlayer && e.args.badgeId === 1n),
-  `gas ${claimRc.gasUsed}`);
-check("b", "balanceOf = 1", (await pc.readContract({ address: badges, abi: badgesAbi, functionName: "balanceOf", args: [tilePlayer, 1n] })) === 1n);
-check("b", "a second claim is refused", (await outcome(tilePlayer, "claim", [1n])) === "AlreadyClaimed");
-check("b", "the badge can't be transferred", (await outcome(tilePlayer, "safeTransferFrom", [tilePlayer, SAMPLE_PLAYERS[1].address, 1n, 1n, "0x"])) === "Soulbound");
+const gas: Record<string, bigint> = {};
+for (const badge of GAME_BADGES) {
+  let claimed = 0;
+  for (const p of SAMPLE_PLAYERS) {
+    const [tile, streak] = await Promise.all([
+      pc.readContract({ address: PROXY, abi: gameStatsAbi, functionName: "bestTile", args: [p.address] }),
+      pc.readContract({ address: PROXY, abi: gameStatsAbi, functionName: "streakCount", args: [p.address] }),
+    ]);
+    if (!badge.rule(Number(tile), streak)) {
+      check("b", `${badge.name} (${badge.id}): ${p.label} is refused`, (await outcome(p.address, "claim", [badge.id])) === "NotEligible");
+      continue;
+    }
+    const w = await impersonate(p.address, p.label);
+    const rc = await receipt(await w.writeContract({ address: badges, abi: badgesAbi, functionName: "claim", args: [badge.id] }));
+    const ok = rc.status === "success" &&
+      badgeEvents(rc, badges).some((e) => e.eventName === "BadgeClaimed" && getAddress(e.args.player) === getAddress(p.address) && e.args.badgeId === badge.id) &&
+      (await pc.readContract({ address: badges, abi: badgesAbi, functionName: "balanceOf", args: [p.address, badge.id] })) === 1n;
+    check("b", `${badge.name} (${badge.id}): ${p.label} claims it`, ok, `gas ${rc.gasUsed}`);
+    check("b", `${badge.name} (${badge.id}): a second claim by ${p.label} is refused`, (await outcome(p.address, "claim", [badge.id])) === "AlreadyClaimed");
+    gas[badge.name] ??= rc.gasUsed;
+    claimed++;
+  }
+  if (claimed === 0) console.log(`      (${badge.name}: no sample wallet qualifies at this block, so only refusals were tested)`);
+}
+check("b", "a claimed badge can't be transferred", (await outcome(tilePlayer, "safeTransferFrom", [tilePlayer, SAMPLE_PLAYERS[1].address, 4n, 1n, "0x"])) === "Soulbound");
+check("b", "badge 8 and race badges can't be claimed with claim()",
+  (await outcome(tilePlayer, "claim", [8n])) === "UnknownBadge" && (await outcome(tilePlayer, "claim", [1004n])) === "UnknownBadge");
 
-// ── c. Below the thresholds ────────────────────────────────────────────────────
-check("c", "the bestTile-1024 wallet can't claim First 2048", (await outcome(SAMPLE_PLAYERS[1].address, "claim", [1n])) === "NotEligible");
-check("c", "the team wallet (streak since reset) can't claim 7-day streak", (await outcome(SAMPLE_PLAYERS[2].address, "claim", [2n])) === "NotEligible");
+// ── c. Eligibility matches the game ────────────────────────────────────────────
 for (const c of await checkEligibilityMatchesGame(pc, badges)) check("c", c.name, c.pass, c.detail);
 
 // ── d. The Safe opens a race ───────────────────────────────────────────────────
@@ -148,6 +170,44 @@ await executeSafeBatch("e", txBuilderBatch({ to: badges, value: 0n, data: setRac
 check("e", "after closing, a listed wallet that hadn't claimed is refused", (await outcome(listed[0], "claimRace", [RACE, tree.proofs[listed[0]]])) === "RaceClosed");
 check("e", "the badge claimed before closing stays", await pc.readContract({ address: badges, abi: badgesAbi, functionName: "hasBadge", args: [listed[1], 1004n] }));
 
+// ── f. First UBI contribution: the real contributor list ──────────────────────
+const UBI_FROM_BLOCK = 84_919_897n; // the UBI upgrade (Upgraded → 0xe636…16bd, tx 0x05d6…0cb6)
+const ubiEvent = parseAbiItem("event UbiContribution(address indexed buyer, uint8 indexed item, uint256 itemId, uint256 quantity, uint256 amountPaid, uint256 contribution, address indexed recipient)");
+const buyers = new Set<Address>();
+// Small ranges: public Celo RPCs refuse large eth_getLogs ranges (Ankr: "Block range is too large").
+const LOG_CHUNK = BigInt(process.env.LOG_CHUNK ?? 1_000);
+for (let from = UBI_FROM_BLOCK; from <= forkBlock; from += LOG_CHUNK) {
+  const to = from + LOG_CHUNK - 1n > forkBlock ? forkBlock : from + LOG_CHUNK - 1n;
+  for (const l of await pc.getLogs({ address: PROXY, event: ubiEvent, fromBlock: from, toBlock: to })) buyers.add(getAddress(l.args.buyer!));
+}
+check("f", "the fork has UbiContribution events since the upgrade block", buyers.size > 0, `${buyers.size} contributor(s): ${[...buyers].join(", ")} (rehearsal list: team wallets not excluded)`);
+const contributors = [...buyers];
+const ubiTree = buildUbiTree(contributors);
+const ubiFile: UbiFile = { badgeId: 8, root: ubiTree.root, listedThroughBlock: Number(forkBlock), proofs: ubiTree.proofs };
+const outsider = contributors.includes(tilePlayer) ? SAMPLE_PLAYERS[1].address : tilePlayer;
+check("f", "before the Safe acts, contributor claims are closed", (await outcome(contributors[0], "claimUbiContributor", [ubiTree.proofs[contributors[0]]])) === "UbiListClosed");
+const ubiRc = await executeSafeBatch("f", txBuilderBatch({ to: badges, value: 0n, data: setUbiRootCalldata(ubiTree.root), name: "open UBI list", description: "rehearsal" }));
+check("f", "UbiContributorRootSet(root) is emitted", badgeEvents(ubiRc, badges).some((e) => e.eventName === "UbiContributorRootSet" && e.args.root === ubiTree.root));
+for (const c of await checkUbiOnChain(pc, badges, ubiFile)) check("f", `go-live UBI check: ${c.name}`, c.pass, c.detail);
+const contributor = await impersonate(contributors[0], "UBI contributor");
+const ubiClaimRc = await receipt(await contributor.writeContract({ address: badges, abi: badgesAbi, functionName: "claimUbiContributor", args: [ubiTree.proofs[contributors[0]]] }));
+check("f", "a contributor claims First UBI contribution (8)", ubiClaimRc.status === "success" && (await pc.readContract({ address: badges, abi: badgesAbi, functionName: "hasBadge", args: [contributors[0], 8n] })), `gas ${ubiClaimRc.gasUsed}`);
+check("f", "a non-contributor can't use a contributor's proof", (await outcome(outsider, "claimUbiContributor", [ubiTree.proofs[contributors[0]]])) === "NotEligible");
+
+// ── g. A longer list, then closed ─────────────────────────────────────────────
+const grown = buildUbiTree([...contributors, outsider]);
+check("g", "the longer list (one rehearsal-only wallet added) is closed to the new wallet until the Safe sets it", (await outcome(outsider, "claimUbiContributor", [grown.proofs[outsider]])) === "NotEligible");
+await executeSafeBatch("g", txBuilderBatch({ to: badges, value: 0n, data: setUbiRootCalldata(grown.root), name: "longer UBI list", description: "rehearsal" }));
+const newcomer = await impersonate(outsider, "rehearsal-only contributor");
+const growRc = await receipt(await newcomer.writeContract({ address: badges, abi: badgesAbi, functionName: "claimUbiContributor", args: [grown.proofs[outsider]] }));
+check("g", "the wallet added by the longer list claims", growRc.status === "success", `gas ${growRc.gasUsed}`);
+check("g", "the earlier contributor's badge stays, and it can't claim twice",
+  (await pc.readContract({ address: badges, abi: badgesAbi, functionName: "hasBadge", args: [contributors[0], 8n] })) &&
+  (await outcome(contributors[0], "claimUbiContributor", [grown.proofs[contributors[0]]])) === "AlreadyClaimed");
+await executeSafeBatch("g", txBuilderBatch({ to: badges, value: 0n, data: setUbiRootCalldata(`0x${"00".repeat(32)}`), name: "close UBI list", description: "rehearsal" }));
+check("g", "after closing, contributor claims are refused", (await outcome(SAMPLE_PLAYERS[2].address, "claimUbiContributor", [[]])) === "UbiListClosed");
+
+console.log(`\nGas: deploy ${deployRc.gasUsed}; ${Object.entries(gas).map(([k, v]) => `${k} ${v}`).join("; ")}; race claim ${raceRc.gasUsed}; UBI claim ${ubiClaimRc.gasUsed}; Safe open race ${openRc.gasUsed}; Safe open UBI list ${ubiRc.gasUsed}`);
 if (topUps.length) console.log(`\nFork-only gas top-ups:\n  ${topUps.join("\n  ")}`);
 const failed = checks.filter((c) => !c.pass).length;
 console.log(failed === 0 ? `\nREHEARSAL PASSED: ${checks.length} of ${checks.length} checks` : `\nREHEARSAL FAILED: ${failed} of ${checks.length} checks`);

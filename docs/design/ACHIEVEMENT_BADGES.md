@@ -1,138 +1,247 @@
 # Achievement badges: design
 
-Status: implemented on `feat/achievement-badges`; **not deployed**. Deploying, setting race roots and
+Status: implemented on `feat/achievement-badges`; **not deployed**. Deploying, setting list roots and
 turning the profile section on are owner actions in [the runbook](../runbooks/BADGES_GO_LIVE_RUNBOOK.md).
 
 ## What players get
 
-Four badges on the profile, each a soulbound ERC-1155 token on Celo that the player claims from their own
-wallet, at most once per wallet:
+Nine badge tiles on the profile. Each badge is a soulbound ERC-1155 token on Celo that the player claims
+from their own wallet, at most once per wallet:
 
-| Badge | Token id | Rule, read at claim time |
-|---|---|---|
-| First 2048 | 1 | `Game2048.bestTile(player) >= 2048` |
-| 7-day streak | 2 | `Game2048.streakCount(player) >= 7` |
-| 30-day streak | 3 | `Game2048.streakCount(player) >= 30` |
-| Race top 10 | 1000 + raceId | the wallet is in the Merkle root the team Safe set for that race |
+| Group | Badge | Token id | Rule, checked at claim time |
+|---|---|---|---|
+| Tiles | First game | 1 | `Game2048.bestTile(player) > 0`: a submitted game (every submission records a tile ≥ 2) |
+| Tiles | Reached 512 | 2 | `bestTile >= 512` |
+| Tiles | Reached 1024 | 3 | `bestTile >= 1024` |
+| Tiles | First 2048 | 4 | `bestTile >= 2048` |
+| Streaks | 3-day streak | 5 | `Game2048.streakCount(player) >= 3` |
+| Streaks | 7-day streak | 6 | `streakCount >= 7` |
+| Streaks | 30-day streak | 7 | `streakCount >= 30` |
+| Community | First UBI contribution | 8 | the wallet is on the contributor list whose Merkle root the team Safe set |
+| Community | Race top 10 | 1000 + raceId | the wallet is on that race's list, whose Merkle root the team Safe set |
 
-Each race gets its own badge (Season 5 Race = race 4 = token 1004), so a player who places in two races
-holds two race badges. "One per wallet per badge" holds for every token id.
+Ids follow the profile's order, so wallets and explorers that sort by id show the collection in the same
+order. Each race gets its own badge (Season 5 Race = race 4 = token 1004), so a player who places in two
+races holds two race badges. "One per wallet per badge" holds for every token id.
 
 ## Contract: `BlockSlideBadges`
 
 `contracts/BlockSlideBadges.sol`. OpenZeppelin 5.6 `ERC1155` + `Ownable`, compiled with the project's
-`production` profile (solc 0.8.28, optimizer 200 runs, the same settings as Game2048).
+`production` profile (solc 0.8.28, optimizer 200 runs, the same settings as Game2048). Runtime size
+8,277 bytes.
 
 - **Owner:** the team Safe `0x53C12c3F238F41a57282579aC659A1741375C773`, set in the constructor. The
   deployer wallet never owns it, so there's no ownership transfer to do.
 - **Not upgradeable.** It holds no funds, and the rules are fixed at deployment. A future badge with a new
   on-chain rule (e.g. a 4096 tile) ships as a second contract, which the profile can read alongside this
-  one. Race badges need no new code: the Safe sets a root per race.
+  one. List badges need no new code: the Safe sets roots.
 - **Game reference:** `game` is immutable and points at the Game2048 **proxy**
   `0xD551317265B9c4D1D453d399D8b8fa0b98D8ceB6`. It reads only `bestTile(address)` and
   `streakCount(address)`, which every implementation since V1 has exposed with the same meaning. The
-  constructor calls both once, so deploying against the wrong address fails instead of producing a contract
-  whose claims always revert. **Any future game upgrade (Phase 3 included) must keep both getters and their
-  meaning.**
-- **Claims:** `claim(badgeId)` for ids 1–3; `claimRace(raceId, proof)` for races. Both mint to
-  `msg.sender` only. Nobody, the owner included, can mint to someone else or take a badge back.
+  constructor calls both once, so deploying against the wrong address fails instead of producing a
+  contract whose claims always revert. **Any future game upgrade (Phase 3 included) must keep both getters
+  and their meaning.**
+- **Claims:** `claim(badgeId)` for ids 1–7, `claimUbiContributor(proof)` for id 8, and
+  `claimRace(raceId, proof)` for races. All three mint to `msg.sender` only. Nobody, the owner included,
+  can mint to someone else or take a badge back.
 - **Soulbound:** `_update` reverts with `Soulbound()` for any movement that isn't a mint, so transfers,
-  batch transfers and burns are impossible. `setApprovalForAll` reverts too, since an approval could
-  never be used.
-- **Owner actions (Safe):** `setRaceRoot(raceId, root)` and `setMetadataBase(base)`. A race root can be
-  replaced to fix a wrong list, or set to zero to close a race's claims. Badges already claimed stay.
-- **Views for the app:** `isEligible(player, id)` (ids 1–3, the contract's own rule, so the app never
-  re-implements thresholds), `hasBadge(player, id)`, `raceRoot(raceId)`, `raceLeaf(raceId, player)`,
-  `raceBadgeId(raceId)`, and `name()` / `symbol()` so explorers show a name.
-- **Metadata:** `uri(id)` = `metadataBase + id + ".json"`, and `contractURI()` = `metadataBase +
-  "collection.json"`. The initial base is `https://blockslide.app/badges/metadata/`, served from
-  `frontend/public/badges/metadata/`.
+  batch transfers and burns are impossible. `setApprovalForAll` reverts too, since an approval could never
+  be used.
+- **Owner actions (Safe):**
+  - `setRaceRoot(raceId, root)` and `setUbiContributorRoot(root)` open a list, replace it (to fix a race
+    list, or to extend the contributor list), or close it with zero. Badges already claimed stay.
+  - `setMetadataBase(base)`.
+- **Views for the app:**
+  - `isEligible(player, id)` for ids 1–7. It is the contract's own rule, so the app never re-implements a
+    threshold. It reverts for 8 and race ids.
+  - `hasBadge`, `raceRoot`, `ubiContributorRoot`, `raceLeaf`, `ubiContributorLeaf`, `raceBadgeId`.
+  - `name()` / `symbol()`, so explorers show a name.
 - **Events:** the standard `TransferSingle` on mint, plus `BadgeClaimed(player, badgeId)`,
-  `RaceRootSet(raceId, root)` and `MetadataBaseSet(base)`.
+  `RaceRootSet(raceId, root)`, `UbiContributorRootSet(root)` and `MetadataBaseSet(base)`.
 
-### Race Merkle format
+### Why First UBI contribution uses a list
 
-Leaf = `keccak256(bytes.concat(keccak256(abi.encode(address player, uint32 raceId))))`. This is the
-OpenZeppelin `StandardMerkleTree` leaf for `["address", "uint32"]`, double-hashed so a leaf can never be
-mistaken for an inner node. Inner nodes use sorted-pair hashing (`MerkleProof.verify`). The race id is in
-the leaf, so a proof for one race is useless for another.
+Game2048 keeps no per-player record of UBI contributions. The upgrade that went live at block 84,919,897
+(9 Dec 2026, 12:50 UTC) only emits `UbiContribution(buyer, …)` events. The badge therefore can't be read
+on-chain, and uses a Merkle root the Safe sets, as the request allowed:
 
-`scripts/badges/race-root.ts` builds the tree from a list of wallets (at most 10, no duplicates). It writes
-`frontend/public/badges/races/<raceId>.json` (root and each wallet's proof), plus the race badge's metadata
-file. The app offers a claim only when that file's root equals `raceRoot(raceId)` on-chain.
+- `frontend/scripts/badge-lists.ts LIST_KIND=ubi` reads every `UbiContribution` since that block. It reads
+  the RPC in chunks, each chunk twice and merged, and cross-checks with Blockscout. It leaves out team
+  wallets and writes the list for review.
+- The list only grows (a contribution can't be undone). `scripts/badges/ubi-root.ts` refuses a list that
+  drops a published wallet unless `FORCE=1`.
+- Each update is one Safe transaction (~88,000 gas). New contributors can claim after the next update, and
+  the profile says so on the locked tile.
+- If Phase 3's game upgrade adds a per-player contribution record, a later badge contract could read it
+  directly. This contract can't (its game interface is fixed).
 
-### What the rules mean, measured on Celo (block 84,934,916, 9 Dec 2026)
+### List Merkle formats
+
+| List | Leaf | OpenZeppelin `StandardMerkleTree` encoding |
+|---|---|---|
+| Race | `keccak256(bytes.concat(keccak256(abi.encode(address player, uint32 raceId))))` | `["address", "uint32"]` |
+| UBI contributors | `keccak256(bytes.concat(keccak256(abi.encode(address player))))` | `["address"]` |
+
+- Leaves are double-hashed, so a leaf can never be mistaken for an inner node. Inner nodes use sorted-pair
+  hashing (`MerkleProof.verify`).
+- The race id is in the race leaf, so a proof for one race is useless for another.
+- The two leaf kinds hash 64-byte and 32-byte inputs, so a race proof never opens the UBI badge or the
+  reverse. The fuzz tests set the same root for both and check this.
+- `scripts/badges/badgeTrees.ts` builds both trees. `race-root.ts` and `ubi-root.ts` write
+  `frontend/public/badges/races/<raceId>.json` and `frontend/public/badges/lists/ubi-contributors.json`
+  (root and each wallet's proof). The app offers a claim only when the file's root equals the on-chain
+  root.
+
+### Who is on a list (decided 9 Dec 2026)
+
+- **Race top 10:** the top 10 by race XP among GoodDollar-verified players, excluding team and admin
+  wallets, taken from the race's confirmed final standings. The Safe sets each root only after the list is
+  reviewed. `frontend/scripts/badge-lists.ts LIST_KIND=race RACE=<n>` builds it:
+  - **Standings:** subgraph XP at the race's start and end blocks, ranked exactly as `/api/bounties` ranks
+    them (race XP, then first seen, then address).
+  - **Confirmed and final:** refused unless the race has ended and, for a race with rules, its
+    `confirmedWinners` are set.
+  - **Cross-check:** stops if the live site's published winners aren't at the same places with the same
+    XP.
+  - **Selection:** walks the standings in rank order. It skips team wallets and wallets that fail
+    `Identity.isWhitelisted` (read at build time), and stops without writing if a verification can't be
+    read.
+  - **Team wallets:**
+    - the owner wallets in `config/admins.ts`;
+    - the prize Safe;
+    - the funding wallet;
+    - the Safe's current signers, read on-chain;
+    - any `EXCLUDE` given at review.
+- **First UBI contribution:** every wallet with a `UbiContribution` event since block 84,919,897, minus the
+  same team wallets.
+- **Publication:** a published race file lists ten wallets. That adds little exposure: the bounty page's
+  usernames already resolve to wallets on profile pages, and every claim is public on-chain.
+
+### Metadata, wallets and explorers
+
+- `uri(id)` = `metadataBase + id + ".json"`, and `contractURI()` = `metadataBase + "collection.json"`.
+- The base is `https://blockslide.app/badges/metadata/`, served from `frontend/public/badges/metadata/`.
+- Each metadata file has `name`, `description`, `image`, `external_url` and `attributes`.
+- `image` is a **512×512 PNG** under `https://blockslide.app/badges/img/`. Not every wallet or explorer
+  renders SVG, and PNG avoids font differences. The app's own tiles use the SVG next to each PNG.
+- Checked on a local production build (`next start`): every metadata file (1–8 and collection) is served
+  as `application/json`, and every image it names as `image/png`.
+- The live site serves `public/` files with `Access-Control-Allow-Origin: *` and no
+  `Cross-Origin-Resource-Policy`, so other sites can fetch and embed them.
+- The URLs return 404 today because this branch isn't merged. Runbook step 3 checks them on the live site
+  before the deploy.
+
+### What the rules mean, measured on Celo (block 84,940,653, 9 Dec 2026)
 
 Read for all 1,101 players of the live subgraph (`blockslide-leaderboard/2.0.0`):
 
-- **First 2048: 1 player qualifies today** (`0xc02B…4BbB`). 7 have reached 1024. `bestTile` has existed since the first
-  contract version. It agrees with the game's own 2048 reward flag for every player, so no 2048 was ever
-  recorded anywhere else. The 449 players with `bestTile` 0 never submitted a score.
-- **Streaks: nobody qualifies today; the highest current streak is 3.** `streakCount` is the streak as of
-  the player's last submitted game. It doesn't decay with time: it resets to 1 at the next game after a
-  missed day, unless a Streak Shield covers the gap (shield-covered days count, as they do in the game).
-  So `streakCount >= 7` means the player reached a 7-day run and hasn't broken it since. A player who
-  reached 7 in the past, then broke the streak, can't claim until they reach 7 again.
-- **Past streaks lose nobody a badge.** All 5,290 `StreakUpdated` events were read from Blockscout; the
-  subgraph counts exactly 5,290 score submissions, so none were missed. Only one wallet ever reached 7
-  (peak 9, August 2026): `0xcb6f…1838`, the team's own wallet. Nobody has ever reached 30.
+| Badge | Wallets that qualify today |
+|---|---|
+| First game | 652 |
+| Reached 512 | 44 |
+| Reached 1024 | 7 |
+| First 2048 | 1 (`0xc02B…4BbB`) |
+| 3-day streak | 2 |
+| 7-day streak | 0 |
+| 30-day streak | 0 |
+| First UBI contribution | 0 (the only contribution so far is the team wallet's, which is excluded) |
+
+- **First game:** the 449 players with `bestTile` 0 never submitted a score. Every wallet with a best tile
+  also has a streak, and the reverse, so "a submitted game" reads the same from either getter.
+- **`bestTile`** has existed since the first contract version. It agrees with the game's own 2048 reward
+  flag for every player.
+- **`streakCount`** is the streak as of the player's last submitted game. It doesn't decay with time: it
+  resets to 1 at the next game after a missed day, unless a Streak Shield covers the gap (shield-covered
+  days count, as they do in the game). So `streakCount >= 7` means the player reached a 7-day run and
+  hasn't broken it since.
+- **Past streaks lose nobody a badge.** All 5,290 `StreakUpdated` events were read from Blockscout, and
+  the subgraph counts exactly 5,290 score submissions. Only the team's own wallet ever reached 7 (peak 9,
+  August 2026). Nobody has ever reached 30.
 
 ## Profile: "Badges" section
 
 `frontend/src/components/BadgesCard.tsx`, shown on every profile between the stat cards and the run
 history:
 
-- Four tiles: First 2048, 7-Day Streak, 30-Day Streak, Race Top 10.
-- **On the player's own profile,** a tile is one of: **Earned**; **Claim** (eligible, not yet claimed);
-  or locked, with progress such as "Best tile 1,024 of 2,048" or "Current streak 3 of 7 days".
+- **Groups:** nine tiles under three headings: Tiles (First Game, 512, 1024, 2048), Streaks (3, 7, 30
+  days) and Community (First UBI Contribution, Race Top 10).
+- **On the player's own profile,** a tile is one of:
+  - **Earned**;
+  - **Claim** (eligible, not yet claimed);
+  - locked, with progress toward that badge's own target, e.g. "Best tile 256 of 512" or "Current streak
+    2 of 3 days". The UBI tile explains how to earn it and that claims open at the next list update.
 - **On someone else's profile,** tiles show Earned or Not earned yet, and nothing can be clicked.
-- **The race tile** shows every race badge held. It offers a claim when a race's published proof file
-  lists the wallet and its root matches the chain.
+- **List badges** offer a claim only when the published proof file lists the wallet and its root matches
+  the chain.
 - **Claim transactions** go through the same send path as the Shop: wagmi for browser wallets,
-  `eth_sendTransaction` via Magic for email sign-ins. The app waits for the receipt, then re-reads.
-  Running out of CELO for gas opens the existing gas pop-up.
+  `eth_sendTransaction` via Magic for email sign-ins. The app waits for the receipt, then re-reads. Running
+  out of CELO for gas opens the existing gas pop-up.
 - **The whole section is hidden** while `BADGES_ADDRESS` in `frontend/src/lib/constants.ts` is `null`,
   which it is until the contract is deployed. Merging this PR changes nothing users see.
 
-Reads use one wagmi multicall: `balanceOfBatch`, `isEligible` for ids 1–3, `bestTile` and
-`streakCount` for progress, and `raceRoot` for each race in `frontend/src/config/badges.ts`.
+Reads use one wagmi multicall: `balanceOfBatch` for ids 1–8 and each race, `isEligible` for ids 1–7,
+`bestTile` and `streakCount` for progress, `ubiContributorRoot`, and `raceRoot` for each race in
+`frontend/src/config/badges.ts`.
 
 ## Tests
 
-- **Foundry (forge-std) with fuzzing:** `contracts/BlockSlideBadges.t.sol`. It runs under both
-  `forge test` (with `foundry.toml`) and `npx hardhat test solidity`. It covers:
-  - eligibility at and around every threshold, and fuzzed over the full `uint32` / `uint256` input ranges;
+- **Foundry (forge-std) with fuzzing:** `contracts/BlockSlideBadges.t.sol`, 42 tests at 1,000 fuzz runs
+  each. It runs under both `forge test` (with `foundry.toml`) and `npx hardhat test solidity`. It covers:
+  - every threshold exactly, and fuzzed over the full `uint32` / `uint256` input ranges (a tile never
+    opens a streak badge, nor the reverse);
+  - unknown ids, 8 and race ids refused by `claim`;
   - one claim per wallet per badge;
   - fuzzed transfers, batch transfers and approvals always reverting;
-  - Merkle claims over fuzzed lists of 1–16 wallets: every member claims once, outsiders, wrong races and
-    swapped proofs fail, and a replaced or zeroed root closes old proofs;
+  - race and UBI Merkle claims over fuzzed lists of 1–16 wallets: every member claims once; outsiders,
+    other members' proofs, wrong races and random proofs fail;
+  - race and UBI lists never mixing, even under the same root;
+  - a longer UBI list opening new wallets while old badges stay, and replaced or zeroed roots;
   - owner-only actions;
   - a re-entrant claim from a contract wallet;
-  - an end-to-end run against the real Game2048 behind a proxy: a 2048 game, then 7 daily games.
-- **TypeScript:** `test/BlockSlideBadges.ts` builds a tree with the script's code, sets the root, and
-  claims every proof on a Hardhat network.
-- **Frontend (vitest):** badge states and progress text, proof-file validation, and the card's markup.
+  - end-to-end runs against the real Game2048 behind a proxy: games reaching 64, 512, 1024 and 2048;
+    daily games to 3 and 7 days; a started-but-unsubmitted game not counting as a first game.
+- **TypeScript:** `test/BlockSlideBadges.ts` deploys with the Ignition module, builds race and UBI trees
+  with the scripts' code, sets the roots, and claims every proof. Two pinned trees are also checked by the
+  frontend tests, so the builder, the contract and the app agree.
+- **Frontend (vitest):**
+  - tile states and progress text for all nine tiles;
+  - proof-file validation for both list kinds, with leaves checked against Foundry `cast` vectors;
+  - the card's markup and groups;
+  - the list builders' selection rules;
+  - that every metadata file names a 512×512 PNG that exists.
 - **Celo fork rehearsal:** `scripts/checks/rehearse-badges.ts` runs the release on a fork of mainnet,
-  against the live game and Safe:
-  - deploy (1,834,693 gas);
-  - the real 2048 wallet claims First 2048 (59,894 gas);
-  - wallets below the thresholds are refused;
-  - the Safe's real signers open a race from a Transaction Builder file (89,346 gas);
-  - a listed wallet claims (53,477 gas), then the race is closed.
+  against the live game and Safe. **Result: 111 of 111 checks at block 84,941,373.**
 
-  Result: 35 of 35 checks at block 84,939,392.
+  | Step | Gas |
+  |---|---|
+  | Deploy | 1,973,982 |
+  | Real wallets claim First game, 512, 1024, 2048 and 3-day streak | 59,952–60,018 each |
+  | Safe's real signers open a race (Transaction Builder file) | 89,390 |
+  | A listed wallet claims the race badge | 53,573 |
+  | Safe opens the UBI list (built from the real `UbiContribution` events) | 88,301 |
+  | The contributor claims First UBI contribution | 56,864 |
 
-## Decisions for the team
+  - Each sample wallet that doesn't qualify for a badge is refused.
+  - The rehearsal also covers a longer UBI list and closing each list.
+  - Nobody qualified for 7- or 30-day at that block, so only refusals were tested for those.
 
-1. **Race list definition.** "Top 10" could mean the top 10 by race XP, or the top 10 players who met the
-   prize rules. The contract takes any list of up to 10 wallets. Recommended: top 10 by race XP, because
-   the badge rewards play and the prize rules (10 paid purchases) were about the payout. For Season 5
-   that list isn't built yet; building it is a runbook step.
-2. **Past streaks: no snapshot path.** On-chain state can't prove a streak that has already reset. The
-   full history shows the only wallet affected is the team's own, so the contract has no snapshot claim
-   path for streaks.
-3. **No GoodDollar verification gate.** Badges carry no G$ value, so unverified players can claim. If
-   badges ever unlock rewards, gate the reward, not the badge.
-4. **No revocation.** A badge reflects what the game recorded when it was claimed. Scores are submitted
-   by the client, so a cheated 2048 would still earn the badge. The alternative is an owner burn, which
-   undermines "soulbound" and adds a power the Safe would have to police.
+## Decisions
+
+Decided by the team on 9 Dec 2026:
+
+1. **Race list:** top 10 by race XP among verified players, excluding team and admin wallets, from the
+   confirmed final standings. The Safe sets each root only after the list is reviewed.
+2. **No GoodDollar verification gate on claiming.** Badges carry no G$ value. If badges ever unlock
+   rewards, gate the reward, not the badge.
+3. **No revocation.** A badge reflects what the game recorded when it was claimed. The alternative is an
+   owner burn, which undermines "soulbound" and adds a power the Safe would have to police.
+4. **One token id per race.**
+
+Earlier design choice, unchanged: **no snapshot path for past streaks.** On-chain state can't prove a
+streak that has already reset, and the full history shows the only wallet affected is the team's own.
+
+Open, for the reviewer of each list:
+
+- Race verification is read when the list is built, not at the race's end; a player whose GoodDollar
+  verification lapsed since would be skipped. The printed review shows every skip and its reason.
+- Team wallets are excluded from the UBI list too, for consistency with the race rule.

@@ -1,27 +1,38 @@
 /**
- * Race top-10 Merkle trees for BlockSlideBadges.claimRace (docs/design/ACHIEVEMENT_BADGES.md).
+ * Merkle trees for BlockSlideBadges' two list badges (docs/design/ACHIEVEMENT_BADGES.md):
  *
- * Leaf: keccak256(bytes.concat(keccak256(abi.encode(address player, uint32 raceId)))), the contract's
- * raceLeaf and OpenZeppelin's StandardMerkleTree leaf for ["address", "uint32"]. Inner nodes hash the
- * sorted pair, as MerkleProof.verify does. Wallets are sorted by address first, so the same list in any
- * order gives the same root. A lone last node on a level is carried up unchanged (the construction
- * contracts/BlockSlideBadges.t.sol's TestMerkle also uses).
+ *   Race top 10 (claimRace)            leaf keccak256(bytes.concat(keccak256(abi.encode(address player, uint32 raceId))))
+ *   First UBI contribution (claimUbi…) leaf keccak256(bytes.concat(keccak256(abi.encode(address player))))
+ *
+ * Both are the contract's own leaf functions and OpenZeppelin's StandardMerkleTree leaves for
+ * ["address", "uint32"] and ["address"]. Inner nodes hash the sorted pair, as MerkleProof.verify does.
+ * Wallets are sorted by address first, so the same list in any order gives the same root. A lone last
+ * node on a level is carried up unchanged (the construction contracts/BlockSlideBadges.t.sol's
+ * TestMerkle also uses).
  */
 import { concat, encodeAbiParameters, getAddress, isAddress, keccak256, type Address, type Hex } from "viem";
 
 export const RACE_BADGE_BASE = 1000;
+export const UBI_CONTRIBUTOR_BADGE = 8;
 export const MAX_RACE_WINNERS = 10;
 
-export interface RaceTree {
-  raceId: number;
+export interface BadgeTree {
   badgeId: number;
   root: Hex;
   /** Checksummed wallet → proof, in address order. */
   proofs: Record<Address, Hex[]>;
 }
 
+export interface RaceTree extends BadgeTree {
+  raceId: number;
+}
+
 export function raceLeaf(raceId: number, player: Address): Hex {
   return keccak256(keccak256(encodeAbiParameters([{ type: "address" }, { type: "uint32" }], [player, raceId])));
+}
+
+export function ubiContributorLeaf(player: Address): Hex {
+  return keccak256(keccak256(encodeAbiParameters([{ type: "address" }], [player])));
 }
 
 export function hashPair(a: Hex, b: Hex): Hex {
@@ -45,11 +56,9 @@ export function assertRaceId(raceId: number): void {
   }
 }
 
-/** Build the tree for one race. Refuses bad addresses, duplicates, an empty list or more than `max` wallets. */
-export function buildRaceTree(raceId: number, wallets: readonly string[], max = MAX_RACE_WINNERS): RaceTree {
-  assertRaceId(raceId);
+/** Checksummed, de-duplicated (refused, not merged) and sorted by address. Refuses an empty list. */
+export function normaliseWallets(wallets: readonly string[]): Address[] {
   if (wallets.length === 0) throw new Error("The list is empty");
-  if (wallets.length > max) throw new Error(`The list has ${wallets.length} wallets; a race badge goes to at most ${max}`);
   const players: Address[] = [];
   const seen = new Set<string>();
   for (const w of wallets) {
@@ -59,9 +68,12 @@ export function buildRaceTree(raceId: number, wallets: readonly string[], max = 
     seen.add(a);
     players.push(a);
   }
-  players.sort((x, y) => (BigInt(x) < BigInt(y) ? -1 : 1));
+  return players.sort((x, y) => (BigInt(x) < BigInt(y) ? -1 : 1));
+}
 
-  const leaves = players.map((p) => raceLeaf(raceId, p));
+function buildTree(badgeId: number, wallets: readonly string[], leafOf: (p: Address) => Hex): BadgeTree {
+  const players = normaliseWallets(wallets);
+  const leaves = players.map(leafOf);
   const levels: Hex[][] = [leaves];
   while (levels[levels.length - 1].length > 1) levels.push(up(levels[levels.length - 1]));
   const root = levels[levels.length - 1][0];
@@ -78,5 +90,17 @@ export function buildRaceTree(raceId: number, wallets: readonly string[], max = 
     if (rootFromProof(leaves[index], proof) !== root) throw new Error(`Internal error: proof for ${p} doesn't reach the root`);
     proofs[p] = proof;
   });
-  return { raceId, badgeId: RACE_BADGE_BASE + raceId, root, proofs };
+  return { badgeId, root, proofs };
+}
+
+/** Build the tree for one race. Refuses bad addresses, duplicates, an empty list or more than `max` wallets. */
+export function buildRaceTree(raceId: number, wallets: readonly string[], max = MAX_RACE_WINNERS): RaceTree {
+  assertRaceId(raceId);
+  if (wallets.length > max) throw new Error(`The list has ${wallets.length} wallets; a race badge goes to at most ${max}`);
+  return { raceId, ...buildTree(RACE_BADGE_BASE + raceId, wallets, (p) => raceLeaf(raceId, p)) };
+}
+
+/** Build the UBI contributor tree. Refuses bad addresses, duplicates or an empty list. */
+export function buildUbiTree(wallets: readonly string[]): BadgeTree {
+  return buildTree(UBI_CONTRIBUTOR_BADGE, wallets, ubiContributorLeaf);
 }

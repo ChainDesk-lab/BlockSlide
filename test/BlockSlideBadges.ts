@@ -4,12 +4,12 @@ import { getAddress, type Address } from "viem";
 
 import { network } from "hardhat";
 import BlockSlideBadgesModule from "../ignition/modules/BlockSlideBadges.js";
-import { MAX_RACE_WINNERS, buildRaceTree, raceLeaf } from "../scripts/badges/raceTree.js";
+import { MAX_RACE_WINNERS, buildRaceTree, buildUbiTree, raceLeaf, ubiContributorLeaf } from "../scripts/badges/badgeTrees.js";
 
 /**
- * The race-list tooling against the contract: trees built by scripts/badges/raceTree.ts claim on a real
- * deployment made by the Ignition module. PINNED is also asserted by the app's proof check
- * (frontend/src/lib/badges.test.ts), so the builder, the contract and the app agree on the same tree.
+ * The list tooling against the contract: trees built by scripts/badges/badgeTrees.ts claim on a real
+ * deployment made by the Ignition module. PINNED and PINNED_UBI are also asserted by the app's proof check
+ * (frontend/src/lib/badges.test.ts), so the builder, the contract and the app agree on the same trees.
  */
 const PINNED = {
   raceId: 4,
@@ -21,7 +21,16 @@ const PINNED = {
   ],
 };
 
-describe("BlockSlideBadges — race lists and deployment", async function () {
+const PINNED_UBI = {
+  wallets: PINNED.wallets,
+  root: "0xd03b95f4e51046c1d01912fcd0503b3f4025c74a0f751632ea9dd6a09be9c3b1",
+  proofOfFirst: [
+    "0xab77de65df3bf770b6ebe3c1e3170adf75a56efbf100b2fb6f71a90a1e3558c0",
+    "0x95de167aca4c5d7d32b79306f3b4260731350228e4d1b75f6b8a381c0bdafabf",
+  ],
+};
+
+describe("BlockSlideBadges — lists and deployment", async function () {
   const { viem, ignition, networkHelpers } = await network.create();
 
   async function deploy() {
@@ -39,6 +48,7 @@ describe("BlockSlideBadges — race lists and deployment", async function () {
     assert.equal(getAddress((await badges.read.game()) as Address), getAddress(game.address));
     assert.equal(getAddress((await badges.read.owner()) as Address), getAddress(owner.account.address));
     assert.equal(await badges.read.uri([1n]), "https://blockslide.app/badges/metadata/1.json");
+    assert.equal(await badges.read.ubiContributorRoot(), "0x0000000000000000000000000000000000000000000000000000000000000000");
   });
 
   it("the module's defaults are the Game2048 proxy and the team Safe", function () {
@@ -111,5 +121,72 @@ describe("BlockSlideBadges — race lists and deployment", async function () {
     assert.throws(() => buildRaceTree(0, [a]), /Race id/);
     const eleven = Array.from({ length: MAX_RACE_WINNERS + 1 }, (_, i) => `0x${(i + 1).toString(16).padStart(40, "0")}`);
     assert.throws(() => buildRaceTree(4, eleven), /at most 10/);
+  });
+
+  it("every contributor of a 12-wallet UBI list claims badge 8 with the script's proof; outsiders can't", async function () {
+    const { badges, owner, players } = await networkHelpers.loadFixture(deploy);
+    const contributors = players.slice(0, 12);
+    const outsider = players[12];
+    const tree = buildUbiTree(contributors.map((w) => w.account.address));
+    assert.equal(tree.badgeId, 8);
+    await viem.assertions.revertWithCustomError(
+      badges.write.claimUbiContributor([tree.proofs[getAddress(contributors[0].account.address)]], { account: contributors[0].account }),
+      badges, "UbiListClosed");
+    await viem.assertions.emitWithArgs(
+      badges.write.setUbiContributorRoot([tree.root], { account: owner.account }), badges, "UbiContributorRootSet", [tree.root]);
+
+    for (const w of contributors) {
+      const wallet = getAddress(w.account.address);
+      assert.equal(await badges.read.ubiContributorLeaf([wallet]), ubiContributorLeaf(wallet));
+      const proof = tree.proofs[wallet];
+      await viem.assertions.revertWithCustomErrorWithArgs(
+        badges.write.claimUbiContributor([proof], { account: outsider.account }), badges, "NotEligible", [8n]);
+      await viem.assertions.emitWithArgs(
+        badges.write.claimUbiContributor([proof], { account: w.account }), badges, "BadgeClaimed", [wallet, 8n]);
+    }
+    assert.equal(await badges.read.balanceOf([outsider.account.address, 8n]), 0n);
+  });
+
+  it("a longer UBI list lets a new contributor claim; earlier badges stay", async function () {
+    const { badges, owner, players } = await networkHelpers.loadFixture(deploy);
+    const first = players.slice(0, 3).map((w) => getAddress(w.account.address));
+    const newcomer = getAddress(players[3].account.address);
+    const before = buildUbiTree(first);
+    await badges.write.setUbiContributorRoot([before.root], { account: owner.account });
+    await badges.write.claimUbiContributor([before.proofs[first[0]]], { account: players[0].account });
+
+    const after = buildUbiTree([...first, newcomer]);
+    await badges.write.setUbiContributorRoot([after.root], { account: owner.account });
+    await viem.assertions.emitWithArgs(
+      badges.write.claimUbiContributor([after.proofs[newcomer]], { account: players[3].account }), badges, "BadgeClaimed", [newcomer, 8n]);
+    await viem.assertions.revertWithCustomErrorWithArgs(
+      badges.write.claimUbiContributor([after.proofs[first[0]]], { account: players[0].account }), badges, "AlreadyClaimed", [8n]);
+    assert.equal(await badges.read.balanceOf([first[0], 8n]), 1n);
+  });
+
+  it("the pinned UBI tree the app's tests also check: same root and proof, and the contract accepts it", async function () {
+    const { badges, owner } = await networkHelpers.loadFixture(deploy);
+    const tree = buildUbiTree(PINNED_UBI.wallets);
+    assert.equal(tree.root, PINNED_UBI.root);
+    assert.deepEqual(tree.proofs[PINNED_UBI.wallets[0]], PINNED_UBI.proofOfFirst);
+    // A race tree of the same wallets is a different tree: the two kinds of list never share proofs.
+    assert.notEqual(tree.root, buildRaceTree(4, PINNED_UBI.wallets).root);
+    await badges.write.setUbiContributorRoot([tree.root], { account: owner.account });
+    await networkHelpers.impersonateAccount(PINNED_UBI.wallets[0]);
+    await networkHelpers.setBalance(PINNED_UBI.wallets[0], 10n ** 18n);
+    await viem.assertions.emitWithArgs(
+      badges.write.claimUbiContributor([PINNED_UBI.proofOfFirst as `0x${string}`[]], { account: PINNED_UBI.wallets[0] }),
+      badges, "BadgeClaimed", [PINNED_UBI.wallets[0], 8n]);
+  });
+
+  it("the UBI list builder refuses bad lists and is order-independent", function () {
+    const [a, b] = PINNED.wallets;
+    assert.equal(buildUbiTree([a, b]).root, buildUbiTree([b.toLowerCase(), a]).root);
+    assert.throws(() => buildUbiTree([]), /empty/);
+    assert.throws(() => buildUbiTree([a, a.toLowerCase()]), /twice/);
+    assert.throws(() => buildUbiTree(["0x1234"]), /Not an address/);
+    // No cap: the contributor list can hold any number of wallets.
+    const many = Array.from({ length: 40 }, (_, i) => `0x${(i + 1).toString(16).padStart(40, "0")}`);
+    assert.equal(Object.keys(buildUbiTree(many).proofs).length, 40);
   });
 });

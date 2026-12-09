@@ -6,27 +6,45 @@
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { encodeFunctionData, getAddress, keccak256, parseAbi, type Address, type Hex, type PublicClient } from "viem";
-import { buildRaceTree, RACE_BADGE_BASE } from "../badges/raceTree.js";
+import { buildRaceTree, buildUbiTree, RACE_BADGE_BASE, UBI_CONTRIBUTOR_BADGE } from "../badges/badgeTrees.js";
 import { PROXY, SAFE, same, type Check } from "./ubiGoLive.js";
 
 export { PROXY, SAFE };
 export const METADATA_BASE = "https://blockslide.app/badges/metadata/";
 export const PUBLIC_BADGES = "frontend/public/badges";
+export const UBI_LIST_FILE = join(PUBLIC_BADGES, "lists", "ubi-contributors.json");
+
+/** The badges read from the game (ids 1–7) and their rules, as BlockSlideBadges.isEligible applies them. */
+export const GAME_BADGES: { id: bigint; name: string; rule: (tile: number, streak: bigint) => boolean }[] = [
+  { id: 1n, name: "First game", rule: (tile) => tile > 0 },
+  { id: 2n, name: "Reached 512", rule: (tile) => tile >= 512 },
+  { id: 3n, name: "Reached 1024", rule: (tile) => tile >= 1024 },
+  { id: 4n, name: "First 2048", rule: (tile) => tile >= 2048 },
+  { id: 5n, name: "3-day streak", rule: (_, streak) => streak >= 3n },
+  { id: 6n, name: "7-day streak", rule: (_, streak) => streak >= 7n },
+  { id: 7n, name: "30-day streak", rule: (_, streak) => streak >= 30n },
+];
 
 /**
  * The reviewed build of BlockSlideBadges (solc 0.8.28, optimizer on, 200 runs: the production profile).
  * Creation code without constructor arguments; runtime code with its immutable (`game`) zeroed.
  */
 export const REVIEWED_BADGES_BUILD = {
-  creationKeccak: "0xb1758310b7154c162a9ac8f2af8d0fd017b3b3fcad3bd75fc2fc1aa2423fce26" as Hex,
-  runtimeKeccakImmutablesZeroed: "0x9d4ad986e846a182b1a1f7e5ba6d99ededf5dea11db6755f6e7695f4391a1084" as Hex,
-  runtimeBytes: 7_634,
+  creationKeccak: "0xa12466efc7dbe49e2376c3b60a82648366fb5a6a2e1a2233bb4ffc5bd272d5ed" as Hex,
+  runtimeKeccakImmutablesZeroed: "0x06d2ca8ffa98c4cf8034faddb10672b081349111a4367fce12abdd7cee1d3fff" as Hex,
+  runtimeBytes: 8_277,
 };
 
-/** Players whose game state gives each rule both answers (read 9 Dec 2026, block 84,934,916). */
+/**
+ * Players whose game state gives each rule both answers (read 9 Dec 2026, block 84,940,653: bestTile / streak).
+ * The checks compare isEligible with the game's getters at one block, so later games don't break them.
+ */
 export const SAMPLE_PLAYERS: { label: string; address: Address }[] = [
   { label: "bestTile 2048", address: "0xc02BD526324E2A7630B4d0Bec1b59D1394A44BbB" },
-  { label: "bestTile 1024 (1234)", address: "0x00C8279d4B7289b386b60B516151aD54c0cb26C7" },
+  { label: "bestTile 1024, streak 3", address: "0x8271622d04D5B6180C53d697bB7194dA197Fbb2b" },
+  { label: "bestTile 512, streak 3", address: "0xE80977C8C3EAf8280e8e78bb4fF6F31BaED7c21D" },
+  { label: "bestTile 256, streak 2", address: "0x0092CEDcEDddf92f198476dFD023392fccCE2417" },
+  { label: "never submitted a game", address: "0x014794D41f498a4B679D1E7111ee3E858afffe9B" },
   { label: "team wallet, reached a 9-day streak in Aug (since reset)", address: "0xcb6f72152DB12546b21ef0dD5F614Ca532531838" },
 ];
 
@@ -42,18 +60,25 @@ export const badgesAbi = parseAbi([
   "function balanceOf(address,uint256) view returns (uint256)",
   "function raceRoot(uint32) view returns (bytes32)",
   "function raceLeaf(uint32,address) view returns (bytes32)",
+  "function ubiContributorRoot() view returns (bytes32)",
+  "function ubiContributorLeaf(address) view returns (bytes32)",
   "function claim(uint256)",
   "function claimRace(uint32,bytes32[])",
+  "function claimUbiContributor(bytes32[])",
   "function setRaceRoot(uint32,bytes32)",
+  "function setUbiContributorRoot(bytes32)",
   "function setMetadataBase(string)",
   "function safeTransferFrom(address,address,uint256,uint256,bytes)",
   "event BadgeClaimed(address indexed player, uint256 indexed badgeId)",
   "event RaceRootSet(uint32 indexed raceId, bytes32 root)",
+  "event UbiContributorRootSet(bytes32 root)",
   "event MetadataBaseSet(string base)",
   "event OwnershipTransferred(address indexed previousOwner, address indexed newOwner)",
   "error AlreadyClaimed(uint256 badgeId)",
   "error NotEligible(uint256 badgeId)",
   "error RaceClosed(uint32 raceId)",
+  "error UbiListClosed()",
+  "error UnknownBadge(uint256 badgeId)",
   "error Soulbound()",
 ]);
 
@@ -67,6 +92,9 @@ const pad32 = (a: Address) => a.slice(2).toLowerCase().padStart(64, "0");
 
 export const setRaceRootCalldata = (raceId: number, root: Hex) =>
   encodeFunctionData({ abi: badgesAbi, functionName: "setRaceRoot", args: [raceId, root] });
+
+export const setUbiRootCalldata = (root: Hex) =>
+  encodeFunctionData({ abi: badgesAbi, functionName: "setUbiContributorRoot", args: [root] });
 
 export function checkBadgesLocalBuild(artifact: { bytecode: string; deployedBytecode: string }): Check[] {
   return [
@@ -97,37 +125,39 @@ export async function checkBadgesDeployment(
   ));
   const read = <F extends "owner" | "game" | "name" | "symbol" | "contractURI">(functionName: F) =>
     pc.readContract({ address: badges, abi: badgesAbi, functionName });
-  const [owner, game, name, symbol, contractUri, uri1, uri1004] = await Promise.all([
+  const [owner, game, name, symbol, contractUri, uri1, uri8, uri1004] = await Promise.all([
     read("owner"), read("game"), read("name"), read("symbol"), read("contractURI"),
     pc.readContract({ address: badges, abi: badgesAbi, functionName: "uri", args: [1n] }),
+    pc.readContract({ address: badges, abi: badgesAbi, functionName: "uri", args: [8n] }),
     pc.readContract({ address: badges, abi: badgesAbi, functionName: "uri", args: [1004n] }),
   ]);
   out.push(ok("owner() is the team Safe", same(owner, SAFE), owner));
   out.push(ok("game() is the Game2048 proxy", same(game, PROXY), game));
   out.push(ok('name() "BlockSlide Badges", symbol() "BSBADGE"', name === "BlockSlide Badges" && symbol === "BSBADGE", `${name} / ${symbol}`));
   out.push(ok(
-    "metadata: uri(1), uri(1004) and contractURI() are under https://blockslide.app/badges/metadata/",
-    uri1 === `${METADATA_BASE}1.json` && uri1004 === `${METADATA_BASE}1004.json` && contractUri === `${METADATA_BASE}collection.json`,
+    "metadata: uri(1), uri(8), uri(1004) and contractURI() are under https://blockslide.app/badges/metadata/",
+    uri1 === `${METADATA_BASE}1.json` && uri8 === `${METADATA_BASE}8.json` && uri1004 === `${METADATA_BASE}1004.json` && contractUri === `${METADATA_BASE}collection.json`,
     uri1,
   ));
   out.push(...(await checkEligibilityMatchesGame(pc, badges)));
   return out;
 }
 
-/** isEligible agrees with Game2048's own getters for the sample players (read at one block). */
+/** isEligible agrees with Game2048's own getters for every game badge and sample player (read at one block). */
 export async function checkEligibilityMatchesGame(pc: PublicClient, badges: Address): Promise<Check[]> {
   const blockNumber = await pc.getBlockNumber();
   const out: Check[] = [];
   for (const p of SAMPLE_PLAYERS) {
-    const [tile, streak, e1, e2, e3] = await Promise.all([
+    const [tile, streak, ...answers] = await Promise.all([
       pc.readContract({ address: PROXY, abi: gameStatsAbi, functionName: "bestTile", args: [p.address], blockNumber }),
       pc.readContract({ address: PROXY, abi: gameStatsAbi, functionName: "streakCount", args: [p.address], blockNumber }),
-      ...[1n, 2n, 3n].map((id) => pc.readContract({ address: badges, abi: badgesAbi, functionName: "isEligible", args: [p.address, id], blockNumber })),
+      ...GAME_BADGES.map((b) => pc.readContract({ address: badges, abi: badgesAbi, functionName: "isEligible", args: [p.address, b.id], blockNumber })),
     ]);
+    const expected = GAME_BADGES.map((b) => b.rule(Number(tile), streak as bigint));
     out.push(ok(
       `isEligible matches Game2048 for ${p.label}`,
-      e1 === tile >= 2048 && e2 === streak >= 7n && e3 === streak >= 30n,
-      `bestTile ${tile}, streak ${streak} → ${[e1, e2, e3].map((e) => (e ? "yes" : "no")).join("/")}`,
+      expected.every((e, i) => answers[i] === e),
+      `bestTile ${tile}, streak ${streak} → ids 1–7 ${answers.map((e) => (e ? "y" : "n")).join("")} (expected ${expected.map((e) => (e ? "y" : "n")).join("")})`,
     ));
   }
   return out;
@@ -171,6 +201,75 @@ export async function checkRaceOnChain(pc: PublicClient, badges: Address, file: 
       }
     }
     out.push(ok(`${wallet} can claim badge ${file.badgeId} with its published proof`, pass, result));
+  }
+  return out;
+}
+
+export interface UbiFile { badgeId: number; root: Hex; listedThroughBlock?: number; proofs: Record<Address, Hex[]> }
+
+/** The published contributor proof file, rebuilt from its own wallet list: refuses a file whose root or proofs don't match. */
+export function readUbiFile(): UbiFile {
+  if (!existsSync(UBI_LIST_FILE)) throw new Error(`${UBI_LIST_FILE} doesn't exist: build it with scripts/badges/ubi-root.ts`);
+  const file = JSON.parse(readFileSync(UBI_LIST_FILE, "utf8")) as UbiFile;
+  const rebuilt = buildUbiTree(Object.keys(file.proofs));
+  if (file.badgeId !== UBI_CONTRIBUTOR_BADGE) throw new Error(`${UBI_LIST_FILE} is for badge ${file.badgeId}, not ${UBI_CONTRIBUTOR_BADGE}`);
+  if (file.root !== rebuilt.root) throw new Error(`${UBI_LIST_FILE}: root ${file.root} isn't the root of its own list (${rebuilt.root})`);
+  for (const [w, proof] of Object.entries(rebuilt.proofs)) {
+    if (JSON.stringify(file.proofs[getAddress(w)]) !== JSON.stringify(proof)) throw new Error(`${UBI_LIST_FILE}: the proof for ${w} doesn't match its list`);
+  }
+  return file;
+}
+
+/** After setUbiContributorRoot: the chain holds the file's root, and every listed wallet can claim (or already has). */
+export async function checkUbiOnChain(pc: PublicClient, badges: Address, file: UbiFile): Promise<Check[]> {
+  const out: Check[] = [];
+  const root = await pc.readContract({ address: badges, abi: badgesAbi, functionName: "ubiContributorRoot" });
+  out.push(ok("ubiContributorRoot() on-chain is the published file's root", root === file.root, root));
+  out.push(ok("metadata file 8.json is in the app", existsSync(join(PUBLIC_BADGES, "metadata", "8.json"))));
+  for (const [wallet, proof] of Object.entries(file.proofs) as [Address, Hex[]][]) {
+    let result = "claimable";
+    let pass = true;
+    if (await pc.readContract({ address: badges, abi: badgesAbi, functionName: "hasBadge", args: [wallet, BigInt(UBI_CONTRIBUTOR_BADGE)] })) {
+      result = "already claimed";
+    } else {
+      try {
+        await pc.simulateContract({ address: badges, abi: badgesAbi, functionName: "claimUbiContributor", args: [proof], account: wallet });
+      } catch (e) {
+        pass = false;
+        result = (e as { shortMessage?: string }).shortMessage ?? String(e).slice(0, 160);
+      }
+    }
+    out.push(ok(`${wallet} can claim badge 8 with its published proof`, pass, result));
+  }
+  return out;
+}
+
+/**
+ * The metadata wallets and explorers read is live: METADATA_BASE + <id>.json for ids 1–8 (and any race ids
+ * given) and collection.json each answer 200 with JSON naming an image, and that image answers 200 as image/png.
+ */
+export async function checkMetadataServed(raceBadgeIds: number[] = []): Promise<Check[]> {
+  const out: Check[] = [];
+  for (const name of [...["1", "2", "3", "4", "5", "6", "7", "8"], ...raceBadgeIds.map(String), "collection"]) {
+    const url = `${METADATA_BASE}${name}.json`;
+    let pass = false;
+    let detail = "";
+    try {
+      const res = await fetch(url, { signal: AbortSignal.timeout(20_000) });
+      const type = res.headers.get("content-type") ?? "";
+      if (!res.ok || !type.includes("json")) {
+        detail = `${res.status} ${type}`;
+      } else {
+        const meta = (await res.json()) as { name?: string; image?: string };
+        const img = meta.image ? await fetch(meta.image, { signal: AbortSignal.timeout(20_000) }) : null;
+        const imgType = img?.headers.get("content-type") ?? "";
+        pass = !!meta.name && !!img?.ok && imgType.startsWith("image/png");
+        detail = `${meta.name ?? "no name"} → ${meta.image ?? "no image"} ${img?.status ?? ""} ${imgType}`;
+      }
+    } catch (e) {
+      detail = (e as Error).message;
+    }
+    out.push(ok(`metadata ${name}.json is served, with a PNG image`, pass, detail));
   }
   return out;
 }

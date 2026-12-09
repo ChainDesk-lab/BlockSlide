@@ -1,18 +1,24 @@
 # Achievement badges go-live runbook
 
-After this release, players claim soulbound badges on their profile: First 2048, 7-Day Streak, 30-Day
-Streak, and Race Top 10 per race (design: [ACHIEVEMENT_BADGES.md](../design/ACHIEVEMENT_BADGES.md)). The game
-contract doesn't change. Gas figures are from the fork rehearsal at block 84,939,392. Each step has a read-only check; don't start the next step until it prints
-`ALL n CHECKS PASSED`.
+After this release, players claim soulbound badges on their profile (design:
+[ACHIEVEMENT_BADGES.md](../design/ACHIEVEMENT_BADGES.md)):
+
+- **Tiles:** First Game, Reached 512, Reached 1024, First 2048.
+- **Streaks:** 3, 7 and 30 days.
+- **Community:** First UBI Contribution, and Race Top 10 per race.
+
+The game contract doesn't change. Gas figures are from the fork rehearsal at block 84,941,373. Each step has
+a read-only check; don't start the next step until it prints `ALL n CHECKS PASSED`.
 
 | # | What | Who | Typical gas |
 |---|---|---|---|
-| 0 | Build, tests, fork rehearsal, preflight | nobody (read-only) | none |
-| 1 | Deploy `BlockSlideBadges` | any wallet with a little CELO (`STEP=preflight` computes how much); it gets no rights | 1,834,693 |
+| 0 | Build, tests, fork rehearsal; this PR merged; metadata live; preflight | nobody (read-only) | none |
+| 1 | Deploy `BlockSlideBadges` | any wallet with a little CELO (`STEP=preflight` computes how much); it gets no rights | 1,973,982 |
 | 2 | Verify the source on Celoscan, Blockscout and Sourcify | anyone; no wallet needed | none |
 | 3 | Turn the profile section on (`BADGES_ADDRESS`) | a reviewed PR to master (auto-deploys) | none |
-| 4 | Per race: publish the list, then the Safe calls `setRaceRoot` | the Safe: 2 of 3 sign, 1 executes | ~90,000 |
-| – | A player claims | the player | ~60,000 (race badge ~54,000) |
+| 4 | Per race: build the list, **you review it**, publish it, then the Safe calls `setRaceRoot` | the Safe: 2 of 3 sign, 1 executes | ~89,000 |
+| 5 | UBI contributors, repeated as contributions come in: same flow, `setUbiContributorRoot` | the Safe | ~88,000 |
+| – | A player claims | the player | ~60,000 (UBI ~57,000, race ~54,000) |
 
 ## Addresses
 
@@ -21,31 +27,45 @@ contract doesn't change. Gas figures are from the fork rehearsal at block 84,939
 | Game2048 proxy (the badges read `bestTile` and `streakCount` from it) | `0xD551317265B9c4D1D453d399D8b8fa0b98D8ceB6` |
 | Owner of the badges contract: team Safe (SafeL2 1.5.0, 2 of 3) | `0x53C12c3F238F41a57282579aC659A1741375C773` |
 | Metadata base (served from `frontend/public/badges/metadata/`) | `https://blockslide.app/badges/metadata/` |
+| UBI upgrade block (contributor lists start here) | 84,919,897 |
 
 The constructor sets the Safe as owner, so the deploying wallet never holds any power over the contract.
 
 ## 0. Before you start
 
-Use a checkout of master that includes this PR, after `npm ci --include=dev`. Always pass
-`--build-profile production`: the checks compare your build with the reviewed build hashes in
-`scripts/release/badgesGoLive.ts`.
+Use a checkout of master that includes this PR, after `npm ci --include=dev` (in the root and in
+`frontend/`). Always pass `--build-profile production`: the checks compare your build with the reviewed
+build hashes in `scripts/release/badgesGoLive.ts`.
 
 ```bash
 npx hardhat build --build-profile production
-npx hardhat test --build-profile production        # expect 115 passing (101 solidity, 14 nodejs), 0 failing
-forge test --match-path contracts/BlockSlideBadges.t.sol   # optional, Foundry: 32 passed, 1,000 fuzz runs each
+npx hardhat test --build-profile production        # expect 129 passing (111 solidity, 18 nodejs), 0 failing
+forge test --match-path contracts/BlockSlideBadges.t.sol   # optional, Foundry: 42 passed, 1,000 fuzz runs each
+(cd frontend && npx vitest run src/lib/badges.test.ts)      # 27 passed
 
 CELO_FORK_URL=https://rpc.ankr.com/celo npx hardhat run --build-profile production scripts/checks/rehearse-badges.ts
-# expect: REHEARSAL PASSED: 35 of 35   (a few minutes; nothing touches mainnet)
-
-STEP=preflight DEPLOYER=<your deploy wallet> npx hardhat run --build-profile production scripts/release/check-badges.ts
+# expect: REHEARSAL PASSED: 111 of 111   (a few minutes; nothing touches mainnet)
 ```
 
 The rehearsal runs the whole release on a fork of Celo mainnet:
-- it deploys against the live proxy and Safe;
-- the real 2048 wallet claims First 2048;
-- wallets below the thresholds are refused;
-- the real Safe signers open a race from a Transaction Builder file, a listed wallet claims, and the race is closed again.
+- It deploys against the live proxy and Safe.
+- For every game badge, each sample wallet the game says qualifies claims it once; the others are refused.
+- The real Safe signers open a race from a Transaction Builder file, a listed wallet claims, and the race
+  is closed.
+- The UBI list is built from the real `UbiContribution` events; the Safe opens it, a contributor claims,
+  the Safe extends it with a longer list, and closes it.
+
+Once this PR is merged and Vercel has deployed it, check that wallets and explorers can read the metadata,
+then run the preflight:
+
+```bash
+STEP=metadata npx hardhat run --build-profile production scripts/release/check-badges.ts
+STEP=preflight DEPLOYER=<your deploy wallet> npx hardhat run --build-profile production scripts/release/check-badges.ts
+```
+
+`STEP=metadata` (also part of preflight) fetches `https://blockslide.app/badges/metadata/1.json` … `8.json`
+and `collection.json`. Each must be JSON with a name and a `.png` image that loads as `image/png`. Before
+the merge it fails with 404s; that's expected.
 
 ## 1. Deploy
 
@@ -68,8 +88,9 @@ STEP=deploy BADGES=$BADGES TX=$TX npx hardhat run --build-profile production scr
 This prints `ALL n CHECKS PASSED` when:
 - the deployed code is the reviewed build, and its one immutable is the proxy;
 - `owner()` is the Safe and `game()` is the proxy;
-- the metadata URLs are right;
-- `isEligible` matches the game for three real wallets;
+- the metadata URLs (`uri(1)`, `uri(8)`, `uri(1004)`, `contractURI()`) are right;
+- `isEligible` matches the game's getters for six real wallets and all seven game badges;
+- no list is open yet (`ubiContributorRoot()` is 0);
 - ownership went from 0x0 straight to the Safe in the deploy transaction.
 
 Commit the new entries under `ignition/deployments/chain-42220/` (they are the deployment record).
@@ -97,44 +118,97 @@ Then check by hand on `https://celoscan.io/address/<BADGES>#code`:
 - the constructor arguments decode to the proxy, the Safe and the metadata base;
 - under "Read Contract", `owner` is the Safe and `name` is "BlockSlide Badges".
 
+Badge images appear on Celoscan's and Blockscout's token pages once a badge has been claimed and the
+explorer has fetched its metadata. That can take a while after the first claim, and it's on their side.
+
 ## 3. Turn the profile section on
 
 One-line PR: set `BADGES_ADDRESS` in `frontend/src/lib/constants.ts` to the checked address, and update the
 test in `frontend/src/lib/badges.test.ts` that pins it to `null`. A master merge deploys to Production. Then:
 
-- `https://blockslide.app/badges/metadata/1.json` returns the First 2048 metadata, and its image loads.
-- The 2048 wallet `0xc02BD526324E2A7630B4d0Bec1b59D1394A44BbB` signed in on its own profile sees **Claim** on
-  First 2048. Its own claim is the first real one. Anyone else's profile shows "Not earned yet" or "Earned",
-  never a button.
+- The 2048 wallet `0xc02BD526324E2A7630B4d0Bec1b59D1394A44BbB`, signed in on its own profile, sees **Claim**
+  on First Game, Reached 512, Reached 1024 and First 2048. Its own claims are the first real ones.
+- Anyone else's profile shows "Not earned yet" or "Earned", never a button.
 
 ## 4. Open a race's badges (per race)
 
-1. **Decide the list** (design decision 1): at most 10 wallets, as a JSON array.
-2. **Build and publish it**, in a PR:
+The list is the top 10 by race XP among GoodDollar-verified players, excluding team and admin wallets, from
+the race's confirmed final standings (decided 9 Dec 2026). The Safe sets a root only after you have reviewed
+the list.
+
+1. **Build the list for review** (read-only):
    ```bash
-   RACE=4 LIST=race-4-top10.json TITLE="Season 5 Leaderboard Race" npx hardhat run scripts/badges/race-root.ts
+   cd frontend
+   LIST_KIND=race RACE=4 SUBGRAPH_URL=<the app's NEXT_PUBLIC_SUBGRAPH_URL> npx vite-node scripts/badge-lists.ts
+   cd ..
    ```
-   This writes `frontend/public/badges/races/4.json` (root and proofs) and `.../metadata/1004.json`. In the
-   same PR, add `{ raceId: 4, bountyId: "bounty-4", title: "Season 5 Leaderboard Race" }` to
-   `frontend/src/config/badges.ts`. Merge it. Until the Safe sets the root the app offers no claim, so this
-   order is safe.
-3. **Make the Safe file** (read-only; prints the calldata and the Safe transaction hash):
+   - **Refusals:** it refuses a race that hasn't ended, or whose winners aren't confirmed
+     (`confirmedWinners` in `config/bounties.ts`).
+   - **Cross-check:** it stops if its standings don't match the winners published on blockslide.app.
+   - **Output:** it prints every listed wallet with its rank and race XP, and every wallet it skipped with
+     the reason (team wallet, or not verified). It writes `release/badges/race-4-list.json`.
+   - **Extra exclusions:** to leave out another wallet, rerun with `EXCLUDE=0x…,0x…`.
+2. **Review it.** This is the approval: the root that the Safe signs is built from exactly this file.
+3. **Build and publish it**, in a PR:
+   ```bash
+   RACE=4 LIST=release/badges/race-4-list.json npx hardhat run scripts/badges/race-root.ts
+   ```
+   - This writes `frontend/public/badges/races/4.json` (root and proofs) and `.../metadata/1004.json`.
+   - In the same PR, add `{ raceId: 4, bountyId: "bounty-4", title: "Season 5 Leaderboard Race" }` to
+     `frontend/src/config/badges.ts`, and commit the reviewed list file as the record.
+   - Merge it. Until the Safe sets the root the app offers no claim, so this order is safe.
+4. **Make the Safe file** (read-only; prints the calldata and the Safe transaction hash):
    ```bash
    ACTION=set-race-root BADGES=$BADGES RACE=4 npx hardhat run --build-profile production scripts/release/make-badges-safe-batch.ts
    ```
-4. **Safe signers:**
+5. **Safe signers:**
    - Safe{Wallet} → Apps → Transaction Builder → drag in `release/safe/badges-set-race-root-4.json`;
    - check that the hash on screen equals the printed one;
    - 2 sign, 1 executes.
-5. **Check:**
+6. **Check:**
    ```bash
    STEP=race BADGES=$BADGES RACE=4 TX=<Safe execution tx> npx hardhat run --build-profile production scripts/release/check-badges.ts
    ```
-   It confirms the root on-chain equals the published file, and that every listed wallet can claim
-   (simulated from that wallet).
+   It confirms that:
+   - the root on-chain equals the published file;
+   - `1004.json` is served;
+   - every listed wallet can claim (simulated from that wallet).
 
 To fix a wrong list: rebuild with `FORCE=1`, merge, and make a new `set-race-root` file. Wallets that already
 claimed keep their badge.
+
+## 5. Open (or extend) First UBI contribution claims
+
+Run this when there are new contributors: after the first non-team Shop purchase, then e.g. weekly. Each
+round is one Safe transaction.
+
+1. **Build the list for review** (read-only):
+   ```bash
+   cd frontend && LIST_KIND=ubi npx vite-node scripts/badge-lists.ts && cd ..
+   ```
+   - **Source:** it reads every `UbiContribution` from block 84,919,897 to now. It reads the RPC twice per
+     chunk and merges, and cross-checks Blockscout (it prints both counts).
+   - **Exclusions:** it leaves out team wallets.
+   - **Output:** `release/badges/ubi-contributors-list.json`.
+   - **Empty list:** if the list is empty, stop here: there's nothing to set.
+2. **Review it.**
+3. **Build and publish it**, in a PR:
+   ```bash
+   LIST=release/badges/ubi-contributors-list.json npx hardhat run scripts/badges/ubi-root.ts
+   ```
+   - This writes `frontend/public/badges/lists/ubi-contributors.json`.
+   - It refuses a list that drops a wallet already published, unless `FORCE=1` (only for a wrong entry the
+     Safe never set).
+   - Merge it.
+4. **Make the Safe file:**
+   ```bash
+   ACTION=set-ubi-root BADGES=$BADGES npx hardhat run --build-profile production scripts/release/make-badges-safe-batch.ts
+   ```
+5. **Safe signers:** import `release/safe/badges-set-ubi-root.json`, compare the hash, 2 sign, 1 executes.
+6. **Check:**
+   ```bash
+   STEP=ubi BADGES=$BADGES TX=<Safe execution tx> npx hardhat run --build-profile production scripts/release/check-badges.ts
+   ```
 
 ## Stopping or rolling back
 
@@ -142,18 +216,22 @@ claimed keep their badge.
 |---|---|
 | Hide the feature | PR setting `BADGES_ADDRESS` back to `null`. The contract stays; nothing is lost. |
 | Stop one race's claims | `ACTION=close-race BADGES=$BADGES RACE=<id>` → Safe signs → `raceRoot` is 0. |
+| Stop UBI contributor claims | `ACTION=close-ubi BADGES=$BADGES` → Safe signs → `ubiContributorRoot` is 0. |
 | Bad metadata host | The Safe calls `setMetadataBase(<new base>)`. |
-| A contract bug | The contract can't be paused or upgraded. Deploy a fixed contract, point `BADGES_ADDRESS` at it, and close the old contract's races. Badges 1–3 stay claimable on the old contract. |
+| A contract bug | The contract can't be paused or upgraded. Deploy a fixed contract, point `BADGES_ADDRESS` at it, and close the old contract's lists. Badges 1–7 stay claimable on the old contract. |
 
-Claims of badges 1–3 can't be switched off on-chain: that is the design (no owner can block or revoke a badge).
+Claims of badges 1–7 can't be switched off on-chain: that is the design (no owner can block or revoke a
+badge).
 
 ## Release record
 
 | | Value |
 |---|---|
+| This PR merged / `STEP=metadata` passed | |
 | Deploy transaction | |
 | `BlockSlideBadges` address | |
 | `STEP=deploy` check | |
 | Celoscan / Blockscout / Sourcify | |
 | `BADGES_ADDRESS` PR | |
-| Race 4 root / Safe tx | |
+| Race 4: list reviewed by / root / Safe tx | |
+| UBI list round 1: list reviewed by / root / Safe tx / listed through block | |
