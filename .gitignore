@@ -46,3 +46,7 @@ leaderboard-export.json
 
 # macOS Finder metadata
 .DS_Store
+
+# Foundry output (foundry.toml)
+/out
+/cache_forge
