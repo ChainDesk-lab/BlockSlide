@@ -167,6 +167,17 @@ export const ordinal = (n: number) => {
 /** "$10 equivalent in G$": a dollar-equivalent amount, never a token quantity. */
 export const fmtPrizeUsd = (usd: number) => `$${usd.toLocaleString("en-US")} equivalent in G$`;
 
-export const prizePoolUsd = (table: readonly PrizePlace[]) => table.reduce((sum, p) => sum + p.usd, 0);
+/** "70,000 G$": a fixed G$ amount. */
+export const fmtG = (g: number) => `${g.toLocaleString("en-US", { maximumFractionDigits: 2 })} G$`;
 
+/** A prize place in its own unit: a fixed G$ amount, or a dollar equivalent paid in G$. */
+export const fmtPrize = (p: { usd?: number | null; g?: number | null }) =>
+  p.g !== undefined && p.g !== null ? fmtG(p.g) : fmtPrizeUsd(p.usd ?? 0);
+
+export const prizePoolUsd = (table: readonly PrizePlace[]) => table.reduce((sum, p) => sum + (p.usd ?? 0), 0);
+export const prizePoolG = (table: readonly PrizePlace[]) => table.reduce((sum, p) => sum + (p.g ?? 0), 0);
+
+/** The dollar-equivalent prize for a place (null for none, or for a fixed G$ prize). */
 export const prizeFor = (table: readonly PrizePlace[] | undefined, place: number) => table?.find((p) => p.place === place)?.usd ?? null;
+/** The fixed G$ prize for a place (null for none, or for a dollar-equivalent prize). */
+export const prizeGFor = (table: readonly PrizePlace[] | undefined, place: number) => table?.find((p) => p.place === place)?.g ?? null;

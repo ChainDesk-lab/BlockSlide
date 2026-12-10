@@ -12,6 +12,7 @@ import { G_DOLLAR_ADDRESS } from "../../../src/lib/constants";
 import { REFERRAL_MIN_DAYS, REFERRAL_MIN_GAMES, REFERRAL_WAIT_HOURS, RULES_VERSION, adminLoginMessage } from "../../../src/lib/referrals";
 import { isUserRejection } from "../../../src/hooks/useReferrals";
 import { FundingCheck } from "./FundingCheck";
+import { BountyExportPanel } from "./BountyExportPanel";
 import "../../../src/styles/admin.css";
 
 /**
@@ -356,6 +357,7 @@ export default function AdminPayoutsPage() {
               <button type="button" className="admin__ghost" onClick={() => session && load(session)}>Refresh</button>
               <button type="button" className="admin__ghost" onClick={downloadLedger} disabled={exporting}>{exporting ? "Preparing CSV…" : "Download G$ ledger (CSV)"}</button>
             </div>
+            <BountyExportPanel token={session.token} onUnauthorized={signOut} />
             {error && <p className="admin__error" role="alert">{error}</p>}
             {requests === null && !error && <p className="admin__hint">Loading…</p>}
             {requests !== null && shown.length === 0 && <p className="card admin__empty">{filter === "pending" ? "No requests waiting for review." : "No requests yet."}</p>}

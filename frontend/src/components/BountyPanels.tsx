@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { getAvatarGradient, formatAddress } from "../lib/profileUtils";
 import type { ChecksStatus, LiveEntry, PublicBounty, PublicStandings, Winner } from "../lib/bountyStandings";
-import { fmtPrizeUsd, ordinal, prizeFor, prizePoolUsd, type EntryEligibility } from "../lib/bountyEligibility";
+import { fmtG, fmtPrize, fmtPrizeUsd, ordinal, prizeFor, prizeGFor, prizePoolG, prizePoolUsd, type EntryEligibility } from "../lib/bountyEligibility";
 import type { EligibilityItem, PrizePlace } from "../config/bounties";
 
 /** Presentational pieces of /bounty. Data comes from /api/bounties (see lib/bountyStandings). */
@@ -9,11 +9,11 @@ import type { EligibilityItem, PrizePlace } from "../config/bounties";
 const fmtXp = (xp: string) => `${Number(xp).toLocaleString("en-US")} XP`;
 
 /** The bounty's window in the zone it was announced in (UTC unless the bounty sets one). */
-export function fmtBountyWindow(b: Pick<PublicBounty, "startTime" | "endTime" | "timeZone">): string {
+export function fmtBountyWindow(b: Pick<PublicBounty, "startTime" | "endTime" | "timeZone" | "displayEndTime">): string {
   const zone = b.timeZone?.iana ?? "UTC";
   const f = (iso: string) =>
     new Date(iso).toLocaleString("en-GB", { day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit", timeZone: zone });
-  return `${f(b.startTime)} – ${f(b.endTime)} ${b.timeZone?.label ?? "UTC"}`;
+  return `${f(b.startTime)} – ${f(b.displayEndTime ?? b.endTime)} ${b.timeZone?.label ?? "UTC"}`;
 }
 
 type RuleInfo = Pick<PublicBounty, "rules" | "prizeTable">;
@@ -24,7 +24,7 @@ export function PrizeTable({ table }: { table: PrizePlace[] }) {
   return (
     <div className="bounty-prizes">
       <table className="bounty-prizes__table">
-        <caption className="bounty-prizes__caption">Prize pool: {fmtPrizeUsd(prizePoolUsd(table))}</caption>
+        <caption className="bounty-prizes__caption">Prize pool: {table.some((p) => p.g !== undefined) ? fmtG(prizePoolG(table)) : fmtPrizeUsd(prizePoolUsd(table))}</caption>
         <thead>
           <tr><th scope="col">Place</th><th scope="col">Prize</th></tr>
         </thead>
@@ -32,12 +32,14 @@ export function PrizeTable({ table }: { table: PrizePlace[] }) {
           {table.map((p) => (
             <tr key={p.place} className={`bounty-prizes__row bounty-prizes__row--${p.place}`}>
               <th scope="row">{ordinal(p.place)}</th>
-              <td>{fmtPrizeUsd(p.usd)}</td>
+              <td>{fmtPrize(p)}</td>
             </tr>
           ))}
         </tbody>
       </table>
-      <p className="bounty-prizes__note">Prizes are paid in G$ worth these dollar amounts. The number of G$ depends on the G$ rate on the day prizes are paid.</p>
+      {table.some((p) => p.g !== undefined)
+        ? <p className="bounty-prizes__note">Fixed G$ amounts, paid in G$ after the bounty.</p>
+        : <p className="bounty-prizes__note">Prizes are paid in G$ worth these dollar amounts. The number of G$ depends on the G$ rate on the day prizes are paid.</p>}
     </div>
   );
 }
@@ -46,6 +48,7 @@ const CHECK_LABEL: Record<EligibilityItem["check"], string> = {
   "on-chain": "Checked on-chain",
   leaderboard: "From the race leaderboard",
   team: "Checked by the team",
+  automatic: "Applied automatically",
 };
 
 export function EligibilityList({ items }: { items: EligibilityItem[] }) {
@@ -83,11 +86,11 @@ function EligibilityBadges({ e, minPurchases }: { e: EntryEligibility; minPurcha
   );
 }
 
-function ChecksNote({ checks, live }: { checks: ChecksStatus; live: boolean }) {
+function ChecksNote({ checks, live, minPurchases }: { checks: ChecksStatus; live: boolean; minPurchases: number }) {
   const manual = checks.manualChecks.length > 0 ? checks.manualChecks.join("; ") : null;
   return (
     <div className="bounty-checks">
-      {live && <p className="bounty-checks__line">🏆 marks the five highest-ranked players who meet the on-chain checks right now: GoodDollar verification and enough Shop purchases during the race.</p>}
+      {live && <p className="bounty-checks__line">🏆 marks the five highest-ranked players who meet the on-chain checks right now: GoodDollar verification{minPurchases > 0 ? " and enough Shop purchases during the race" : ""}.</p>}
       {!checks.purchasesComplete && <p className="bounty-checks__line bounty-checks__line--warn">Purchase counts are still catching up from the start of the race, so a count may rise.</p>}
       {!checks.verificationAvailable && <p className="bounty-checks__line bounty-checks__line--warn">GoodDollar verification couldn&apos;t be read for some players. It&apos;s retried on the next refresh.</p>}
       {live && !checks.selectionComplete && <p className="bounty-checks__line bounty-checks__line--warn">Prize positions may change: some higher-ranked players&apos; eligibility couldn&apos;t be confirmed yet.</p>}
@@ -103,6 +106,7 @@ function LiveRow({ e, rules, prizePlace }: { e: LiveEntry; rules?: RuleInfo; pri
   const prize = ruled ? prizePlace !== null : e.rank <= 5;
   const name = <Link href={`/profile/${e.id}`} className="bounty-leaderboard__name-link">{e.username || formatAddress(e.id)}</Link>;
   const prizeUsd = prizePlace !== null ? prizeFor(rules?.prizeTable, prizePlace) : null;
+  const prizeG = prizePlace !== null ? prizeGFor(rules?.prizeTable, prizePlace) : null;
   return (
     <li className={`bounty-leaderboard__entry ${prize ? "bounty-leaderboard__entry--prize" : ""}`}>
       <span className="bounty-leaderboard__rank">{prize ? `🏆 #${e.rank}` : `#${e.rank}`}</span>
@@ -117,7 +121,8 @@ function LiveRow({ e, rules, prizePlace }: { e: LiveEntry; rules?: RuleInfo; pri
       )}
       <span className="bounty-leaderboard__xp">
         {fmtXp(e.xp)}
-        {prizePlace !== null && prizeUsd !== null && <span className="bounty-leaderboard__prize">{ordinal(prizePlace)} · ${prizeUsd} in G$</span>}
+        {prizePlace !== null && prizeG !== null && <span className="bounty-leaderboard__prize">{ordinal(prizePlace)} · {fmtG(prizeG)}</span>}
+        {prizePlace !== null && prizeG === null && prizeUsd !== null && <span className="bounty-leaderboard__prize">{ordinal(prizePlace)} · ${prizeUsd} in G$</span>}
       </span>
     </li>
   );
@@ -137,7 +142,9 @@ function WinnerRow({ w }: { w: Winner }) {
       </div>
       <span className="bounty-leaderboard__xp">
         {fmtXp(w.xp)}
-        {w.prizeUsd !== undefined && w.prizeUsd !== null && <span className="bounty-leaderboard__prize">{fmtPrizeUsd(w.prizeUsd)}</span>}
+        {w.prizeG !== undefined
+          ? <span className="bounty-leaderboard__prize">{fmtG(w.prizeG)}</span>
+          : w.prizeUsd !== undefined && w.prizeUsd !== null && <span className="bounty-leaderboard__prize">{fmtPrizeUsd(w.prizeUsd)}</span>}
       </span>
     </li>
   );
@@ -172,7 +179,7 @@ export function BountyStandings({ standings, loading, title = true, bounty }: { 
             <ol className="bounty-leaderboard__list">{below.map((p) => <LiveRow key={p.id} e={p} rules={bounty} prizePlace={p.place} />)}</ol>
           </>
         )}
-        {standings.checks && <ChecksNote checks={standings.checks} live />}
+        {standings.checks && <ChecksNote checks={standings.checks} live minPurchases={bounty?.rules?.minPurchases ?? 0} />}
       </div>
     );
   }
@@ -195,12 +202,12 @@ export function BountyStandings({ standings, loading, title = true, bounty }: { 
         <>
           <p className="bounty-standings__note">
             {confirmed
-              ? "Final results, confirmed by the BlockSlide team: XP earned during the race, among players who met every requirement (GoodDollar verified, the required Shop purchases during the race, and the team's checks)."
+              ? `Final results, confirmed by the BlockSlide team: XP earned during the race, among players who met every requirement (GoodDollar verified${(bounty?.rules?.minPurchases ?? 0) > 0 ? ", the required Shop purchases during the race" : ""}, and the team's checks).`
               : "Results: XP earned from the race's start up to (not including) its end, among players who passed the on-chain checks."}
             {settled && standings.winners.length > 0 && standings.winners.length < 5 && ` Only ${standings.winners.length} player${standings.winners.length === 1 ? "" : "s"} met every requirement, so the remaining prize places weren't awarded.`}
             {standings.participants > 0 && ` ${standings.participants} player${standings.participants === 1 ? "" : "s"} earned XP in the race.`}
           </p>
-          {standings.checks && !confirmed && <ChecksNote checks={standings.checks} live={false} />}
+          {standings.checks && !confirmed && <ChecksNote checks={standings.checks} live={false} minPurchases={bounty?.rules?.minPurchases ?? 0} />}
         </>
       ) : (
         <p className="bounty-standings__note">

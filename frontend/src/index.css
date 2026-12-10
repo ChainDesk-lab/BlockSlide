@@ -5367,7 +5367,7 @@ html.light-mode .profile2__link { background: var(--surface-2); }
 }
 .bounty-eligibility__text { min-width: 0; line-height: 1.4; }
 .bounty-eligibility__check { flex-shrink: 0; font-size: 0.72rem; font-weight: 700; padding: 3px 8px; border-radius: 999px; white-space: nowrap; }
-.bounty-eligibility__check--on-chain, .bounty-eligibility__check--leaderboard { background: rgba(34, 197, 94, 0.14); color: var(--accent-green, #22C55E); }
+.bounty-eligibility__check--on-chain, .bounty-eligibility__check--leaderboard, .bounty-eligibility__check--automatic { background: rgba(34, 197, 94, 0.14); color: var(--accent-green, #22C55E); }
 .bounty-eligibility__check--team { background: rgba(245, 197, 66, 0.16); color: #D9A520; }
 .bounty-leaderboard__who { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
 .bounty-badges { display: flex; flex-wrap: wrap; gap: 4px; }
@@ -5382,6 +5382,54 @@ html.light-mode .profile2__link { background: var(--surface-2); }
 @media (max-width: 560px) {
   .bounty-eligibility__item { flex-direction: column; align-items: flex-start; gap: 6px; }
   .bounty-prizes__table { max-width: none; }
+}
+
+/* ── Bounties with categories: prizes in $ and G$, rules, progress, daily board ── */
+.bounty-cat-prizes .bounty-prizes__table { max-width: 560px; }
+.bounty-cat-prizes .bounty-prizes__table tbody th { width: auto; font-family: inherit; font-weight: 600; }
+.bounty-cat-prizes .bounty-prizes__table td:last-child { white-space: nowrap; }
+.bounty-rules__list { margin: 0; padding-left: 18px; display: grid; gap: 8px; line-height: 1.5; }
+.bounty-rules__list strong { color: var(--text); }
+.bounty-rules__days { margin-top: 12px; font-size: 0.88rem; }
+.bounty-rules__days summary { cursor: pointer; color: var(--brand-400); font-weight: 600; }
+.bounty-rules__day-list { margin: 8px 0 0; padding-left: 18px; display: grid; gap: 4px; color: var(--text-muted); }
+.bounty-progress { display: grid; gap: 10px; }
+.bounty-progress__empty { margin: 0; color: var(--text-muted); }
+.bounty-progress__item {
+  display: grid; grid-template-columns: minmax(110px, auto) 1fr; align-items: center; gap: 6px 12px; padding: 10px 12px;
+  border-radius: 10px; background: var(--surface-2, rgba(127, 127, 127, 0.08));
+}
+.bounty-progress__label { font-size: 0.72rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.06em; color: var(--text-muted); }
+.bounty-progress__value { font-weight: 700; color: var(--text); }
+.bounty-progress__bar { grid-column: 1 / -1; height: 6px; border-radius: 999px; background: rgba(127, 127, 127, 0.18); overflow: hidden; }
+.bounty-progress__bar > span { display: block; height: 100%; border-radius: 999px; background: var(--accent-green, #22C55E); }
+.bounty-progress__item .bounty-days { grid-column: 1 / -1; }
+.bounty-days { display: inline-flex; gap: 4px; align-items: center; }
+.bounty-days__dot { width: 12px; height: 12px; border-radius: 50%; border: 2px solid rgba(127, 127, 127, 0.35); box-sizing: border-box; }
+.bounty-days__dot--played { background: var(--accent-green, #22C55E); border-color: var(--accent-green, #22C55E); }
+.bounty-days__dot--missed { background: rgba(127, 127, 127, 0.35); border-color: transparent; }
+.bounty-days__dot--today { border-color: #D9A520; border-style: dashed; }
+.bounty-cats { display: grid; gap: 22px; }
+.bounty-cat__summary { margin: 0 0 10px; color: var(--text-muted); font-size: 0.9rem; }
+.bounty-tabs { display: inline-flex; gap: 4px; padding: 4px; border-radius: 10px; background: var(--surface-2, rgba(127, 127, 127, 0.08)); margin-bottom: 12px; }
+.bounty-tabs__tab {
+  border: 0; background: transparent; color: var(--text-muted); font: inherit; font-weight: 600; font-size: 0.88rem;
+  padding: 8px 14px; border-radius: 8px; cursor: pointer;
+}
+.bounty-tabs__tab.is-active { background: var(--brand-500, #6366F1); color: #fff; }
+.bounty-tabs__tab:focus-visible { outline: 2px solid var(--brand-400); outline-offset: 2px; }
+.bounty-daily__head { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 6px 16px; margin-bottom: 10px; font-size: 0.85rem; color: var(--text-muted); }
+.bounty-daily__head .bounty-countdown { font-size: 0.95rem; }
+.bounty-leaderboard__entry--me { outline: 2px solid var(--brand-400); outline-offset: -2px; }
+.bounty-daily__winners { margin-top: 16px; display: grid; gap: 10px; }
+.bounty-daily__subtitle { margin: 0; font-size: 0.95rem; font-weight: 700; color: var(--text); }
+.bounty-daily__day { padding: 10px 12px; border-radius: 10px; background: var(--surface-2, rgba(127, 127, 127, 0.08)); }
+.bounty-daily__day-title { margin: 0 0 6px; font-size: 0.78rem; color: var(--text-muted); }
+.bounty-daily__podium { margin: 0; padding: 0; list-style: none; display: grid; gap: 4px; }
+.bounty-daily__xp { color: var(--text-muted); font-size: 0.85rem; }
+@media (max-width: 560px) {
+  .bounty-progress__item { grid-template-columns: 1fr; }
+  .bounty-cat-prizes .bounty-prizes__table td:last-child { white-space: normal; }
 }
 
 /* ── Header controls: one visual language ────────────────────────────────── */

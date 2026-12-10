@@ -17,3 +17,8 @@ next-env.d.ts
 
 # TypeScript incremental build info
 *.tsbuildinfo
+
+# Bounty payout files (ops/make-bounty-payout.ts) and downloaded final lists: never commit
+*-payout-safe-batch.json
+*-final-lists*.json
+*-final-lists*.csv
