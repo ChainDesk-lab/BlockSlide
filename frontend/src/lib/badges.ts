@@ -42,7 +42,7 @@ export const BADGES: readonly BadgeDef[] = [
   { key: "streak30", id: 7, group: "streaks", name: "30-Day Streak", rule: "Play 30 days in a row", image: "/badges/img/streak-30.svg" },
   {
     key: "ubi", id: UBI_BADGE_ID, group: "community", name: "First UBI Contribution",
-    rule: "Buy anything in the Shop: 5% goes to GoodDollar UBI. Claims open when the contributor list is next updated.",
+    rule: "Buy anything in the Shop: 5% goes to GoodDollar UBI. The contributor list is updated weekly; you can claim after the next update.",
     image: "/badges/img/ubi-contribution.svg",
   },
   { key: "race", id: null, group: "community", name: "Race Top 10", rule: "Finish in the top 10 of a Leaderboard Race", image: "/badges/img/race-top-10.svg" },

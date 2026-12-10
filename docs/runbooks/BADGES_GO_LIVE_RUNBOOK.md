@@ -17,7 +17,7 @@ a read-only check; don't start the next step until it prints `ALL n CHECKS PASSE
 | 2 | Verify the source on Celoscan, Blockscout and Sourcify | anyone; no wallet needed | none |
 | 3 | Turn the profile section on (`BADGES_ADDRESS`) | a reviewed PR to master (auto-deploys) | none |
 | 4 | Per race: build the list, **you review it**, publish it, then the Safe calls `setRaceRoot` | the Safe: 2 of 3 sign, 1 executes | ~89,000 |
-| 5 | UBI contributors, repeated as contributions come in: same flow, `setUbiContributorRoot` | the Safe | ~88,000 |
+| 5 | UBI contributors, **every week** that has new contributors: same flow, `setUbiContributorRoot` | the Safe | ~88,000 |
 | – | A player claims | the player | ~60,000 (UBI ~57,000, race ~54,000) |
 
 ## Addresses
@@ -132,9 +132,9 @@ test in `frontend/src/lib/badges.test.ts` that pins it to `null`. A master merge
 
 ## 4. Open a race's badges (per race)
 
-The list is the top 10 by race XP among GoodDollar-verified players, excluding team and admin wallets, from
-the race's confirmed final standings (decided 9 Dec 2026). The Safe sets a root only after you have reviewed
-the list.
+The list is the top 10 by race XP among players who were GoodDollar-verified at the race's final block,
+excluding team and admin wallets, from the race's confirmed final standings (decided 9 Dec 2026; verification
+at the final block decided 10 Dec 2026). The Safe sets a root only after you have reviewed the list.
 
 1. **Build the list for review** (read-only):
    ```bash
@@ -145,8 +145,16 @@ the list.
    - **Refusals:** it refuses a race that hasn't ended, or whose winners aren't confirmed
      (`confirmedWinners` in `config/bounties.ts`).
    - **Cross-check:** it stops if its standings don't match the winners published on blockslide.app.
+   - **Verification:** `isWhitelisted` is read at the race's final block (the end snapshot block), on `RPC`
+     (default forno) and `CHECK_RPC` (default Ankr). It stops if the two disagree or can't read. Both RPCs
+     must serve historical state: forno, Ankr and dRPC do (checked 10 Dec 2026); 1rpc.io doesn't.
+   - **Paid winners:** it prints the race's `confirmedWinners` next to the list's first places, `MATCH` or
+     `DIFFERENT`. A difference doesn't stop it: a race's prize rules can be stricter than the badge rule.
+     For Season 5, the prize also needed 10+ paid Shop purchases, so Champee_01 (#2 by race XP, verified,
+     4 purchases) is on the badge list between the paid winners. Note any difference in the review.
    - **Output:** it prints every listed wallet with its rank and race XP, and every wallet it skipped with
-     the reason (team wallet, or not verified). It writes `release/badges/race-4-list.json`.
+     the reason (team wallet, or not verified at the final block), with each wallet's verification today
+     for information. It writes `release/badges/race-4-list.json`.
    - **Extra exclusions:** to leave out another wallet, rerun with `EXCLUDE=0x…,0x…`.
 2. **Review it.** This is the approval: the root that the Safe signs is built from exactly this file.
 3. **Build and publish it**, in a PR:
@@ -177,10 +185,33 @@ the list.
 To fix a wrong list: rebuild with `FORCE=1`, merge, and make a new `set-race-root` file. Wallets that already
 claimed keep their badge.
 
-## 5. Open (or extend) First UBI contribution claims
+## 5. First UBI contribution: the weekly round
 
-Run this when there are new contributors: after the first non-team Shop purchase, then e.g. weekly. Each
-round is one Safe transaction.
+### How a new contributor gets the badge
+
+The game contract keeps no per-player record of UBI contributions, so this badge is claimed with a
+Merkle proof against a list the Safe sets (`ubiContributorRoot`). New contributors are added once a week:
+
+1. **A player buys anything in the Shop.** 5% goes to GoodDollar UBI and the game emits `UbiContribution`.
+   On their profile the badge says the contributor list is updated weekly and they can claim after the
+   next update.
+2. **Once a week (proposed: Monday), the team runs the round below.** The list is rebuilt from the UBI
+   upgrade block to now, so it is cumulative: it holds every contributor so far, minus team wallets.
+3. **The Safe sets the new root.** From then on, every wallet on the list sees **Claim** on its profile.
+   - New contributors can claim.
+   - Earlier contributors who haven't claimed yet still can: their proof is in the new file.
+   - Wallets that already claimed keep their badge, and the contract refuses a second claim.
+
+So a contributor waits at most about a week, plus the time the signers take. A week with no new
+contributors needs nothing: the root builder says so and writes nothing.
+
+**The gap during a round.** The profile offers the claim only when the published file's root equals the
+root on-chain. Between the merge of the new file and the Safe's execution, the two differ, so the profile
+hides this badge's claim for everyone. Nobody can send a failing transaction, and nothing is lost. To keep
+the gap short, collect the two signatures before merging, then execute as soon as the deploy is live (steps
+4–6 below).
+
+### The round (each week)
 
 1. **Build the list for review** (read-only):
    ```bash
@@ -188,27 +219,31 @@ round is one Safe transaction.
    ```
    - **Source:** it reads every `UbiContribution` from block 84,919,897 to now. It reads the RPC twice per
      chunk and merges, and cross-checks Blockscout (it prints both counts).
-   - **Exclusions:** it leaves out team wallets.
+   - **Exclusions:** it leaves out team wallets (decided 10 Dec 2026).
    - **Output:** `release/badges/ubi-contributors-list.json`.
    - **Empty list:** if the list is empty, stop here: there's nothing to set.
-2. **Review it.**
-3. **Build and publish it**, in a PR:
+2. **Review it.** Compare it with last week's list: the new wallets are the ones you approve this week.
+3. **Build the file:**
    ```bash
    LIST=release/badges/ubi-contributors-list.json npx hardhat run scripts/badges/ubi-root.ts
    ```
-   - This writes `frontend/public/badges/lists/ubi-contributors.json`.
-   - It refuses a list that drops a wallet already published, unless `FORCE=1` (only for a wrong entry the
-     Safe never set).
-   - Merge it.
-4. **Make the Safe file:**
+   - **Writes:** `frontend/public/badges/lists/ubi-contributors.json`. It prints how many wallets are new.
+   - **No new wallets:** it writes nothing and says to skip the round (no PR, no Safe transaction).
+   - **Dropped wallets:** it refuses a list that drops a wallet already published, unless `FORCE=1` (only
+     for a wrong entry the Safe never set).
+   - Open a PR with the file and the reviewed list as the record. **Don't merge yet.**
+4. **Make the Safe file** from the PR's file (read-only):
    ```bash
    ACTION=set-ubi-root BADGES=$BADGES npx hardhat run --build-profile production scripts/release/make-badges-safe-batch.ts
    ```
-5. **Safe signers:** import `release/safe/badges-set-ubi-root.json`, compare the hash, 2 sign, 1 executes.
-6. **Check:**
+5. **Safe signers:** import `release/safe/badges-set-ubi-root.json`, compare the hash, and 2 sign. **Don't
+   execute yet.**
+6. **Merge the PR, wait for the deploy, then execute** the Safe transaction.
+7. **Check:**
    ```bash
    STEP=ubi BADGES=$BADGES TX=<Safe execution tx> npx hardhat run --build-profile production scripts/release/check-badges.ts
    ```
+8. **Record the round** in the table at the end of this runbook.
 
 ## Stopping or rolling back
 
@@ -234,4 +269,9 @@ badge).
 | Celoscan / Blockscout / Sourcify | |
 | `BADGES_ADDRESS` PR | |
 | Race 4: list reviewed by / root / Safe tx | |
-| UBI list round 1: list reviewed by / root / Safe tx / listed through block | |
+
+### UBI contributor rounds (one row per week with new contributors)
+
+| Week of | Reviewed by | Wallets (new) | Listed through block | Root | Safe tx |
+|---|---|---|---|---|---|
+| | | | | | |

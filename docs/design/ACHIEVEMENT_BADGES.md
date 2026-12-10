@@ -94,8 +94,8 @@ on-chain, and uses a Merkle root the Safe sets, as the request allowed:
 
 ### Who is on a list (decided 9 Dec 2026)
 
-- **Race top 10:** the top 10 by race XP among GoodDollar-verified players, excluding team and admin
-  wallets, taken from the race's confirmed final standings. The Safe sets each root only after the list is
+- **Race top 10:** the top 10 by race XP among players GoodDollar-verified at the race's final block,
+  excluding team and admin wallets, taken from the race's confirmed final standings. The Safe sets each root only after the list is
   reviewed. `frontend/scripts/badge-lists.ts LIST_KIND=race RACE=<n>` builds it:
   - **Standings:** subgraph XP at the race's start and end blocks, ranked exactly as `/api/bounties` ranks
     them (race XP, then first seen, then address).
@@ -104,8 +104,11 @@ on-chain, and uses a Merkle root the Safe sets, as the request allowed:
   - **Cross-check:** stops if the live site's published winners aren't at the same places with the same
     XP.
   - **Selection:** walks the standings in rank order. It skips team wallets and wallets that fail
-    `Identity.isWhitelisted` (read at build time), and stops without writing if a verification can't be
-    read.
+    `Identity.isWhitelisted` at the race's final block (read on two RPCs that must agree), and stops without
+    writing if a verification can't be read.
+  - **Paid winners:** prints the race's `confirmedWinners` beside the list's first places. A difference is
+    reported, not corrected: a race's prize rules can be stricter than the badge rule (Season 5's prize also
+    needed 10+ paid Shop purchases).
   - **Team wallets:**
     - the owner wallets in `config/admins.ts`;
     - the prize Safe;
@@ -113,7 +116,9 @@ on-chain, and uses a Merkle root the Safe sets, as the request allowed:
     - the Safe's current signers, read on-chain;
     - any `EXCLUDE` given at review.
 - **First UBI contribution:** every wallet with a `UbiContribution` event since block 84,919,897, minus the
-  same team wallets.
+  same team wallets. The list is rebuilt weekly and is cumulative; each week with new contributors, the Safe
+  sets the new root (runbook step 5). Earlier contributors' proofs stay valid in the new file, and claimed
+  badges stay.
 - **Publication:** a published race file lists ten wallets. That adds little exposure: the bounty page's
   usernames already resolve to wallets on profile pages, and every claim is public on-chain.
 
@@ -237,11 +242,17 @@ Decided by the team on 9 Dec 2026:
    owner burn, which undermines "soulbound" and adds a power the Safe would have to police.
 4. **One token id per race.**
 
+Decided on 10 Dec 2026:
+
+5. **Race verification at the race's final block,** not when the list is built.
+6. **Team wallets are left out of the UBI list.**
+7. **UBI contributors are added weekly:** one Safe transaction per week that has new contributors.
+
 Earlier design choice, unchanged: **no snapshot path for past streaks.** On-chain state can't prove a
 streak that has already reset, and the full history shows the only wallet affected is the team's own.
 
-Open, for the reviewer of each list:
+For the reviewer of each list:
 
-- Race verification is read when the list is built, not at the race's end; a player whose GoodDollar
-  verification lapsed since would be skipped. The printed review shows every skip and its reason.
-- Team wallets are excluded from the UBI list too, for consistency with the race rule.
+- **Race 4 (Season 5):** the badge list's first places differ from the paid winners. Champee_01 is #2 by
+  race XP and was verified at the final block, but made 4 paid Shop purchases during the race (the prize
+  needed 10). The three paid winners are at places 1, 3 and 4.

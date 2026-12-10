@@ -9,14 +9,19 @@
  *   LIST_KIND=ubi npx vite-node scripts/badge-lists.ts
  *
  * race  The race's final standings, ranked exactly as /api/bounties ranks them (subgraph XP at the race's start
- *       and end blocks), then src/lib/badgeLists.raceBadgeList: the first 10 that are GoodDollar-verified (read
- *       on-chain now) and not team wallets. Refused unless the race has ended and, for a race with rules, the
- *       team has confirmed its winners (config/bounties confirmedWinners). The standings are cross-checked
- *       against the live site's published winners (XP and leaderboard place); any difference stops the script.
+ *       and end blocks), then src/lib/badgeLists.raceBadgeList: the first 10 that are GoodDollar-verified AT THE
+ *       RACE'S FINAL BLOCK (isWhitelisted read at that block on RPC and on CHECK_RPC; a wallet the two disagree
+ *       on, or either can't read, stops the list) and not team wallets. Refused unless the race has ended and,
+ *       for a race with rules, the team has confirmed its winners (config/bounties confirmedWinners). The
+ *       standings are cross-checked against the live site's published winners (XP and leaderboard place); any
+ *       difference stops the script. The list's first places are compared with confirmedWinners (the paid
+ *       winners) and the result is printed and written to the file; a difference doesn't stop the script,
+ *       because the badge rule (XP among verified players) can differ from a race's prize rules.
  * ubi   Every UbiContribution since the UBI upgrade block, read from the RPC (in chunks, each read twice and
  *       merged) and from Blockscout, merged; minus team wallets.
  *
- * Optional: RPC (default https://forno.celo.org), EXCLUDE (comma-separated extra wallets to leave out),
+ * Optional: RPC (default https://forno.celo.org), CHECK_RPC (second RPC for the race's verification reads,
+ * default https://rpc.ankr.com/celo; both must serve historical state), EXCLUDE (comma-separated extra wallets to leave out),
  * OUT (default ../release/badges), SITE (default https://blockslide.app), SKIP_SITE_CHECK=1 (race only, when
  * the site can't be read; say so in the review), CHUNK (eth_getLogs range, default 5000).
  */
@@ -27,18 +32,21 @@ import { celo } from "viem/chains";
 import { bounties, getBountyStatus, type Bounty } from "../src/config/bounties";
 import { RACE_BADGE_SIZE, UBI_CONTRIBUTIONS_FROM_BLOCK } from "../src/config/badges";
 import { PRIZE_WALLET } from "../src/config/prizePayouts";
-import { GAME2048_ADDRESS } from "../src/lib/constants";
+import { GAME2048_ADDRESS, IDENTITY_ADDRESS } from "../src/lib/constants";
 import { firstBlockAtOrAfter, resolveBlockByTime } from "../src/lib/blockResolver";
 import { goodDollarVerification } from "../src/lib/bountyEligibilityChain";
 import { rankStandings, type PlayerSnapshot, type StandingRow } from "../src/lib/bountyStandings";
-import { raceBadgeList, teamWallets, ubiContributorList, type UbiContributionLog } from "../src/lib/badgeLists";
+import { agreedReads, paidWinnersCheck, raceBadgeList, teamWallets, ubiContributorList, type UbiContributionLog } from "../src/lib/badgeLists";
 
 const KIND = process.env.LIST_KIND ?? "";
 const RPC = process.env.RPC ?? "https://forno.celo.org";
 const OUT = process.env.OUT ?? "../release/badges";
 const SITE = (process.env.SITE ?? "https://blockslide.app").replace(/\/$/, "");
 const EXTRA = (process.env.EXCLUDE ?? "").split(",").map((s) => s.trim()).filter(Boolean);
+const CHECK_RPC = process.env.CHECK_RPC ?? "https://rpc.ankr.com/celo";
 const client = createPublicClient({ chain: celo, transport: http(RPC, { timeout: 30_000, retryCount: 3 }) }) as PublicClient;
+const checkClient = createPublicClient({ chain: celo, transport: http(CHECK_RPC, { timeout: 30_000, retryCount: 3 }) }) as PublicClient;
+const IDENTITY_ABI = parseAbi(["function isWhitelisted(address account) view returns (bool)"]);
 
 function write(name: string, data: unknown) {
   mkdirSync(OUT, { recursive: true });
@@ -81,6 +89,27 @@ async function snapshotBlocks(b: Bounty) {
   return { start: await resolveBlockByTime(client, new Date(b.startTime)), end: await resolveBlockByTime(client, new Date(b.endTime)) };
 }
 
+/**
+ * GoodDollar verification of each wallet at `block` (isWhitelisted, evaluated with that block's state and
+ * timestamp, so an expired verification reads false). Read on RPC and on CHECK_RPC; a wallet is true or false
+ * only when both answered the same, and null (unknown, which stops the list) otherwise.
+ */
+async function verifiedAtBlock(wallets: readonly string[], block: bigint): Promise<Map<string, boolean | null>> {
+  const read = async (c: PublicClient): Promise<(boolean | null)[]> => {
+    try {
+      const res = await c.multicall({
+        allowFailure: true, blockNumber: block,
+        contracts: wallets.map((w) => ({ address: IDENTITY_ADDRESS, abi: IDENTITY_ABI, functionName: "isWhitelisted" as const, args: [w as `0x${string}`] })),
+      });
+      return res.map((r) => (r.status === "success" ? (r.result as boolean) : null));
+    } catch {
+      return wallets.map(() => null);
+    }
+  };
+  const [a, b] = await Promise.all([read(client), read(checkClient)]);
+  return agreedReads(wallets, a, b);
+}
+
 /** The live site's published winners must sit at the same place with the same XP in these standings. */
 async function siteCheck(b: Bounty, rows: StandingRow[]): Promise<string> {
   if (process.env.SKIP_SITE_CHECK === "1") return "skipped (SKIP_SITE_CHECK=1)";
@@ -117,30 +146,41 @@ async function raceList() {
   const site = await siteCheck(b, rows);
 
   const { set: teamSet, owners } = await team();
-  // Verification is read in rank order, 100 at a time, until the list is full.
+  // Verification is read at the race's final block, in rank order, 100 at a time, until the list is full.
+  const verifiedBlock = blocks.end;
   const verified = new Map<string, boolean | null>();
   let result = raceBadgeList(rows, verified, teamSet, RACE_BADGE_SIZE);
   for (let i = 0; !(result.complete && (result.listed.length === RACE_BADGE_SIZE || i >= rows.length)); i += 100) {
     if (i >= rows.length) break;
     const batch = rows.slice(i, i + 100).map((r) => r.id).filter((id) => !teamSet.has(id));
-    for (const [k, v] of await goodDollarVerification(client, batch)) verified.set(k, v);
+    for (const [k, v] of await verifiedAtBlock(batch, verifiedBlock)) verified.set(k, v);
     result = raceBadgeList(rows, verified, teamSet, RACE_BADGE_SIZE);
     if (!result.complete && result.unreadAt && verified.has(result.unreadAt.wallet.toLowerCase())) break; // read, but failed
   }
 
+  // For the reviewer only: who is verified today (it doesn't change the list).
+  const nowVerified = await goodDollarVerification(client, [...result.listed, ...result.skipped].map((r) => r.wallet.toLowerCase()));
+  const now = (w: string) => ({ true: "verified now", false: "not verified now", null: "now unknown" })[String(nowVerified.get(w.toLowerCase()) ?? null) as "true" | "false" | "null"];
+  const paid = paidWinnersCheck(b.confirmedWinners ?? [], result.listed);
+
   console.log(`\n${b.title} (${b.id} → race ${raceId}, badge ${1000 + raceId})`);
   console.log(`Standings: subgraph XP at blocks ${blocks.start} → ${blocks.end}, ${rows.length} players. Site check: ${site}`);
+  console.log(`Verification: isWhitelisted at the race's final block ${verifiedBlock}, read on ${RPC} and ${CHECK_RPC} (they must agree)`);
   console.log(`Team wallets left out: ${teamSet.size} (owners, prize Safe, funding wallet, Safe signers ${owners.join(", ")}${EXTRA.length ? `, EXCLUDE ${EXTRA.join(", ")}` : ""})\n`);
-  for (const r of result.listed) console.log(`  LIST  #${String(r.rank).padStart(3)}  ${r.wallet}  ${String(r.raceXp).padStart(10)} XP  ${r.username ?? "(no name)"}`);
-  for (const r of result.skipped) console.log(`  skip  #${String(r.rank).padStart(3)}  ${r.wallet}  ${String(r.raceXp).padStart(10)} XP  ${r.username ?? "(no name)"}  — ${r.reason}`);
+  for (const r of result.listed) console.log(`  LIST  #${String(r.rank).padStart(3)}  ${r.wallet}  ${String(r.raceXp).padStart(10)} XP  ${r.username ?? "(no name)"}  (${now(r.wallet)})`);
+  for (const r of result.skipped) console.log(`  skip  #${String(r.rank).padStart(3)}  ${r.wallet}  ${String(r.raceXp).padStart(10)} XP  ${r.username ?? "(no name)"}  — ${r.reason}${r.reason === "team wallet" ? "" : ` at block ${verifiedBlock} (${now(r.wallet)})`}`);
   if (!result.complete) {
-    console.error(`\nSTOP: GoodDollar verification couldn't be read for #${result.unreadAt?.rank} ${result.unreadAt?.wallet}. Nothing written; rerun.`);
+    console.error(`\nSTOP: GoodDollar verification at block ${verifiedBlock} couldn't be read (or the two RPCs disagreed) for #${result.unreadAt?.rank} ${result.unreadAt?.wallet}. Nothing written; rerun.`);
     process.exit(1);
   }
+  console.log(`\nPaid winners (confirmedWinners) vs the list's first ${paid.winners} places: ${paid.match ? "MATCH" : "DIFFERENT"}`);
+  for (const p of paid.places) console.log(`  place ${p.place}: paid ${p.paidWinnerName} ${p.paidWinner} | list ${p.listedName ?? "(none)"} ${p.listed ?? ""}  ${p.match ? "same" : "DIFFERENT"}`);
   const path = write(`race-${raceId}-list.json`, {
     kind: "race", raceId, bountyId: b.id, title: b.title, builtAt: new Date().toISOString(),
-    rule: "Top 10 by race XP among GoodDollar-verified players, excluding team wallets, from the race's final standings",
+    rule: "Top 10 by race XP among players GoodDollar-verified at the race's final block, excluding team wallets, from the race's final standings",
     standings: { startBlock: blocks.start, endBlock: blocks.end, players: rows.length, siteCheck: site },
+    verification: { atBlock: verifiedBlock, rpcs: [RPC, CHECK_RPC] },
+    paidWinnersCheck: paid,
     teamWallets: [...teamSet],
     wallets: result.listed.map((r) => r.wallet),
     listed: result.listed,

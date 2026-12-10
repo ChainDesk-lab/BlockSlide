@@ -13,7 +13,7 @@ import { BADGES, BADGE_GROUPS, badgeTiles, claimErrorMessage, claimKey, type Bad
 import {
   claimableProof, claimableUbiProof, parseRaceProofFile, parseUbiProofFile, proofReachesRoot, raceBadgeId, raceLeaf, ubiContributorLeaf,
 } from "./badgeProof";
-import { raceBadgeList, teamWallets, ubiContributorList, type UbiContributionLog } from "./badgeLists";
+import { agreedReads, paidWinnersCheck, raceBadgeList, teamWallets, ubiContributorList, type UbiContributionLog } from "./badgeLists";
 import type { StandingRow } from "./bountyStandings";
 import { BadgesCard } from "../components/BadgesCard";
 import { BADGES_ADDRESS } from "./constants";
@@ -274,6 +274,35 @@ describe("Badges: list builders", () => {
     expect(raceBadgeList(rows, verified, new Set([rows[3].id]), 10).complete).toBe(true);
     // Fewer than ten eligible: the list is just shorter.
     expect(raceBadgeList(rows.slice(0, 3), verified, new Set(), 10).listed).toHaveLength(3);
+  });
+
+  it("race verification at the final block: kept only when both RPCs answer the same", () => {
+    const keys = ["a", "b", "c", "d", "e"];
+    const res = agreedReads(keys, [true, false, true, null, true], [true, false, false, true, null]);
+    expect([...res.entries()]).toEqual([["a", true], ["b", false], ["c", null], ["d", null], ["e", null]]);
+  });
+
+  it("race: the list's first places are compared with the paid winners and a difference is reported", () => {
+    // Season 5 (race 4): the paid winners needed 10+ Shop purchases; the badge rule doesn't, so
+    // Champee_01 (#2 by race XP, verified, 4 purchases) sits between them on the badge list.
+    const W = { p1: "0x00C8279d4B7289b386b60B516151aD54c0cb26C7", champ: "0x2287BB8c72A14955C86c107Dcbb3E8b8a33056f4",
+      bolo: "0xD8BC8BD910E2D0b260e34bD9cD0870a80e53D247", xh: "0xF0CEe28C693E945129FdB2c32C90Ac567aA4F781" };
+    const paid = [
+      { place: 2, address: W.bolo.toLowerCase(), username: "Boloooo" },
+      { place: 1, address: W.p1, username: "1234" },
+      { place: 3, address: W.xh, username: "xthehacker" },
+    ];
+    const listed = [{ wallet: W.p1, username: "1234" }, { wallet: W.champ, username: "Champee_01" }, { wallet: W.bolo, username: "Boloooo" }, { wallet: W.xh, username: "xthehacker" }];
+    const res = paidWinnersCheck(paid, listed);
+    expect(res.winners).toBe(3);
+    expect(res.match).toBe(false);
+    expect(res.places.map((x) => [x.place, x.paidWinnerName, x.listedName, x.match])).toEqual([
+      [1, "1234", "1234", true], [2, "Boloooo", "Champee_01", false], [3, "xthehacker", "Boloooo", false],
+    ]);
+    expect(res.places[1].paidWinner).toBe(W.bolo); // checksummed
+    expect(paidWinnersCheck(paid, [listed[0], listed[2], listed[3]]).match).toBe(true);
+    expect(paidWinnersCheck(paid, listed.slice(0, 1)).places[1]).toMatchObject({ listed: null, match: false });
+    expect(paidWinnersCheck([], listed)).toEqual({ winners: 0, match: false, places: [] });
   });
 
   it("UBI: one row per buyer, merged across sources, ordered by first contribution, team wallets skipped", () => {

@@ -9,7 +9,8 @@
  *
  * The list only grows: contributions can't be undone, so a new list must keep every wallet of the
  * published one. A list that drops a wallet is refused unless FORCE=1 (for a wrong entry the Safe hasn't
- * set yet). The badge's metadata (8.json) is static and already in the app.
+ * set yet). A list with the same wallets as the published one writes nothing: that week's round is skipped
+ * (no PR, no Safe transaction). The badge's metadata (8.json) is static and already in the app.
  */
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -33,6 +34,11 @@ if (existsSync(UBI_LIST_FILE)) {
     throw new Error(`This list drops ${dropped.length} wallet(s) of the published one (${dropped.join(", ")}). Set FORCE=1 only if the Safe never set a root that includes them.`);
   }
   added = Object.keys(tree.proofs).length - (oldWallets.length - dropped.length);
+  if (added === 0 && dropped.length === 0 && old.root === tree.root) {
+    console.log(`First UBI contribution: no new wallets since the published list (${oldWallets.length} wallets, root ${tree.root}).`);
+    console.log("Nothing written. Skip this round: no PR and no Safe transaction.");
+    process.exit(0);
+  }
 }
 mkdirSync(dirname(UBI_LIST_FILE), { recursive: true });
 writeFileSync(UBI_LIST_FILE, `${JSON.stringify({

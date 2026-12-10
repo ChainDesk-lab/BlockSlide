@@ -4,8 +4,10 @@
  * its root. Nothing here reaches the app's pages.
  *
  * Race top 10: the race's final standings in rank order (the bounty page's ranking: race XP, then first seen,
- * then address), skipping team wallets and wallets that aren't GoodDollar-verified, until ten are listed. A
- * wallet whose verification can't be read stops the walk: skipping it could put the wrong wallet on the list.
+ * then address), skipping team wallets and wallets that weren't GoodDollar-verified at the race's final block,
+ * until ten are listed. A wallet whose verification can't be read stops the walk: skipping it could put the
+ * wrong wallet on the list. The builder reads verification on two RPCs (agreedReads) and compares the list's
+ * first places with the race's paid winners (paidWinnersCheck) for the reviewer.
  *
  * First UBI contribution: every wallet with a UbiContribution event, except team wallets, in order of its
  * first contribution.
@@ -123,4 +125,40 @@ export function ubiContributorList(logs: readonly UbiContributionLog[], team: Re
     skipped: rows.filter((r) => team.has(r.wallet.toLowerCase())).map((r) => ({ ...r, reason: "team wallet" as const })),
     logs: unique.size,
   };
+}
+
+/**
+ * Two RPCs' reads of the same values, merged: a value is kept only when both answered and agree; anything
+ * else is null (unknown). Used for the race list's verification at the race's final block.
+ */
+export function agreedReads<T>(keys: readonly string[], a: readonly (T | null)[], b: readonly (T | null)[]): Map<string, T | null> {
+  return new Map(keys.map((k, i) => [k, a[i] !== null && a[i] !== undefined && a[i] === b[i] ? (a[i] as T) : null]));
+}
+
+export interface PaidWinnersCheck {
+  winners: number;
+  /** True when every paid winner sits at its own place in the list. */
+  match: boolean;
+  places: { place: number; paidWinner: string; paidWinnerName: string; listed: string | null; listedName: string | null; match: boolean }[];
+}
+
+/**
+ * The list's first places against a race's confirmed (paid) winners, place by place. For the reviewer only: a
+ * race's prize rules (e.g. a purchase minimum) can differ from the badge rule, so a difference is reported,
+ * not corrected.
+ */
+export function paidWinnersCheck(
+  confirmed: readonly { place: number; address: string; username: string }[],
+  listed: readonly { wallet: string; username: string | null }[],
+): PaidWinnersCheck {
+  const winners = [...confirmed].sort((x, y) => x.place - y.place);
+  const places = winners.map((w, i) => {
+    const row = listed[i];
+    return {
+      place: w.place, paidWinner: getAddress(w.address), paidWinnerName: w.username,
+      listed: row?.wallet ?? null, listedName: row?.username ?? null,
+      match: !!row && row.wallet.toLowerCase() === w.address.toLowerCase(),
+    };
+  });
+  return { winners: winners.length, match: winners.length > 0 && places.every((p) => p.match), places };
 }
