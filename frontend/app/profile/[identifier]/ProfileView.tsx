@@ -10,6 +10,7 @@ import { useLeaderboardTop } from "../../../src/hooks/useLeaderboardTop";
 import StatCard from "../../../src/components/StatCard";
 import UsernameModal from "../../../src/components/UsernameModal";
 import { InviteCard, ProfileHeader, ProfileLayout, ProfileStat, RunHistoryCard } from "../../../src/components/ProfilePanels";
+import { ChallengesCard } from "../../../src/components/Challenges";
 import { SOLVE_TIME_STAT, countStat, inviteNote, rankStat } from "../../../src/lib/profileState";
 import { useInviteCounts, useMyInvitees, useRequestPayout, type InviteCounts } from "../../../src/hooks/useReferrals";
 import ReferralRewards from "../../../src/components/ReferralRewards";
@@ -252,6 +253,8 @@ export default function ProfileView({ identifier }: { identifier: string }) {
           />
         )}
       </div>
+
+      <ChallengesCard address={profileAddress} />
 
       {editing && isOwnProfile && <UsernameModal onClose={closeEditor} />}
     </ProfileLayout>

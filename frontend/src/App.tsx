@@ -31,6 +31,9 @@ import { useFeatureNotifications } from "./hooks/useFeatureNotifications";
 import { useFlowstateVotingContext } from "./contexts/FlowstateVotingContext";
 import { VerifyPromptModal, TelegramPromptModal } from "./components/PromptModals";
 import { useGamesStarted } from "./hooks/useGamesStarted";
+import { useChallenge, useChallengePlay, readActiveChallenge, writeActiveChallenge, type ActiveChallenge } from "./hooks/useChallenges";
+import { ChallengeBanner, ChallengeShareCard, canPlay } from "./components/Challenges";
+import { ID_RE } from "./lib/challenges";
 import { verificationGate, recordGameStarted, FREE_UNVERIFIED_GAMES } from "./lib/verificationGate";
 import { nextPrompt, isTelegramDue, markTelegramShown, markTelegramJoined, dismissTelegramForWeek, isNewGameStart } from "./lib/promptSequence";
 import { sounds } from "./lib/sounds";
@@ -193,7 +196,57 @@ export default function App() {
   const gate = verificationGate({ status: identityStatus, canSubmit: isVerifiedForSubmission, gamesStarted });
   const [verifyRequired, setVerifyRequired] = useState<{ freeGames: number; pending: boolean } | null>(null);
 
-  const handleNewGame = async () => {
+  // ── Challenges (docs/design/CHALLENGES.md) ─────────────────────────────────
+  // A challenge opens from /?tab=game&challenge=<id> (the /challenge/<id> page links here). Once the
+  // player taps Play, the challenge is also kept on the device for this wallet, so leaving the game
+  // tab (which drops ?challenge=) doesn't lose it, and its result is reported when the game is submitted.
+  const challengeParam = searchParams.get("challenge");
+  const paramChallengeId = challengeParam && ID_RE.test(challengeParam) ? challengeParam : null;
+  const [activeChallenge, setActiveChallenge] = useState<ActiveChallenge | null>(null);
+  useEffect(() => { setActiveChallenge(readActiveChallenge(address)); }, [address]);
+  const [challengeClosed, setChallengeClosed] = useState<string | null>(null);
+  const challengeId = paramChallengeId ?? activeChallenge?.id ?? null;
+  const { data: challengeData } = useChallenge(challengeId);
+  const challenge = challengeData?.challenge ?? null;
+  const challengePlay = useChallengePlay({
+    challenge,
+    active: activeChallenge,
+    gameSeed: seed,
+    sessionSeedHash: onChainSession?.active ? (onChainSession.seedHash as string) : null,
+  });
+  const [lastSubmit, setLastSubmit] = useState<{ txHash: `0x${string}`; score: number } | null>(null);
+  const scoreRef = useRef(0);
+  scoreRef.current = state?.score ?? 0;
+  useEffect(() => {
+    const onSubmitted = (e: Event) => {
+      const txHash = (e as CustomEvent<{ txHash?: `0x${string}` }>).detail?.txHash;
+      if (txHash) setLastSubmit({ txHash, score: scoreRef.current });
+    };
+    window.addEventListener("scoreSubmitted", onSubmitted);
+    return () => window.removeEventListener("scoreSubmitted", onSubmitted);
+  }, []);
+  const closeChallenge = () => {
+    setChallengeClosed(challengeId);
+    if (activeChallenge && !challengePlay.onChallengeBoard) { writeActiveChallenge(address, null); setActiveChallenge(null); }
+    if (paramChallengeId) router.replace("/?tab=game", { scroll: false });
+  };
+  const playChallenge = () => {
+    if (!challenge || !address) return;
+    const next = { id: challenge.id, seed: challenge.seed as `0x${string}` };
+    writeActiveChallenge(address, next);
+    setActiveChallenge(next);
+    handleNewGame(next.seed);
+  };
+
+  // The New Game button. An ordinary game ends any challenge kept on the device, unless that
+  // challenge game is still unfinished. (Not handleNewGame itself: a click would pass its event as the seed.)
+  const newOrdinaryGame = () => {
+    if (activeChallenge && !challengePlay.onChallengeBoard) { writeActiveChallenge(address, null); setActiveChallenge(null); }
+    void handleNewGame();
+  };
+
+  // With `challengeSeed`, the game is a challenge game on that seed (useGameSession.startSession).
+  const handleNewGame = async (challengeSeed?: `0x${string}`) => {
     // Unverified players: re-read the count just before starting (waiting at most ~3 s), then
     // block once the free games are used up. A read that fails or times out is unknown, and
     // unknown never blocks, even if an older count is cached. Verified players skip this.
@@ -221,7 +274,7 @@ export default function App() {
       clearGame();
       startNewGame(newSeed);
       console.log(`[App] startNewGame completed, seed hook should now have: ${newSeed ? newSeed.slice(0, 10) + "..." : "null"}`);
-    });
+    }, challengeSeed ? { seed: challengeSeed } : undefined);
   };
 
   const handleSubmit = () => {
@@ -256,7 +309,7 @@ export default function App() {
     phase;
   const controlProps = {
     state, phase: controlPhase, isPending, isWrongChain, identityStatus, canSubmitScore: isVerifiedForSubmission,
-    onNewGame: handleNewGame, onSubmit: handleSubmit, undoAvailable: undo.available, undoCredits: undosLeft, canUndo,
+    onNewGame: newOrdinaryGame, onSubmit: handleSubmit, undoAvailable: undo.available, undoCredits: undosLeft, canUndo,
     onUndo: handleUndo,
   } as const;
 
@@ -434,6 +487,20 @@ export default function App() {
         {view === "game" && (
           <div className="play-layout">
             <div className="play-layout__main">
+              {challenge && challengeClosed !== challenge.id && (
+                <ChallengeBanner
+                  c={challenge}
+                  names={challengeData?.names ?? {}}
+                  me={address}
+                  onChallengeBoard={challengePlay.onChallengeBoard}
+                  acceptState={challengePlay.acceptState}
+                  acceptMessage={challengePlay.acceptMessage}
+                  starting={phase === "starting"}
+                  onPlay={playChallenge}
+                  // While the challenge game is unfinished, the banner stays: closing it can't drop the result.
+                  onClose={challengePlay.onChallengeBoard && !challenge.result && canPlay(challenge, address) ? undefined : closeChallenge}
+                />
+              )}
               <RunStatsBar state={state} elapsedMs={elapsedMs} />
               <div className="card board-card">
                 <div className="board-wrapper" ref={boardWrapperRef}>
@@ -505,6 +572,7 @@ export default function App() {
                 {!(controlPhase === "active" && gameEnded) && controlPhase !== "submitting" && controlPhase !== "finalizing" && (
                   <button className="btn btn--primary btn--block" disabled>Submit Run</button>
                 )}
+                {phase === "done" && lastSubmit && <ChallengeShareCard gameTx={lastSubmit.txHash} score={lastSubmit.score} />}
               </SubmitScoreCard>
             </aside>
             <div className="play-layout__wide">
