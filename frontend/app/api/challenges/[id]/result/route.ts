@@ -1,22 +1,20 @@
 import { NextRequest, NextResponse } from "next/server";
 import type { Hash } from "viem";
-import { BYTES32_RE, ID_RE, publicChallenge } from "../../../../../src/lib/challenges";
+import { BYTES32_RE, ID_RE, applyGame, publicChallenge } from "../../../../../src/lib/challenges";
 import { readSubmittedGame } from "../../../../../src/lib/challengeChain";
 import { getChallenge, getChallengeRedis, saveChallenge, withChallengeLock } from "../../../../../src/lib/challengeStore";
-import { NO_STORE, fail, gameProblemMessage, unavailable } from "../../../../../src/lib/challengeApi";
+import { NO_STORE, fail, gameProblemMessage, overLimit, unavailable } from "../../../../../src/lib/challengeApi";
 
 /**
  * POST /api/challenges/<id>/result { txHash }: records the opponent's game. The transaction must be
  * a successful submitScore on the challenge seed, sent by the opponent (or, before anyone accepted,
  * by any wallet but the challenger, who then becomes the opponent), mined between the challenge's
- * creation and its expiry. The first recorded game is the result. No signature: the transaction
- * itself proves who played, so anyone may report it.
+ * creation and its expiry: challenges.applyGame, the same rules the server's own scan of Celo applies
+ * (challengeScan.ts). The first such game in block order is the result. No signature: the transaction itself
+ * proves who played, so anyone may report it. Rate-limited like accept.
  */
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
-
-/** Block times have 1 s resolution and the server clock may drift; allow this much before creation. */
-const CLOCK_SLACK_MS = 60_000;
 
 export async function POST(request: NextRequest, { params }: { params: { id: string } }) {
   if (!ID_RE.test(params.id)) return fail(404, "not_found", "There's no challenge at this link.");
@@ -27,13 +25,12 @@ export async function POST(request: NextRequest, { params }: { params: { id: str
   if (!client) return unavailable();
 
   try {
+    const limited = await overLimit(client, request, params.id);
+    if (limited) return limited;
     const out = await withChallengeLock(client, params.id, async () => {
       const c = await getChallenge(client, params.id);
       if (!c) return fail(404, "not_found", "There's no challenge at this link.");
-      if (c.result) {
-        if (c.result.tx === txHash) return NextResponse.json({ challenge: publicChallenge(c) }, { headers: NO_STORE });
-        return fail(409, "finished", "This challenge already has a result.");
-      }
+      if (c.result?.tx === txHash) return NextResponse.json({ challenge: publicChallenge(c) }, { headers: NO_STORE });
       let game;
       try {
         game = await readSubmittedGame(txHash);
@@ -45,20 +42,10 @@ export async function POST(request: NextRequest, { params }: { params: { id: str
         const p = gameProblemMessage(game);
         return fail(p.status, p.code, p.message);
       }
-      if (game.seed !== c.seed.toLowerCase()) return fail(400, "wrong_seed", "That game wasn't played on this challenge's board.");
-      if (game.player === c.challenger) return fail(403, "own_challenge", "The challenger's own games don't count as a result.");
-      if (c.opponent && game.player !== c.opponent) return fail(409, "taken", "Someone else is playing this challenge.");
-      if (game.at < c.createdAt - CLOCK_SLACK_MS) return fail(400, "too_early", "That game was played before this challenge was made.");
-      if (game.at > c.expiresAt) return fail(410, "expired", "That game finished after the challenge expired. It still counts as a normal game.");
-      const newOpponent = !c.opponent;
-      const updated = {
-        ...c,
-        opponent: game.player,
-        acceptedAt: c.acceptedAt ?? game.at,
-        result: { score: game.score, highestTile: game.highestTile, moveCount: game.moveCount, tx: game.tx, block: game.block, at: game.at },
-      };
-      await saveChallenge(client, updated, newOpponent);
-      return NextResponse.json({ challenge: publicChallenge(updated) }, { headers: NO_STORE });
+      const v = applyGame(c, game);
+      if (!v.ok) return fail(v.status, v.code, v.message);
+      if (v.changed) await saveChallenge(client, v.record, v.newOpponent);
+      return NextResponse.json({ challenge: publicChallenge(v.record) }, { headers: NO_STORE });
     });
     return out === "busy" ? fail(409, "busy", "This challenge is being updated. Try again in a moment.") : out;
   } catch (e) {

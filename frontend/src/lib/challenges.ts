@@ -69,6 +69,81 @@ export function challengeStatus(c: ChallengeRecord, now: number = Date.now()): C
 /** Whether a game can still be recorded against this challenge at `now`. */
 export const isLive = (c: ChallengeRecord, now: number = Date.now()): boolean => !c.result && now <= c.expiresAt;
 
+// ── server: which game is the result ────────────────────────────────────────────
+
+/** Block times have 1 s resolution and the server clock may drift; a game this long before creation still counts. */
+export const CLOCK_SLACK_MS = 60_000;
+
+/** A submitted game as read from Celo (challengeChain.SubmittedGame has this shape). */
+export interface PlayedGame {
+  /** Lowercase. */
+  player: Address;
+  /** Lowercase. */
+  seed: Hex;
+  score: number;
+  highestTile: number;
+  moveCount: number;
+  tx: Hash;
+  block: number;
+  /** Block time, ms. */
+  at: number;
+}
+
+export type GameVerdict =
+  | { ok: true; record: ChallengeRecord; newOpponent: boolean; changed: boolean }
+  | { ok: false; status: number; code: "wrong_seed" | "own_challenge" | "taken" | "too_early" | "expired" | "finished"; message: string };
+
+/**
+ * Whether `game` is this challenge's result, and the record with it. The device's report (POST …/result) and
+ * the server's own scan of Celo (challengeScan.ts) both decide through this, so they can't disagree:
+ * - the game is on the challenge seed, and not the challenger's own;
+ * - it is the opponent's, if one is set; otherwise its player becomes the opponent;
+ * - it finished between the challenge's creation (less CLOCK_SLACK_MS) and its expiry;
+ * - the first such game in block order is the result: an earlier game by the same opponent replaces a later
+ *   one that happened to be recorded first, and a later one is refused.
+ */
+export function applyGame(c: ChallengeRecord, game: PlayedGame): GameVerdict {
+  if (game.seed.toLowerCase() !== c.seed.toLowerCase()) return { ok: false, status: 400, code: "wrong_seed", message: "That game wasn't played on this challenge's board." };
+  const player = game.player.toLowerCase() as Address;
+  if (player === c.challenger) return { ok: false, status: 403, code: "own_challenge", message: "The challenger's own games don't count as a result." };
+  if (c.opponent && player !== c.opponent) return { ok: false, status: 409, code: "taken", message: "Someone else is playing this challenge." };
+  if (game.at < c.createdAt - CLOCK_SLACK_MS) return { ok: false, status: 400, code: "too_early", message: "That game was played before this challenge was made." };
+  if (game.at > c.expiresAt) return { ok: false, status: 410, code: "expired", message: "That game finished after the challenge expired. It still counts as a normal game." };
+  if (c.result) {
+    if (c.result.tx.toLowerCase() === game.tx.toLowerCase()) return { ok: true, record: c, newOpponent: false, changed: false };
+    if (game.block >= c.result.block) return { ok: false, status: 409, code: "finished", message: "This challenge already has a result." };
+  }
+  const record: ChallengeRecord = {
+    ...c,
+    opponent: player,
+    acceptedAt: c.acceptedAt ?? game.at,
+    result: { score: game.score, highestTile: game.highestTile, moveCount: game.moveCount, tx: game.tx.toLowerCase() as Hash, block: game.block, at: game.at },
+  };
+  return { ok: true, record, newOpponent: !c.opponent, changed: true };
+}
+
+/**
+ * Whether a game by `player` in `block` could still change this challenge's result, judged before its
+ * transaction is read (the seed is only in the transaction). The scan reads only those transactions.
+ */
+export function couldTake(c: ChallengeRecord, player: string, block: number): boolean {
+  const p = player.toLowerCase();
+  if (p === c.challenger) return false;
+  if (c.opponent && c.opponent !== p) return false;
+  // The seed is public only from the challenger's own submitScore.
+  if (block < c.gameBlock) return false;
+  return !c.result || block < c.result.block;
+}
+
+/** How long after expiry a page view still asks the server to look for a result on Celo. */
+export const SCAN_AFTER_EXPIRY_MS = 24 * 60 * 60 * 1000;
+
+/** Whether reading this challenge should first let the server look on Celo for its result. */
+export const wantsScan = (c: ChallengeRecord, now: number = Date.now()): boolean => !c.result && now <= c.expiresAt + SCAN_AFTER_EXPIRY_MS;
+
+/** Accept and result requests: per client IP, and per challenge, per minute. */
+export const REPORT_LIMITS = { windowMs: 60_000, perIp: 20, perChallenge: 30 } as const;
+
 export type Perspective = "challenger" | "opponent" | "viewer";
 export function perspectiveOf(c: ChallengeRecord, address: string | null | undefined): Perspective {
   const a = address?.toLowerCase();
@@ -212,5 +287,7 @@ export function parsePending(raw: string | null): PendingResult[] {
 export function isRetryable(status: number | null, code: string | null | undefined): boolean {
   if (status === null) return true;
   if (status >= 500) return true;
+  // The per-minute limit on accept and result (not the daily creation limit, which is "rate_limited").
+  if (status === 429) return code === "slow_down";
   return status === 409 && (code === "game_pending" || code === "busy" || code === "no_session");
 }

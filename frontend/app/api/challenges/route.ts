@@ -1,14 +1,12 @@
 import { NextRequest, NextResponse } from "next/server";
 import type { Address, Hash, Hex } from "viem";
-import {
-  ADDRESS_RE, BYTES32_RE, CHALLENGE_TTL_MS, MAX_CREATES_PER_WINDOW, PROFILE_LIMIT,
-  challengeCreateMessage, challengePath, newChallengeId, publicChallenge, type ChallengeRecord,
-} from "../../../src/lib/challenges";
+import { ADDRESS_RE, BYTES32_RE, CHALLENGE_TTL_MS, challengeCreateMessage, challengePath, MAX_CREATES_PER_WINDOW, newChallengeId, PROFILE_LIMIT, publicChallenge, wantsScan, type ChallengeRecord } from "../../../src/lib/challenges";
 import { readSubmittedGame, readUsernames } from "../../../src/lib/challengeChain";
 import {
   claimSignature, countCreation, creationsSoFar, getChallenge, getChallengeRedis, listChallenges, releaseSignature, saveNewChallenge,
 } from "../../../src/lib/challengeStore";
 import { NO_STORE, fail, gameProblemMessage, unavailable } from "../../../src/lib/challengeApi";
+import { scanQuietly } from "../../../src/lib/challengeScan";
 import { issuedAtIsFresh } from "../../../src/lib/referrals";
 import { verifyWalletSignature } from "../../../src/lib/referralStore";
 
@@ -99,7 +97,9 @@ export async function GET(request: NextRequest) {
   const client = await getChallengeRedis();
   if (!client) return unavailable();
   try {
-    const list = await listChallenges(client, address, PROFILE_LIMIT);
+    let list = await listChallenges(client, address, PROFILE_LIMIT);
+    // A challenge still waiting for its result: let the server look on Celo first (challengeScan.ts).
+    if (list.some((c) => wantsScan(c)) && (await scanQuietly(client))?.recorded.length) list = await listChallenges(client, address, PROFILE_LIMIT);
     const names = await readUsernames(list.flatMap((c) => (c.opponent ? [c.challenger, c.opponent] : [c.challenger])));
     return NextResponse.json({ challenges: list.map(publicChallenge), names }, { headers: NO_STORE });
   } catch (e) {

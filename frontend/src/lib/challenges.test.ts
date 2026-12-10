@@ -3,14 +3,18 @@
  * against real ABI encodings. No network.
  */
 import { describe, expect, it } from "vitest";
-import { encodeAbiParameters, encodeEventTopics, encodeFunctionData, keccak256, type Address, type Hex } from "viem";
+import {
+  BlockNotFoundError, TransactionNotFoundError, TransactionReceiptNotFoundError, encodeAbiParameters, encodeEventTopics,
+  encodeFunctionData, keccak256, type Address, type Hash, type Hex, type PublicClient,
+} from "viem";
 import {
   CHALLENGE_TTL_MS, SESSION_TIMEOUT_MS, challengeCreateMessage, challengePath, challengeStartDecision, challengeStatus,
   linkWasChanged, marginText, newChallengeId, outcomeFor, parseLinkClaims, parseRecord, perspectiveOf, timeLeftText,
   ID_RE, type ChallengeRecord,
 } from "./challenges";
-import { CHALLENGE_GAME_ABI, decodeSubmittedGame } from "./challengeChain";
+import { CHALLENGE_GAME_ABI, decodeSubmittedGame, readSubmittedGame } from "./challengeChain";
 import { PENDING_MAX_AGE_MS, addPending, isRetryable, parsePending, prunePending } from "./challenges";
+import { CLOCK_SLACK_MS, SCAN_AFTER_EXPIRY_MS, applyGame, couldTake, wantsScan, type PlayedGame } from "./challenges";
 import { initGame, applyMove, type Direction } from "./gameLogic";
 import { GAME2048_ADDRESS } from "./constants";
 
@@ -182,6 +186,39 @@ describe("decodeSubmittedGame", () => {
   });
 });
 
+describe("readSubmittedGame across RPCs", () => {
+  const hash = ("0x" + "ab".repeat(32)) as Hash;
+  const mined = { ...tx(submitInput(12_340n, 1024)), blockNumber: 84_900_000n };
+  type Answer<T> = T | "not_found" | "down";
+  /** A fake RPC: each read answers with a value, "not found", or a network failure. */
+  const rpc = (a: { tx?: Answer<unknown>; receipt?: Answer<unknown>; block?: Answer<unknown> }) => {
+    const answer = <T>(v: Answer<T> | undefined, notFound: () => Error) => async () => {
+      if (v === "down") throw new Error("fetch failed");
+      if (v === "not_found" || v === undefined) throw notFound();
+      return v;
+    };
+    return {
+      getTransaction: answer(a.tx, () => new TransactionNotFoundError({ hash })),
+      getTransactionReceipt: answer(a.receipt, () => new TransactionReceiptNotFoundError({ hash })),
+      getBlock: answer(a.block, () => new BlockNotFoundError({ blockNumber: 84_900_000n })),
+    } as unknown as PublicClient;
+  };
+  const full = { tx: mined, receipt: receipt([scoreLog(ALICE, 12_340n, 1024)]), block: { timestamp: 1_765_281_600n } };
+
+  it("asks the next RPC when one has no receipt for a mined transaction (forno, 10 Dec 2026)", async () => {
+    const g = await readSubmittedGame(hash, [rpc({ ...full, receipt: "not_found" }), rpc(full)]);
+    expect(g).toMatchObject({ player: ALICE, score: 12_340, block: 84_900_000, at: 1_765_281_600_000 });
+    expect(await readSubmittedGame(hash, [rpc({ ...full, tx: "down" }), rpc(full)])).toMatchObject({ score: 12_340 });
+  });
+
+  it("is pending or not found only when no RPC has it, and throws only when none can be read", async () => {
+    expect(await readSubmittedGame(hash, [rpc({ tx: "not_found" }), rpc({ tx: "down" })])).toBe("not_found");
+    expect(await readSubmittedGame(hash, [rpc({ tx: { ...mined, blockNumber: null } })])).toBe("pending");
+    expect(await readSubmittedGame(hash, [rpc({ ...full, receipt: "not_found" }), rpc({ ...full, receipt: "not_found" })])).toBe("pending");
+    await expect(readSubmittedGame(hash, [rpc({ tx: "down" }), rpc({ tx: "down" })])).rejects.toThrow("fetch failed");
+  });
+});
+
 describe("reporting results from the device", () => {
   const tx = ("0x" + "cd".repeat(32)) as Hex;
   it("keeps one entry per challenge and transaction, and forgets entries after 72 hours", () => {
@@ -205,8 +242,65 @@ describe("reporting results from the device", () => {
     expect(isRetryable(409, "game_pending")).toBe(true);
     expect(isRetryable(409, "busy")).toBe(true);
     expect(isRetryable(409, "no_session")).toBe(true);
-    for (const [status, code] of [[200, undefined], [409, "taken"], [409, "finished"], [410, "expired"], [400, "wrong_seed"], [403, "own_challenge"], [404, "not_found"]] as const) {
+    expect(isRetryable(429, "slow_down")).toBe(true); // the per-minute limit on accept and result
+    for (const [status, code] of [[200, undefined], [409, "taken"], [409, "finished"], [410, "expired"], [400, "wrong_seed"], [403, "own_challenge"], [404, "not_found"], [429, "rate_limited"]] as const) {
       expect(isRetryable(status, code)).toBe(false);
     }
+  });
+});
+
+describe("which game is the result (shared by the device report and the server's scan)", () => {
+  const CAROL = "0x00000000000000000000000000000000000000c3" as Address;
+  const game = (over: Partial<PlayedGame> = {}): PlayedGame => ({
+    player: BOB, seed: SEED, score: 13_000, highestTile: 1024, moveCount: 640,
+    tx: ("0x" + "33".repeat(32)) as Hex, block: 84_905_000, at: T0 + 600_000, ...over,
+  });
+
+  it("records the opponent's game on the seed inside the window; a game with no accept makes its player the opponent", () => {
+    const open = applyGame(record(), game({ player: BOB.toUpperCase().replace("0X", "0x") as Address }));
+    expect(open).toMatchObject({ ok: true, newOpponent: true, changed: true });
+    if (!open.ok) throw new Error("unreachable");
+    expect(open.record).toMatchObject({ opponent: BOB, acceptedAt: T0 + 600_000, result: { score: 13_000, block: 84_905_000 } });
+    const accepted = applyGame(record({ opponent: BOB, acceptedAt: T0 + 1 }), game());
+    expect(accepted).toMatchObject({ ok: true, newOpponent: false, changed: true, record: { acceptedAt: T0 + 1 } });
+  });
+
+  it("refuses another seed, the challenger, another player, an early game and a late one", () => {
+    const codes = (c: ChallengeRecord, g: PlayedGame) => { const v = applyGame(c, g); return v.ok ? "ok" : v.code; };
+    expect(codes(record(), game({ seed: ("0x" + "77".repeat(32)) as Hex }))).toBe("wrong_seed");
+    expect(codes(record(), game({ player: ALICE }))).toBe("own_challenge");
+    expect(codes(record({ opponent: BOB }), game({ player: CAROL }))).toBe("taken");
+    expect(codes(record(), game({ at: T0 - CLOCK_SLACK_MS - 1 }))).toBe("too_early");
+    expect(codes(record(), game({ at: T0 - CLOCK_SLACK_MS }))).toBe("ok");
+    expect(codes(record(), game({ at: T0 + CHALLENGE_TTL_MS }))).toBe("ok");
+    expect(codes(record(), game({ at: T0 + CHALLENGE_TTL_MS + 1 }))).toBe("expired");
+  });
+
+  it("the first game in block order is the result: the same game again changes nothing, a later one is refused, an earlier one replaces it", () => {
+    const first = game({ block: 84_905_000, score: 100, tx: ("0x" + "44".repeat(32)) as Hex });
+    const c = record({ opponent: BOB, result: { score: 100, highestTile: 512, moveCount: 50, tx: first.tx, block: first.block, at: first.at } });
+    expect(applyGame(c, first)).toMatchObject({ ok: true, changed: false, record: c });
+    expect(applyGame(c, game({ block: 84_905_001, score: 99_999 }))).toMatchObject({ ok: false, code: "finished", status: 409 });
+    const earlier = applyGame(c, game({ block: 84_904_999, score: 7 }));
+    expect(earlier).toMatchObject({ ok: true, changed: true, newOpponent: false, record: { result: { score: 7, block: 84_904_999 } } });
+    // Even an earlier game can't move the challenge to another player.
+    expect(applyGame(c, game({ block: 84_904_000, player: CAROL }))).toMatchObject({ ok: false, code: "taken" });
+  });
+
+  it("the scan reads a transaction only when its player could still change the result", () => {
+    expect(couldTake(record(), BOB, 84_900_000)).toBe(true);
+    expect(couldTake(record(), ALICE.toUpperCase(), 84_950_000)).toBe(false); // the challenger
+    expect(couldTake(record(), BOB, 84_899_999)).toBe(false); // before the seed was public
+    expect(couldTake(record({ opponent: BOB }), CAROL, 84_950_000)).toBe(false);
+    const done = record({ opponent: BOB, result: result(13_000) }); // result in block 84,910,000
+    expect(couldTake(done, BOB, 84_909_999)).toBe(true);
+    expect(couldTake(done, BOB, 84_910_000)).toBe(false);
+  });
+
+  it("reads look for a result while one is still possible, and up to a day after expiry", () => {
+    expect(wantsScan(record(), T0)).toBe(true);
+    expect(wantsScan(record(), T0 + CHALLENGE_TTL_MS + SCAN_AFTER_EXPIRY_MS)).toBe(true);
+    expect(wantsScan(record(), T0 + CHALLENGE_TTL_MS + SCAN_AFTER_EXPIRY_MS + 1)).toBe(false);
+    expect(wantsScan(record({ opponent: BOB, result: result(1) }), T0)).toBe(false);
   });
 });

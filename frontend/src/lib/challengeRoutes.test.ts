@@ -47,6 +47,7 @@ const fakeRedis = {
     const sorted = [...(zsets.get(k) ?? new Map()).entries()].sort((a, b) => (o?.REV ? b[1] - a[1] : a[1] - b[1]));
     return sorted.slice(start, stop + 1).map(([v]) => v);
   },
+  zRem: async (k: string, members: string[]) => members.filter((m) => zsets.get(k)?.delete(m)).length,
 };
 vi.mock("../../app/api/_lib/redis", () => ({ getRedis: async () => (redisUp ? fakeRedis : null) }));
 
@@ -77,6 +78,22 @@ vi.mock("./challengeChain", async (importOriginal) => {
       return sessions.get(player.toLowerCase()) ?? { active: false, startTime: 0n, seedHash: ("0x" + "00".repeat(32)) as Hex };
     },
     readUsernames: async (players: Address[]) => Object.fromEntries(players.filter((p) => lc(p) === lc(ALICE.address)).map((p) => [lc(p), "alice"])),
+    // The server's scan (challengeScan.ts): the head, ScoreSubmitted logs and block times of the fake chain.
+    // Like Celo, a reverted transaction has no logs.
+    readHead: async () => {
+      if (!chainUp) throw new Error("rpc down");
+      return 84_900_000n + BigInt(txCount) + 10n;
+    },
+    readScoreLogs: async (from: bigint, to: bigint) => {
+      if (!chainUp) throw new Error("rpc down");
+      return [...chain.values()]
+        .filter((t) => t.receipt?.status === "success" && t.receipt.blockNumber >= from && t.receipt.blockNumber <= to)
+        .map((t) => ({ player: lc(t.tx.from), tx: t.tx.hash, block: Number(t.receipt!.blockNumber), logIndex: 0 }));
+    },
+    readBlockTime: async (block: bigint) => {
+      const t = [...chain.values()].find((x) => x.receipt?.blockNumber === block);
+      return Number(t ? t.time : nowSec()) * 1000;
+    },
   };
 });
 
@@ -105,9 +122,13 @@ import { GET as LIST, POST as CREATE } from "../../app/api/challenges/route";
 import { GET as READ } from "../../app/api/challenges/[id]/route";
 import { POST as ACCEPT } from "../../app/api/challenges/[id]/accept/route";
 import { POST as RESULT } from "../../app/api/challenges/[id]/result/route";
+import { GET as CRON } from "../../app/api/challenges/scan/route";
+import { REPORT_LIMITS } from "./challenges";
 
-const req = (url: string, body?: unknown) =>
-  new NextRequest(url, body === undefined ? undefined : { method: "POST", body: JSON.stringify(body), headers: { "content-type": "application/json" } });
+const req = (url: string, body?: unknown, ip?: string) =>
+  new NextRequest(url, body === undefined ? undefined : {
+    method: "POST", body: JSON.stringify(body), headers: { "content-type": "application/json", ...(ip ? { "x-forwarded-for": `${ip}, 10.0.0.1` } : {}) },
+  });
 
 async function create(signer = ALICE, gameTx?: Hash, opts: { issuedAt?: string; address?: string } = {}) {
   const tx = gameTx ?? submitted(signer.address, 12_340n);
@@ -347,5 +368,89 @@ describe("profiles", () => {
     expect((await LIST(req("http://localhost/api/challenges?address=0x12"))).status).toBe(400);
     redisUp = false;
     expect((await LIST(req(`http://localhost/api/challenges?address=${ALICE.address}`))).status).toBe(503);
+  });
+});
+
+describe("the server finds results without the friend's device", () => {
+  it("reading the challenge looks on Celo first: an accepted friend's unreported game is the result", async () => {
+    const { json } = await create();
+    const id = json.challenge.id;
+    startSession(BOB.address, SEED);
+    await accept(id, BOB.address);
+    submitted(BOB.address, 15_000n, { tile: 2048 }); // never reported
+    const { json: out } = await read(id);
+    expect(out.challenge).toMatchObject({ status: "opponent_won", result: { score: 15_000, highestTile: 2048 } });
+  });
+
+  it("with no accept either, the profile list finds the friend's game and the friend becomes the opponent", async () => {
+    const { json } = await create();
+    submitted(CAROL.address, 900n); // Carol's device never reached the server
+    const list = await (await LIST(req(`http://localhost/api/challenges?address=${ALICE.address}`))).json();
+    expect(list.challenges[0]).toMatchObject({ id: json.challenge.id, opponent: lc(CAROL.address), status: "challenger_won" });
+    const carols = await (await LIST(req(`http://localhost/api/challenges?address=${CAROL.address}`))).json();
+    expect(carols.challenges.map((c: { id: string }) => c.id)).toEqual([json.challenge.id]);
+  });
+
+  it("a failed scan never fails the read", async () => {
+    const { json } = await create();
+    chainUp = false;
+    const { res, json: out } = await read(json.challenge.id);
+    expect(res.status).toBe(200);
+    expect(out.challenge.status).toBe("open");
+  });
+
+  it("the cron runs the scan only with the right CRON_SECRET", async () => {
+    const cron = (auth?: string) => CRON(new Request("http://localhost/api/challenges/scan", auth ? { headers: { authorization: auth } } : undefined));
+    vi.stubEnv("CRON_SECRET", "");
+    expect((await cron("Bearer x")).status).toBe(503);
+    vi.stubEnv("CRON_SECRET", "s3cret-for-tests");
+    expect((await cron()).status).toBe(401);
+    expect((await cron("Bearer wrong-secret-xx")).status).toBe(401);
+    const { json } = await create();
+    startSession(BOB.address, SEED);
+    await accept(json.challenge.id, BOB.address);
+    submitted(BOB.address, 1n);
+    const res = await cron("Bearer s3cret-for-tests");
+    expect(res.status).toBe(200);
+    expect(await res.json()).toMatchObject({ ran: true, recorded: [json.challenge.id] });
+    expect((await read(json.challenge.id)).json.challenge.status).toBe("challenger_won");
+    vi.unstubAllEnvs();
+  });
+});
+
+describe("rate limits on accept and result", () => {
+  // Inside one fixed minute, so the window can't roll over mid-test.
+  const freeze = () => vi.useFakeTimers({ now: Math.floor(Date.now() / 60_000) * 60_000 + 1_000, toFake: ["Date"] });
+
+  it(`${REPORT_LIMITS.perIp} a minute per IP, then 429 slow_down with Retry-After; other IPs are unaffected`, async () => {
+    const { json } = await create();
+    const id = json.challenge.id;
+    freeze();
+    const hit = (ip: string) => ACCEPT(req(`http://localhost/api/challenges/${id}/accept`, { address: BOB.address }, ip), { params: { id } });
+    for (let i = 0; i < REPORT_LIMITS.perIp; i++) expect((await hit("203.0.113.7")).status).toBe(409); // no_session, but counted
+    const over = await hit("203.0.113.7");
+    expect(over.status).toBe(429);
+    expect((await over.json()).code).toBe("slow_down");
+    expect(Number(over.headers.get("retry-after"))).toBeGreaterThan(0);
+    expect(Number(over.headers.get("retry-after"))).toBeLessThanOrEqual(60);
+    // Results share the per-IP count.
+    const r = await RESULT(req(`http://localhost/api/challenges/${id}/result`, { txHash: "0x" + "ab".repeat(32) }, "203.0.113.7"), { params: { id } });
+    expect(r.status).toBe(429);
+    expect((await hit("198.51.100.9")).status).toBe(409);
+    // The next minute starts a new window.
+    vi.setSystemTime(Date.now() + 60_000);
+    expect((await hit("203.0.113.7")).status).toBe(409);
+  });
+
+  it(`${REPORT_LIMITS.perChallenge} a minute per challenge, whatever the IP; other challenges are unaffected`, async () => {
+    const a = (await create()).json.challenge.id;
+    const b = (await create()).json.challenge.id;
+    freeze();
+    const hit = (id: string, n: number) => RESULT(req(`http://localhost/api/challenges/${id}/result`, { txHash: "0x" + "cd".repeat(32) }, `192.0.2.${n}`), { params: { id } });
+    for (let i = 0; i < REPORT_LIMITS.perChallenge; i++) expect((await hit(a, i)).status).toBe(409); // game_pending (unknown tx), but counted
+    const over = await hit(a, 200);
+    expect(over.status).toBe(429);
+    expect((await over.json()).code).toBe("slow_down");
+    expect((await hit(b, 201)).status).toBe(409);
   });
 });

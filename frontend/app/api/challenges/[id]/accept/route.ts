@@ -3,12 +3,13 @@ import type { Address } from "viem";
 import { ADDRESS_RE, ID_RE, SESSION_TIMEOUT_MS, publicChallenge, seedHashOf } from "../../../../../src/lib/challenges";
 import { readSession } from "../../../../../src/lib/challengeChain";
 import { getChallenge, getChallengeRedis, saveChallenge, withChallengeLock } from "../../../../../src/lib/challengeStore";
-import { NO_STORE, fail, unavailable } from "../../../../../src/lib/challengeApi";
+import { NO_STORE, fail, overLimit, unavailable } from "../../../../../src/lib/challengeApi";
 
 /**
  * POST /api/challenges/<id>/accept { address }: makes `address` the opponent. No signature: the
  * proof is the wallet's own on-chain session, live and committed to the challenge seed, which only
- * that wallet can have started. The first such wallet takes the challenge.
+ * that wallet can have started. The first such wallet takes the challenge. Rate-limited per IP and per
+ * challenge (REPORT_LIMITS), since each request reads Celo.
  */
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -22,6 +23,8 @@ export async function POST(request: NextRequest, { params }: { params: { id: str
   if (!client) return unavailable();
 
   try {
+    const limited = await overLimit(client, request, params.id);
+    if (limited) return limited;
     const out = await withChallengeLock(client, params.id, async () => {
       const c = await getChallenge(client, params.id);
       if (!c) return fail(404, "not_found", "There's no challenge at this link.");
