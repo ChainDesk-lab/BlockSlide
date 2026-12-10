@@ -223,10 +223,11 @@ export const bounties: Bounty[] = [
   },
   // Bounty 5: Thu 11 Dec 2026 12:00 WAT (UTC+1) = 2026-12-11T11:00:00Z, to Tue 16 Dec 2026 11:59:59 WAT:
   // the end is exclusive at 12:00 WAT = 2026-12-16T11:00:00Z (5 days). Bounty days run noon to noon WAT.
-  // Prizes, categories and eligibility as specified by the team on 10 Dec 2026. The title is a proposal awaiting approval.
+  // Prizes, categories, eligibility and title approved by the team on 10 Dec 2026: purchases count per paid
+  // transaction, players can win in more than one category, the Safe's signers are team wallets.
   {
     id: "bounty-5",
-    title: "December Bounty: XP, Shoppers and Daily Players",
+    title: "BlockSlide December Bounty",
     description: "Five days, three ways to win. Climb the bounty leaderboard, make 15 Shop purchases, or play on 4 days in a row. Everyone starts at 0: only what you do during the bounty counts.",
     startTime: "2026-12-11T11:00:00Z",
     endTime: "2026-12-16T11:00:00Z",

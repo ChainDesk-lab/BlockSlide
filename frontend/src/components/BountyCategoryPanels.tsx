@@ -114,6 +114,7 @@ export function CategoryRules({ bounty, dayStarts }: { bounty: PublicBounty; day
           <li><strong>Daily leaderboard.</strong> Resets every bounty day at {fmtDayTime(dayStarts[0], zone).split(", ").pop()} {label} and ranks players by the XP they earned that day. The top 3 each day are shown as daily winners: recognition only, no separate prize.</li>
         )}
         <li><strong>Who can win.</strong> GoodDollar-verified players, checked when the bounty ends. Team and admin wallets are excluded from every category. Everything is counted from on-chain game events.</li>
+        <li><strong>More than one prize.</strong> You can win in more than one category: for example, a Top 5 place, a Shoppers share and a Daily players share.</li>
       </ul>
       <details className="bounty-rules__days">
         <summary>Bounty days (noon to noon {label})</summary>

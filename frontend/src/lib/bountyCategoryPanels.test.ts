@@ -55,6 +55,7 @@ describe("Bounty 5 page panels", () => {
     expect(t).toContain("streak shields don't");
     expect(t).toContain("buying several items in one transaction counts as one");
     expect(t).toContain("Team and admin wallets are excluded from every category");
+    expect(t).toContain("You can win in more than one category");
   });
 
   it("your progress: purchases, days in a row and today's XP and rank", () => {

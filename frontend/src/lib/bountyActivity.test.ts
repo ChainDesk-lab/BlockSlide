@@ -45,6 +45,7 @@ const C = "0x00000000000000000000000000000000000000cc";
 
 describe("Bounty 5 settings", () => {
   it("runs Thu 11 Dec 12:00 WAT to Tue 16 Dec 12:00 WAT (exclusive), shown as ending 11:59 WAT, in five noon-to-noon days", () => {
+    expect(B5.title).toBe("BlockSlide December Bounty");
     expect(Date.parse(B5.startTime)).toBe(WAT("2026-12-11T12:00:00"));
     expect(Date.parse(B5.endTime)).toBe(WAT("2026-12-16T12:00:00"));
     expect(Date.parse(B5.displayEndTime!)).toBe(WAT("2026-12-16T11:59:00"));
