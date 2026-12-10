@@ -26,6 +26,11 @@ export interface CategoriesResult {
   players: Map<string, PlayerActivity>;
   /** The last block counted (the end block once ended, else the head when read). */
   toBlock: bigint | null;
+  /** GoodDollar verification (at toBlock once ended) and usernames of the non-team players. */
+  verified: Map<string, boolean | null>;
+  names: Map<string, string | null>;
+  status: "upcoming" | "live" | "ended";
+  scanComplete: boolean;
 }
 
 export async function computeCategories(id: string, now = Date.now()): Promise<CategoriesResult | null> {
@@ -33,7 +38,7 @@ export async function computeCategories(id: string, now = Date.now()): Promise<C
   if (!b?.categories) return null;
   const starts = dayStarts(b.startTime, b.endTime, b.dayHours ?? 24);
   let status = getBountyStatus(b, new Date(now));
-  if (status === "upcoming") return { categories: upcomingCategories(b.id, starts), players: new Map(), toBlock: null };
+  if (status === "upcoming") return empty(b.id, starts);
 
   const rpc = bountyRpc();
   // Day boundaries are resolved against the head block's time, not the server clock, so a boundary the
@@ -41,7 +46,7 @@ export async function computeCategories(id: string, now = Date.now()): Promise<C
   const head = await rpc.getBlock();
   const boundaries = await boundaryBlocks(rpc, starts, Number(head.timestamp) * 1000);
   const fromBlock = boundaries[0];
-  if (fromBlock === null || head.number === null) return { categories: upcomingCategories(b.id, starts), players: new Map(), toBlock: null };
+  if (fromBlock === null || head.number === null) return empty(b.id, starts);
   const endBoundary = boundaries[boundaries.length - 1];
   const toBlock = endBoundary !== null ? endBoundary - 1n : head.number;
   if (status === "ended" && endBoundary === null) status = "live"; // the chain is a few seconds behind the clock
@@ -57,5 +62,9 @@ export async function computeCategories(id: string, now = Date.now()): Promise<C
     today: status === "ended" ? days : (dayAt(starts, now) ?? days),
     now, players, verified, names, isTeam: team, scanComplete: scan.complete,
   });
-  return { categories, players, toBlock };
+  return { categories, players, toBlock, verified, names, status, scanComplete: scan.complete };
 }
+
+const empty = (id: string, starts: number[]): CategoriesResult => ({
+  categories: upcomingCategories(id, starts), players: new Map(), toBlock: null, verified: new Map(), names: new Map(), status: "upcoming", scanComplete: true,
+});

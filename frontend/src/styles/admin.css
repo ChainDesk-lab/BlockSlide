@@ -109,3 +109,8 @@ html.light-mode .admin__input, html.light-mode .admin__counts > div { background
 .admin__funding-flags { margin: 2px 0; padding-left: 18px; display: flex; flex-direction: column; gap: 4px; overflow-wrap: anywhere; }
 .admin__funding-flags ul { margin: 2px 0 0; padding-left: 16px; color: var(--text-muted); font-size: 0.78rem; }
 .admin__funding a { color: var(--brand-400); }
+
+/* Bounty final lists (BountyExportPanel) */
+.admin__bounty { margin: 0 0 16px; display: grid; gap: 10px; }
+.admin__bounty .admin__toolbar { flex-wrap: wrap; }
+.admin__funding ul { margin: 0; padding-left: 18px; display: grid; gap: 4px; font-size: 0.88rem; }
