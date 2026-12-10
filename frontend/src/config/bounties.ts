@@ -1,3 +1,5 @@
+import { OWNER_WALLETS } from "./admins";
+
 /** One prize place: a dollar-equivalent amount, paid in G$ (no token quantity is implied). */
 export interface PrizePlace {
   place: number; // 1-based
@@ -21,7 +23,7 @@ export interface BountyRules {
 /** An eligibility requirement and who checks it: the app (on-chain or leaderboard) or the team. */
 export interface EligibilityItem {
   text: string;
-  check: "on-chain" | "leaderboard" | "team";
+  check: "on-chain" | "leaderboard" | "team" | "automatic";
 }
 
 /** A winner the team confirmed after every check: the wallet decides, the name is only shown. */
@@ -29,6 +31,20 @@ export interface ConfirmedWinner {
   place: number;
   address: `0x${string}`;
   username: string;
+}
+
+/**
+ * Prize categories beyond the XP leaderboard (Bounty 5 on). Everything is counted from on-chain events
+ * inside the window (lib/bountyActivity): ScoreSubmitted for play days, XpEarned for daily XP, and the
+ * four Shop purchase events. Pools are dollar amounts paid in G$ and shared equally by the qualifiers.
+ */
+export interface BountyCategories {
+  /** Shoppers: at least `minPurchases` paid Shop purchases inside the window share `poolUsd`. */
+  shoppers?: { minPurchases: number; poolUsd: number };
+  /** Daily players: a completed game on `consecutiveDays` bounty days in a row share `poolUsd`. */
+  dailyPlayers?: { consecutiveDays: number; poolUsd: number };
+  /** A daily XP leaderboard that resets at the start of each bounty day (recognition only, no prize). */
+  dailyLeaderboard?: boolean;
 }
 
 export interface Bounty {
@@ -65,7 +81,33 @@ export interface Bounty {
    * someone else; the wallet that was checked and paid can't.
    */
   confirmedWinners?: ConfirmedWinner[];
+  /** Extra prize categories, counted from on-chain events (Bounty 5 on). */
+  categories?: BountyCategories;
+  /**
+   * Bounty days, in hours from the start (24 = noon-to-noon days for a noon start). Day 1 starts at
+   * startTime; the last day ends at endTime. Needed for daily players and the daily leaderboard.
+   */
+  dayHours?: number;
+  /** Exclude the team's wallets (TEAM_WALLETS) from every list and prize. */
+  excludeTeam?: boolean;
+  /** Read GoodDollar verification at the bounty's end block for the final lists (live lists use the current state). */
+  verifiedAtEnd?: boolean;
+  /** Shown as the end of the window when the end is exclusive (e.g. 11:59 for a 12:00 exclusive end). */
+  displayEndTime?: string;
 }
+
+/**
+ * The team's wallets (lowercase), excluded from bounties with `excludeTeam`. They are the owner and admin
+ * wallets of config/admins.ts, the prize wallet (the Safe) and the Safe's three signers.
+ */
+export const TEAM_WALLETS: readonly string[] = [...new Set([
+  ...OWNER_WALLETS, // owner / admin wallets (config/admins.ts): 0x6816…e112 and 0xcb6f…1838
+  "0x53c12c3f238f41a57282579ac659a1741375c773", // the Safe: owner of the game and prize wallet
+  "0xa536044ef08e59846ecc4f94751364f66cc10c9a", // Safe signer
+  "0x0c9a19a1a70cf2de67f8fab745c257d2f5fdbc18", // Safe signer
+  "0x17e3d36ec33847c564d7b00fe616cf41309eb6f8", // Safe signer
+])];
+export const isTeamWallet = (address: string) => TEAM_WALLETS.includes(address.trim().toLowerCase());
 
 // Bounty times: Aug 1 2026 12:00 PM WAT (UTC+1) = 2026-08-01T11:00:00Z
 // Bounty times: Aug 3 2026 23:59:59 WAT (UTC+1) = 2026-08-03T22:59:59Z
@@ -178,6 +220,53 @@ export const bounties: Bounty[] = [
     ],
     // Start inclusive (13:00:00 WAT counts), end exclusive (13:00:00 WAT on 26 Nov doesn't).
     exactWindow: true,
+  },
+  // Bounty 5: Thu 11 Dec 2026 12:00 WAT (UTC+1) = 2026-12-11T11:00:00Z, to Tue 16 Dec 2026 11:59:59 WAT:
+  // the end is exclusive at 12:00 WAT = 2026-12-16T11:00:00Z (5 days). Bounty days run noon to noon WAT.
+  // Prizes, categories and eligibility as specified by the team on 10 Dec 2026. The title is a proposal awaiting approval.
+  {
+    id: "bounty-5",
+    title: "December Bounty: XP, Shoppers and Daily Players",
+    description: "Five days, three ways to win. Climb the bounty leaderboard, make 15 Shop purchases, or play on 4 days in a row. Everyone starts at 0: only what you do during the bounty counts.",
+    startTime: "2026-12-11T11:00:00Z",
+    endTime: "2026-12-16T11:00:00Z",
+    displayEndTime: "2026-12-16T10:59:00Z",
+    prizes: "$30 equivalent in G$",
+    prizeTable: [
+      { place: 1, usd: 8 },
+      { place: 2, usd: 5 },
+      { place: 3, usd: 3 },
+      { place: 4, usd: 2 },
+      { place: 5, usd: 1 },
+    ],
+    categories: {
+      shoppers: { minPurchases: 15, poolUsd: 6 },
+      dailyPlayers: { consecutiveDays: 4, poolUsd: 5 },
+      dailyLeaderboard: true,
+    },
+    dayHours: 24,
+    howToParticipate: [
+      "Sign in on blockslide.app with email or a wallet",
+      "Verify your identity with GoodDollar (one face, one wallet) before the bounty ends",
+      "Play during the bounty: every XP you earn counts on the bounty leaderboard",
+      "Make 15 or more Shop purchases during the bounty to join the Shoppers pool",
+      "Finish at least one game on 4 bounty days in a row to join the Daily players pool",
+    ],
+    eligibility: [
+      { text: "Be GoodDollar verified when the bounty ends", check: "on-chain" },
+      { text: "Team and admin wallets can't win in any category", check: "automatic" },
+      { text: "Top 5: the five highest eligible players by XP earned during the bounty", check: "leaderboard" },
+      { text: "Shoppers: 15 or more paid Shop purchases during the bounty", check: "on-chain" },
+      { text: "Daily players: a finished game on 4 bounty days in a row (noon to noon WAT)", check: "on-chain" },
+    ],
+    rules: {
+      goodDollarVerified: true,
+    },
+    winnerCriteria: "Top 5 by XP earned during the bounty ($8, $5, $3, $2, $1); Shoppers share $6; Daily players share $5",
+    timeZone: { iana: "Africa/Lagos", label: "WAT" },
+    exactWindow: true,
+    excludeTeam: true,
+    verifiedAtEnd: true,
   },
 ];
 

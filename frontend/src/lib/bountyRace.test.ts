@@ -48,7 +48,7 @@ describe("Race configuration", () => {
     expect(race.endTime).toBe("2026-11-26T12:00:00Z");
     expect(race.exactWindow).toBe(true);
     expect(Date.parse(race.endTime) - Date.parse(race.startTime)).toBe(5 * 24 * 3600 * 1000);
-    expect(bounties.indexOf(race)).toBe(bounties.length - 1);
+    expect(bounties.indexOf(race)).toBe(3); // Bounty 5 (11 Dec) follows it
     expect(scheduleProblems(bounties)).toEqual([]);
     expect(fmtBountyWindow(toPublicBounty(race, 3, "live", { phase: "upcoming" }))).toBe("21 Nov 2026, 13:00 – 26 Nov 2026, 13:00 WAT");
   });

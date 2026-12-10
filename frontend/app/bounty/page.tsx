@@ -1,10 +1,14 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useContext, useEffect, useState } from "react";
 import { bounties, getBountyStatus } from "../../src/config/bounties";
 import { useBounties } from "../../src/hooks/useBounties";
+import { useBountyActivity, useGdPrice } from "../../src/hooks/useBountyActivity";
 import { BountyStandings, EligibilityList, PastBountyCard, PrizeTable, fmtBountyWindow } from "../../src/components/BountyPanels";
+import { CategoryPrizes, CategoryRules, DailyLeaderboard, DailyPlayersList, ShoppersList, YourProgress } from "../../src/components/BountyCategoryPanels";
 import { toPublicBounty, type PublicBounty } from "../../src/lib/bountyStandings";
+import { dayStarts } from "../../src/lib/bountyActivity";
+import { AuthContext } from "../../src/auth/AuthContext";
 
 function UpcomingBountyCard({ bounty }: { bounty: PublicBounty }) {
   return (
@@ -91,6 +95,16 @@ export default function BountyPage() {
   const endedBounties = all.filter((b) => b.status === "ended" && b.id !== currentBounty.id).reverse(); // newest first
   const upcomingBounties = all.filter((b) => b.status === "upcoming" && b.id !== currentBounty.id);
 
+  // Bounties with categories (Shoppers, Daily players, daily leaderboard): lists from /api/bounties/activity.
+  const hasCategories = !!currentBounty.categories;
+  const activity = useBountyActivity(hasCategories ? currentBounty.id : null, hasCategories);
+  const price = useGdPrice();
+  const address = useContext(AuthContext)?.address; // the page also renders outside the sign-in bridge
+  const cats = activity.data;
+  const days = hasCategories
+    ? cats?.dayStarts ?? dayStarts(currentBounty.startTime, currentBounty.endTime, currentBounty.dayHours ?? 24).map((t) => new Date(t).toISOString())
+    : [];
+
   const statusBadgeText = status === "upcoming" ? "Upcoming" : status === "live" ? "LIVE 🔴" : "Ended";
   const targetTime = status === "upcoming" ? new Date(currentBounty.startTime) : new Date(currentBounty.endTime);
 
@@ -135,7 +149,22 @@ export default function BountyPage() {
           )}
         </div>
 
-        {currentBounty.prizeTable && (
+        {hasCategories ? (
+          <>
+            <div className="bounty-card__section">
+              <h3 className="bounty-card__section-title">Prizes</h3>
+              <CategoryPrizes bounty={currentBounty} price={price.data} />
+            </div>
+            <div className="bounty-card__section">
+              <h3 className="bounty-card__section-title">Rules</h3>
+              <CategoryRules bounty={currentBounty} dayStarts={days} />
+            </div>
+            <div className="bounty-card__section">
+              <h3 className="bounty-card__section-title">Your Progress</h3>
+              <YourProgress cats={cats} address={address} bounty={currentBounty} />
+            </div>
+          </>
+        ) : currentBounty.prizeTable && (
           <div className="bounty-card__section">
             <h3 className="bounty-card__section-title">Prize Distribution</h3>
             <PrizeTable table={currentBounty.prizeTable} />
@@ -169,7 +198,32 @@ export default function BountyPage() {
         </div>
 
         {/* Live: current standings. Completed: the five winners only (the API sends nothing more). */}
-        {status !== "upcoming" && (
+        {hasCategories ? (
+          <>
+            {currentBounty.categories?.dailyLeaderboard && (
+              <div className="bounty-card__section bounty-card__section--leaderboard">
+                <h3 className="bounty-card__section-title">Leaderboard</h3>
+                <DailyLeaderboard
+                  cats={cats}
+                  bounty={currentBounty}
+                  address={address}
+                  overall={status === "upcoming"
+                    ? <p className="bounty-leaderboard__empty">The bounty leaderboard opens when the bounty starts.</p>
+                    : <BountyStandings standings={currentBounty.standings} loading={standingsLoading} bounty={currentBounty} />}
+                />
+              </div>
+            )}
+            {activity.isError && !cats && status !== "upcoming" && (
+              <p className="bounty-leaderboard__error">Category progress can&apos;t be loaded right now. Please try again shortly.</p>
+            )}
+            {cats && cats.status !== "upcoming" && (
+              <div className="bounty-card__section bounty-cats">
+                <ShoppersList cats={cats} price={price.data} />
+                <DailyPlayersList cats={cats} price={price.data} />
+              </div>
+            )}
+          </>
+        ) : status !== "upcoming" && (
           <div className="bounty-card__section bounty-card__section--leaderboard">
             <BountyStandings standings={currentBounty.standings} loading={standingsLoading} bounty={currentBounty} />
           </div>

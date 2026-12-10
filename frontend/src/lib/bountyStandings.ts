@@ -213,6 +213,9 @@ export interface PublicBounty {
   eligibility?: EligibilityItem[];
   rules?: BountyRules;
   timeZone?: { iana: string; label: string };
+  displayEndTime?: string;
+  categories?: Bounty["categories"];
+  dayHours?: number;
   status: "upcoming" | "live" | "ended";
   standings: PublicStandings;
 }
@@ -225,6 +228,9 @@ export function toPublicBounty(b: Bounty, index: number, status: PublicBounty["s
     ...(b.eligibility ? { eligibility: b.eligibility } : {}),
     ...(b.rules ? { rules: b.rules } : {}),
     ...(b.timeZone ? { timeZone: b.timeZone } : {}),
+    ...(b.displayEndTime ? { displayEndTime: b.displayEndTime } : {}),
+    ...(b.categories ? { categories: b.categories } : {}),
+    ...(b.dayHours ? { dayHours: b.dayHours } : {}),
     status, standings,
   };
 }

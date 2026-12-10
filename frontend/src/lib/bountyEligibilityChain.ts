@@ -145,14 +145,18 @@ export async function bountyPurchases(client: PublicClient, bountyId: string, wi
 const IDENTITY_ABI = parseAbi(["function isWhitelisted(address account) view returns (bool)"]);
 const verifiedCache = new Map<string, { at: number; value: boolean }>();
 
-/** GoodDollar verification per wallet (lowercase address): true, false, or null if it couldn't be read. */
-export async function goodDollarVerification(client: PublicClient, wallets: readonly string[]): Promise<Map<string, boolean | null>> {
+/**
+ * GoodDollar verification per wallet (lowercase address): true, false, or null if it couldn't be read.
+ * With `blockNumber`, the state at that block (a bounty's end), cached for good since it can't change.
+ */
+export async function goodDollarVerification(client: PublicClient, wallets: readonly string[], blockNumber?: bigint): Promise<Map<string, boolean | null>> {
   const out = new Map<string, boolean | null>();
   const now = Date.now();
   const todo: string[] = [];
+  const cacheKey = (w: string) => (blockNumber === undefined ? w : `${w}@${blockNumber}`);
   for (const w of wallets) {
-    const hit = verifiedCache.get(w);
-    if (hit && now - hit.at < VERIFIED_TTL_MS) out.set(w, hit.value);
+    const hit = verifiedCache.get(cacheKey(w));
+    if (hit && (blockNumber !== undefined || now - hit.at < VERIFIED_TTL_MS)) out.set(w, hit.value);
     else todo.push(w);
   }
   for (let i = 0; i < todo.length; i += VERIFY_CALLS) {
@@ -161,11 +165,12 @@ export async function goodDollarVerification(client: PublicClient, wallets: read
       const results = await client.multicall({
         allowFailure: true,
         contracts: part.map((w) => ({ address: IDENTITY_ADDRESS, abi: IDENTITY_ABI, functionName: "isWhitelisted" as const, args: [w as `0x${string}`] })),
+        ...(blockNumber !== undefined ? { blockNumber } : {}),
       });
       results.forEach((r, k) => {
         if (r.status === "success") {
           out.set(part[k], r.result as boolean);
-          verifiedCache.set(part[k], { at: now, value: r.result as boolean });
+          verifiedCache.set(cacheKey(part[k]), { at: now, value: r.result as boolean });
         } else {
           out.set(part[k], null);
         }

@@ -24,7 +24,7 @@
 import { NextResponse } from "next/server";
 import { createPublicClient, http, type PublicClient } from "viem";
 import { celo } from "viem/chains";
-import { bounties, getBountyStatus, type Bounty } from "../../../src/config/bounties";
+import { bounties, getBountyStatus, isTeamWallet, type Bounty } from "../../../src/config/bounties";
 import { firstBlockAtOrAfter, resolveBlockByTime } from "../../../src/lib/blockResolver";
 import {
   LIVE_LIMIT, WINNER_COUNT, confirmedStandings, publicStandings, rankStandings, toPublicBounty,
@@ -164,7 +164,9 @@ async function eligibilityFor(b: Bounty, rows: StandingRow[], status: "live" | "
     if (i > 0 && passing >= WINNER_COUNT) break;
     const batch = rows.slice(i, i + VERIFY_BATCH);
     const toVerify = rules.goodDollarVerified ? batch.filter((r, j) => i + j < LIVE_LIMIT || !cannotQualify(r.id)).map((r) => r.id) : [];
-    const verified = toVerify.length > 0 ? await goodDollarVerification(rpc(), toVerify) : new Map<string, boolean | null>();
+    // Bounties with verifiedAtEnd: once ended, verification as it was in the bounty's last block.
+    const atBlock = status === "ended" && b.verifiedAtEnd ? await endSnapshotBlock(b) : undefined;
+    const verified = toVerify.length > 0 ? await goodDollarVerification(rpc(), toVerify, atBlock) : new Map<string, boolean | null>();
     // Only a player who could still qualify needs verification; an unread one stops the walk.
     const unread = toVerify.some((id) => !cannotQualify(id) && verified.get(id) == null);
     for (const r of batch) {
@@ -191,6 +193,9 @@ async function eligibilityFor(b: Bounty, rows: StandingRow[], status: "live" | "
   };
 }
 
+/** Bounties with excludeTeam: the team's wallets are left off the leaderboard entirely (they can't win). */
+const withoutTeam = (b: Bounty, rows: StandingRow[]) => (b.excludeTeam ? rows.filter((r) => !isTeamWallet(r.id)) : rows);
+
 interface Computed { rows: StandingRow[]; elig?: EligibilityInput }
 const finalResults = new Map<string, Computed>();
 const liveResults = new Map<string, { at: number; value: Computed }>();
@@ -207,7 +212,7 @@ async function resultFor(b: Bounty, status: "live" | "ended"): Promise<Computed>
     const done = finalResults.get(b.id);
     if (done) return done;
     const [start, end] = await Promise.all([startSnapshot(b), endSnapshotBlock(b).then((n) => playersAt(n, playerFilter(b)))]);
-    const rows = rankStandings(start, end);
+    const rows = withoutTeam(b, rankStandings(start, end));
     // Team-confirmed winners need only the standings (for XP); no purchase scan.
     if (b.confirmedWinners?.length) {
       const value: Computed = { rows };
@@ -221,7 +226,7 @@ async function resultFor(b: Bounty, status: "live" | "ended"): Promise<Computed>
   const hit = liveResults.get(b.id);
   if (hit && Date.now() - hit.at < LIVE_CACHE_MS) return hit.value;
   const [start, now] = await Promise.all([startSnapshot(b), playersAt(null, playerFilter(b))]);
-  const rows = rankStandings(start, now);
+  const rows = withoutTeam(b, rankStandings(start, now));
   const value: Computed = { rows, elig: await eligibilityFor(b, rows, "live") };
   liveResults.set(b.id, { at: Date.now(), value });
   return value;
