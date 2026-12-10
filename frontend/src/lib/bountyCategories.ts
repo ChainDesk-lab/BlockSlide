@@ -8,7 +8,7 @@
  * the lists are provisional; after it ends, it's read at the bounty's last block (verifiedAtEnd).
  */
 import type { BountyCategories } from "../config/bounties";
-import { currentRun, dailyBoard, equalShareUsd, longestRun, type PlayerActivity } from "./bountyActivity";
+import { currentRun, dailyBoard, equalShare, longestRun, type PlayerActivity } from "./bountyActivity";
 
 export const DAILY_TOP = 10;
 
@@ -46,8 +46,8 @@ export interface PublicCategories {
   /** When the daily board next resets (the next day's start) while live. */
   nextResetAt: string | null;
   scan: { complete: boolean; verificationAvailable: boolean; provisional: boolean };
-  shoppers?: { minPurchases: number; poolUsd: number; qualifiers: number; shareUsd: number | null; players: ShopperRow[] };
-  dailyPlayers?: { consecutiveDays: number; poolUsd: number; qualifiers: number; shareUsd: number | null; players: DailyPlayerRow[] };
+  shoppers?: { minPurchases: number; poolG: number; qualifiers: number; shareG: number | null; players: ShopperRow[] };
+  dailyPlayers?: { consecutiveDays: number; poolG: number; qualifiers: number; shareG: number | null; players: DailyPlayerRow[] };
   daily?: DayBoard[];
 }
 
@@ -87,7 +87,7 @@ export function buildCategories(input: CategoryInput): PublicCategories {
       .map((p) => ({ ...who(p.id), purchases: p.purchases, qualified: p.purchases >= min && verified.get(p.id) === true }))
       .sort((a, b) => b.purchases - a.purchases || (a.id < b.id ? -1 : 1));
     const q = rows.filter((r) => r.qualified).length;
-    out.shoppers = { minPurchases: min, poolUsd: cat.shoppers.poolUsd, qualifiers: q, shareUsd: equalShareUsd(cat.shoppers.poolUsd, q), players: rows };
+    out.shoppers = { minPurchases: min, poolG: cat.shoppers.poolG, qualifiers: q, shareG: equalShare(cat.shoppers.poolG, q), players: rows };
   }
 
   if (cat.dailyPlayers) {
@@ -106,7 +106,7 @@ export function buildCategories(input: CategoryInput): PublicCategories {
       })
       .sort((a, b) => Number(b.qualified) - Number(a.qualified) || b.currentRun - a.currentRun || b.bestRun - a.bestRun || (a.id < b.id ? -1 : 1));
     const q = rows.filter((r) => r.qualified).length;
-    out.dailyPlayers = { consecutiveDays: need, poolUsd: cat.dailyPlayers.poolUsd, qualifiers: q, shareUsd: equalShareUsd(cat.dailyPlayers.poolUsd, q), players: rows };
+    out.dailyPlayers = { consecutiveDays: need, poolG: cat.dailyPlayers.poolG, qualifiers: q, shareG: equalShare(cat.dailyPlayers.poolG, q), players: rows };
   }
 
   if (cat.dailyLeaderboard) {

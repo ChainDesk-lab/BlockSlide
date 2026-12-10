@@ -1,7 +1,6 @@
 import { useEffect } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import type { PublicCategories } from "../lib/bountyCategories";
-import type { GdPrice } from "../lib/gdPrice";
 
 /**
  * A bounty's categories (Shoppers, Daily players, daily leaderboard) from /api/bounties/activity.
@@ -29,19 +28,4 @@ export function useBountyActivity(id: string | null, enabled: boolean) {
     return () => clearTimeout(t);
   }, [next, id, queryClient]);
   return query;
-}
-
-/** Today's G$ price in dollars (CoinMarketCap via /api/gd-price); null when not available. */
-export function useGdPrice() {
-  return useQuery({
-    queryKey: ["gd-price"],
-    queryFn: async (): Promise<GdPrice | null> => {
-      const res = await fetch("/api/gd-price");
-      if (!res.ok) return null;
-      return (await res.json()) as GdPrice;
-    },
-    staleTime: 10 * 60_000,
-    refetchInterval: 10 * 60_000,
-    retry: false,
-  });
 }

@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { getAvatarGradient, formatAddress } from "../lib/profileUtils";
 import type { ChecksStatus, LiveEntry, PublicBounty, PublicStandings, Winner } from "../lib/bountyStandings";
-import { fmtPrizeUsd, ordinal, prizeFor, prizePoolUsd, type EntryEligibility } from "../lib/bountyEligibility";
+import { fmtG, fmtPrize, fmtPrizeUsd, ordinal, prizeFor, prizeGFor, prizePoolG, prizePoolUsd, type EntryEligibility } from "../lib/bountyEligibility";
 import type { EligibilityItem, PrizePlace } from "../config/bounties";
 
 /** Presentational pieces of /bounty. Data comes from /api/bounties (see lib/bountyStandings). */
@@ -24,7 +24,7 @@ export function PrizeTable({ table }: { table: PrizePlace[] }) {
   return (
     <div className="bounty-prizes">
       <table className="bounty-prizes__table">
-        <caption className="bounty-prizes__caption">Prize pool: {fmtPrizeUsd(prizePoolUsd(table))}</caption>
+        <caption className="bounty-prizes__caption">Prize pool: {table.some((p) => p.g !== undefined) ? fmtG(prizePoolG(table)) : fmtPrizeUsd(prizePoolUsd(table))}</caption>
         <thead>
           <tr><th scope="col">Place</th><th scope="col">Prize</th></tr>
         </thead>
@@ -32,12 +32,14 @@ export function PrizeTable({ table }: { table: PrizePlace[] }) {
           {table.map((p) => (
             <tr key={p.place} className={`bounty-prizes__row bounty-prizes__row--${p.place}`}>
               <th scope="row">{ordinal(p.place)}</th>
-              <td>{fmtPrizeUsd(p.usd)}</td>
+              <td>{fmtPrize(p)}</td>
             </tr>
           ))}
         </tbody>
       </table>
-      <p className="bounty-prizes__note">Prizes are paid in G$ worth these dollar amounts. The number of G$ depends on the G$ rate on the day prizes are paid.</p>
+      {table.some((p) => p.g !== undefined)
+        ? <p className="bounty-prizes__note">Fixed G$ amounts, paid in G$ after the bounty.</p>
+        : <p className="bounty-prizes__note">Prizes are paid in G$ worth these dollar amounts. The number of G$ depends on the G$ rate on the day prizes are paid.</p>}
     </div>
   );
 }
@@ -104,6 +106,7 @@ function LiveRow({ e, rules, prizePlace }: { e: LiveEntry; rules?: RuleInfo; pri
   const prize = ruled ? prizePlace !== null : e.rank <= 5;
   const name = <Link href={`/profile/${e.id}`} className="bounty-leaderboard__name-link">{e.username || formatAddress(e.id)}</Link>;
   const prizeUsd = prizePlace !== null ? prizeFor(rules?.prizeTable, prizePlace) : null;
+  const prizeG = prizePlace !== null ? prizeGFor(rules?.prizeTable, prizePlace) : null;
   return (
     <li className={`bounty-leaderboard__entry ${prize ? "bounty-leaderboard__entry--prize" : ""}`}>
       <span className="bounty-leaderboard__rank">{prize ? `🏆 #${e.rank}` : `#${e.rank}`}</span>
@@ -118,7 +121,8 @@ function LiveRow({ e, rules, prizePlace }: { e: LiveEntry; rules?: RuleInfo; pri
       )}
       <span className="bounty-leaderboard__xp">
         {fmtXp(e.xp)}
-        {prizePlace !== null && prizeUsd !== null && <span className="bounty-leaderboard__prize">{ordinal(prizePlace)} · ${prizeUsd} in G$</span>}
+        {prizePlace !== null && prizeG !== null && <span className="bounty-leaderboard__prize">{ordinal(prizePlace)} · {fmtG(prizeG)}</span>}
+        {prizePlace !== null && prizeG === null && prizeUsd !== null && <span className="bounty-leaderboard__prize">{ordinal(prizePlace)} · ${prizeUsd} in G$</span>}
       </span>
     </li>
   );
@@ -138,7 +142,9 @@ function WinnerRow({ w }: { w: Winner }) {
       </div>
       <span className="bounty-leaderboard__xp">
         {fmtXp(w.xp)}
-        {w.prizeUsd !== undefined && w.prizeUsd !== null && <span className="bounty-leaderboard__prize">{fmtPrizeUsd(w.prizeUsd)}</span>}
+        {w.prizeG !== undefined
+          ? <span className="bounty-leaderboard__prize">{fmtG(w.prizeG)}</span>
+          : w.prizeUsd !== undefined && w.prizeUsd !== null && <span className="bounty-leaderboard__prize">{fmtPrizeUsd(w.prizeUsd)}</span>}
       </span>
     </li>
   );

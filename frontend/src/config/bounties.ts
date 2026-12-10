@@ -1,9 +1,13 @@
 import { OWNER_WALLETS } from "./admins";
 
-/** One prize place: a dollar-equivalent amount, paid in G$ (no token quantity is implied). */
+/**
+ * One prize place, paid in G$: either a dollar-equivalent amount (`usd`: the G$ quantity is set on payout
+ * day, as in Bounties 1–4) or a fixed G$ amount (`g`, from Bounty 5). Exactly one of the two is set.
+ */
 export interface PrizePlace {
   place: number; // 1-based
-  usd: number;
+  usd?: number;
+  g?: number;
 }
 
 /**
@@ -39,10 +43,10 @@ export interface ConfirmedWinner {
  * four Shop purchase events. Pools are dollar amounts paid in G$ and shared equally by the qualifiers.
  */
 export interface BountyCategories {
-  /** Shoppers: at least `minPurchases` paid Shop purchases inside the window share `poolUsd`. */
-  shoppers?: { minPurchases: number; poolUsd: number };
-  /** Daily players: a completed game on `consecutiveDays` bounty days in a row share `poolUsd`. */
-  dailyPlayers?: { consecutiveDays: number; poolUsd: number };
+  /** Shoppers: at least `minPurchases` paid Shop purchases inside the window share `poolG` G$ equally. */
+  shoppers?: { minPurchases: number; poolG: number };
+  /** Daily players: a completed game on `consecutiveDays` bounty days in a row share `poolG` G$ equally. */
+  dailyPlayers?: { consecutiveDays: number; poolG: number };
   /** A daily XP leaderboard that resets at the start of each bounty day (recognition only, no prize). */
   dailyLeaderboard?: boolean;
 }
@@ -224,7 +228,9 @@ export const bounties: Bounty[] = [
   // Bounty 5: Thu 11 Dec 2026 12:00 WAT (UTC+1) = 2026-12-11T11:00:00Z, to Tue 16 Dec 2026 11:59:59 WAT:
   // the end is exclusive at 12:00 WAT = 2026-12-16T11:00:00Z (5 days). Bounty days run noon to noon WAT.
   // Prizes, categories, eligibility and title approved by the team on 10 Dec 2026: purchases count per paid
-  // transaction, players can win in more than one category, the Safe's signers are team wallets.
+  // transaction, players can win in more than one category, the Safe's signers are team wallets. Prizes are
+  // fixed G$ amounts (changed from USD on 10 Dec): 165,000 G$ Top 5 + 50,000 G$ Shoppers + 45,000 G$ Daily
+  // players = 260,000 G$.
   {
     id: "bounty-5",
     title: "BlockSlide December Bounty",
@@ -232,17 +238,17 @@ export const bounties: Bounty[] = [
     startTime: "2026-12-11T11:00:00Z",
     endTime: "2026-12-16T11:00:00Z",
     displayEndTime: "2026-12-16T10:59:00Z",
-    prizes: "$30 equivalent in G$",
+    prizes: "260,000 G$",
     prizeTable: [
-      { place: 1, usd: 8 },
-      { place: 2, usd: 5 },
-      { place: 3, usd: 3 },
-      { place: 4, usd: 2 },
-      { place: 5, usd: 1 },
+      { place: 1, g: 70_000 },
+      { place: 2, g: 45_000 },
+      { place: 3, g: 25_000 },
+      { place: 4, g: 15_000 },
+      { place: 5, g: 10_000 },
     ],
     categories: {
-      shoppers: { minPurchases: 15, poolUsd: 6 },
-      dailyPlayers: { consecutiveDays: 4, poolUsd: 5 },
+      shoppers: { minPurchases: 15, poolG: 50_000 },
+      dailyPlayers: { consecutiveDays: 4, poolG: 45_000 },
       dailyLeaderboard: true,
     },
     dayHours: 24,
@@ -263,7 +269,7 @@ export const bounties: Bounty[] = [
     rules: {
       goodDollarVerified: true,
     },
-    winnerCriteria: "Top 5 by XP earned during the bounty ($8, $5, $3, $2, $1); Shoppers share $6; Daily players share $5",
+    winnerCriteria: "Top 5 by XP earned during the bounty (70,000, 45,000, 25,000, 15,000 and 10,000 G$); Shoppers share 50,000 G$; Daily players share 45,000 G$",
     timeZone: { iana: "Africa/Lagos", label: "WAT" },
     exactWindow: true,
     excludeTeam: true,

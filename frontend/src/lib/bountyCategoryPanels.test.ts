@@ -7,6 +7,8 @@ import { dayStarts } from "./bountyActivity";
 import { buildCategories } from "./bountyCategories";
 import type { PlayerActivity } from "./bountyActivity";
 import { CategoryPrizes, CategoryRules, DailyLeaderboard, YourProgress } from "../components/BountyCategoryPanels";
+import { BountyStandings } from "../components/BountyPanels";
+import { confirmedStandings } from "./bountyStandings";
 
 const raw = bounties.find((b) => b.id === "bounty-5")!;
 const B5 = toPublicBounty(raw, 4, "live", { phase: "upcoming" });
@@ -36,16 +38,17 @@ describe("Bounty 5 page panels", () => {
     expect(getBountyStatus(raw, new Date("2026-12-11T11:00:00Z"))).toBe("live");
   });
 
-  it("prizes: dollars, G$ at today's CoinMarketCap rate, the shared pools and the $30 total", () => {
-    const t = text(renderToStaticMarkup(createElement(CategoryPrizes, { bounty: B5, price: { usdPerG: 0.0001, source: "coinmarketcap", at: "x" } })));
-    expect(t).toContain("Prize pool: $30 in G$");
-    expect(t).toContain("1st · Grand prize$8≈ 80,000 G$");
-    expect(t).toContain("5th by XP$1≈ 10,000 G$");
-    expect(t).toContain("Shoppers (15+ purchases)$6 shared≈ 60,000 G$");
-    expect(t).toContain("Daily players (4 days in a row)$5 shared≈ 50,000 G$");
-    expect(t).toContain("1 G$ = $0.000100 (CoinMarketCap)");
-    const none = text(renderToStaticMarkup(createElement(CategoryPrizes, { bounty: B5, price: null })));
-    expect(none).toContain("Today's G$ amount isn't available right now");
+  it("prizes: fixed G$ amounts, the shared pools and the 260,000 G$ total; no dollars or exchange rate", () => {
+    const t = text(renderToStaticMarkup(createElement(CategoryPrizes, { bounty: B5 })));
+    expect(t).toContain("Prize pool: 260,000 G$");
+    expect(t).toContain("1st · Grand prize70,000 G$");
+    expect(t).toContain("2nd by XP45,000 G$");
+    expect(t).toContain("3rd by XP25,000 G$");
+    expect(t).toContain("4th by XP15,000 G$");
+    expect(t).toContain("5th by XP10,000 G$");
+    expect(t).toContain("Shoppers (15+ purchases)50,000 G$ shared");
+    expect(t).toContain("Daily players (4 days in a row)45,000 G$ shared");
+    expect(t).not.toMatch(/(^|[^G])\$\d|USD|US dollar|CoinMarketCap|exchange rate|equivalent/);
   });
 
   it("rules: noon-to-noon days shown in WAT, ending 11:59", () => {
@@ -56,6 +59,10 @@ describe("Bounty 5 page panels", () => {
     expect(t).toContain("buying several items in one transaction counts as one");
     expect(t).toContain("Team and admin wallets are excluded from every category");
     expect(t).toContain("You can win in more than one category");
+    expect(t).toContain("win 70,000 G$, 45,000 G$, 25,000 G$, 15,000 G$, 10,000 G$");
+    expect(t).toContain("shares 50,000 G$ equally");
+    expect(t).toContain("shares 45,000 G$ equally");
+    expect(t).not.toMatch(/(^|[^G])\$\d|USD|US dollar|CoinMarketCap|exchange rate|equivalent/);
   });
 
   it("your progress: purchases, days in a row and today's XP and rank", () => {
@@ -78,5 +85,19 @@ describe("Bounty 5 page panels", () => {
     expect(html).toMatch(/Your place today:.{0,300}?#13<\/span>.{0,600}?\(you\)/);
     expect(t).toContain("Yesterday's winners");
     expect(t).toContain("Day 1 · 11 Dec, 12:00 → 12 Dec, 11:59 WAT🥇 topdog 120 XP");
+  });
+
+  it("the overall standings show the fixed G$ prize for Bounty 5 and keep dollars for Bounty 4", () => {
+    const rows = [{ id: w(1), username: "alice", firstSeen: 1, bountyXp: 900n }];
+    const g = confirmedStandings(rows, [{ place: 1, address: w(1), username: "alice" }], raw.prizeTable);
+    expect(g.phase === "final" && g.winners[0]).toMatchObject({ prizeG: 70_000, prizeUsd: null });
+    const gText = text(renderToStaticMarkup(createElement(BountyStandings, { standings: g, bounty: B5 })));
+    expect(gText).toContain("70,000 G$");
+    expect(gText).not.toContain("equivalent");
+    const b4 = bounties.find((b) => b.id === "bounty-4")!;
+    const usd = confirmedStandings(rows, [{ place: 1, address: w(1), username: "alice" }], b4.prizeTable);
+    expect(usd.phase === "final" && usd.winners[0]).toMatchObject({ prizeUsd: 10 });
+    expect(usd.phase === "final" && "prizeG" in usd.winners[0]).toBe(false);
+    expect(text(renderToStaticMarkup(createElement(BountyStandings, { standings: usd })))).toContain("$10 equivalent in G$");
   });
 });

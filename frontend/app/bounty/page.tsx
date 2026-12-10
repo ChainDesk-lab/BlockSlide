@@ -3,7 +3,7 @@
 import { useContext, useEffect, useState } from "react";
 import { bounties, getBountyStatus } from "../../src/config/bounties";
 import { useBounties } from "../../src/hooks/useBounties";
-import { useBountyActivity, useGdPrice } from "../../src/hooks/useBountyActivity";
+import { useBountyActivity } from "../../src/hooks/useBountyActivity";
 import { BountyStandings, EligibilityList, PastBountyCard, PrizeTable, fmtBountyWindow } from "../../src/components/BountyPanels";
 import { CategoryPrizes, CategoryRules, DailyLeaderboard, DailyPlayersList, ShoppersList, YourProgress } from "../../src/components/BountyCategoryPanels";
 import { toPublicBounty, type PublicBounty } from "../../src/lib/bountyStandings";
@@ -98,7 +98,6 @@ export default function BountyPage() {
   // Bounties with categories (Shoppers, Daily players, daily leaderboard): lists from /api/bounties/activity.
   const hasCategories = !!currentBounty.categories;
   const activity = useBountyActivity(hasCategories ? currentBounty.id : null, hasCategories);
-  const price = useGdPrice();
   const address = useContext(AuthContext)?.address; // the page also renders outside the sign-in bridge
   const cats = activity.data;
   const days = hasCategories
@@ -153,7 +152,7 @@ export default function BountyPage() {
           <>
             <div className="bounty-card__section">
               <h3 className="bounty-card__section-title">Prizes</h3>
-              <CategoryPrizes bounty={currentBounty} price={price.data} />
+              <CategoryPrizes bounty={currentBounty} />
             </div>
             <div className="bounty-card__section">
               <h3 className="bounty-card__section-title">Rules</h3>
@@ -218,8 +217,8 @@ export default function BountyPage() {
             )}
             {cats && cats.status !== "upcoming" && (
               <div className="bounty-card__section bounty-cats">
-                <ShoppersList cats={cats} price={price.data} />
-                <DailyPlayersList cats={cats} price={price.data} />
+                <ShoppersList cats={cats} />
+                <DailyPlayersList cats={cats} />
               </div>
             )}
           </>

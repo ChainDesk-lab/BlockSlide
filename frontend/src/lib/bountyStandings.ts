@@ -14,7 +14,7 @@
  * in the subgraph's history and are never sent to the page.
  */
 import type { Bounty, BountyRules, EligibilityItem, PrizePlace } from "../config/bounties";
-import { UNKNOWN_ELIGIBILITY, eligibleWinners, prizeFor, type EntryEligibility } from "./bountyEligibility";
+import { UNKNOWN_ELIGIBILITY, eligibleWinners, prizeFor, prizeGFor, type EntryEligibility } from "./bountyEligibility";
 
 export const LIVE_LIMIT = 50;
 export const WINNER_COUNT = 5;
@@ -55,7 +55,8 @@ export interface LiveEntry { rank: number; id: string; username: string | null; 
 /**
  * A winner carries no address: `profile` is the username (the profile route resolves it), or null.
  * For a bounty with rules, `rank` is the prize place among eligible players, `leaderboardRank` the
- * player's position on the race leaderboard, and `prizeUsd` the dollar-equivalent prize in G$.
+ * player's position on the race leaderboard, and `prizeUsd` the dollar-equivalent prize in G$ (or
+ * `prizeG`, a fixed G$ prize, for bounties whose prize table is in G$).
  */
 export interface Winner {
   rank: number;
@@ -64,6 +65,7 @@ export interface Winner {
   xp: string;
   leaderboardRank?: number;
   prizeUsd?: number | null;
+  prizeG?: number;
   eligibility?: EntryEligibility;
 }
 
@@ -139,7 +141,7 @@ export function publicStandings(status: "upcoming" | "live" | "ended", rows: Sta
         const name = row.username?.trim() || null;
         return {
           rank: i + 1, displayName: name, profile: name, xp: row.bountyXp.toString(),
-          leaderboardRank: index + 1, prizeUsd: prizeFor(elig.prizeTable, i + 1), eligibility: eligibilityOf(row),
+          leaderboardRank: index + 1, prizeUsd: prizeFor(elig.prizeTable, i + 1), ...gPrize(elig.prizeTable, i + 1), eligibility: eligibilityOf(row),
         };
       }),
       checks,
@@ -164,6 +166,12 @@ export function publicStandings(status: "upcoming" | "live" | "ended", rows: Sta
  * the wallet isn't there. A confirmed winner missing from the standings still appears (XP "0"),
  * so a confirmed player is never silently dropped.
  */
+/** `{ prizeG }` for a bounty whose prize table is in G$; nothing otherwise (so dollar bounties are unchanged). */
+const gPrize = (table: readonly PrizePlace[] | undefined, place: number) => {
+  const g = prizeGFor(table, place);
+  return g !== null ? { prizeG: g } : {};
+};
+
 export function confirmedStandings(
   rows: StandingRow[],
   confirmed: { place: number; address: string; username: string }[],
@@ -186,6 +194,7 @@ export function confirmedStandings(
         xp: hit ? hit.row.bountyXp.toString() : "0",
         ...(hit ? { leaderboardRank: hit.index + 1 } : {}),
         prizeUsd: prizeFor(prizeTable, c.place),
+        ...gPrize(prizeTable, c.place),
       };
     });
   return {

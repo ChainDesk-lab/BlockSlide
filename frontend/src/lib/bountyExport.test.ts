@@ -3,7 +3,7 @@ import { decodeFunctionData, parseAbi } from "viem";
 import { bounties, isTeamWallet, TEAM_WALLETS } from "../config/bounties";
 import type { PlayerActivity } from "./bountyActivity";
 import { bountyFunderCandidates, bountyFundingFlags, csvCell, finalLists, toCsv, type ExportRow } from "./bountyExport";
-import { G_DOLLAR, TEAM_SAFE, batchChecksum, gWeiForUsd, payoutBatch, payoutLines, type ApprovedExport } from "./bountyPayout";
+import { G_DOLLAR, TEAM_SAFE, batchChecksum, gWei, payoutBatch, payoutLines, type ApprovedExport } from "./bountyPayout";
 import type { WalletFunding } from "./funding";
 
 const B5 = bounties.find((b) => b.id === "bounty-5")!;
@@ -36,21 +36,22 @@ describe("final lists", () => {
   const of = (c: ExportRow["category"]) => rows.filter((r) => r.category === c);
 
   it("Top 5: XP in the window, verified at the end, no team wallets; ties at a prize place are marked", () => {
-    expect(of("top5").map((r) => [r.place, r.wallet, r.xp, r.prizeUsd])).toEqual([
-      [1, w(1), "500", 8], [2, w(3), "450", 5], [3, w(2), "400", 3], [4, w(4), "300", 2], [5, w(5), "200", 1],
+    expect(of("top5").map((r) => [r.place, r.wallet, r.xp, r.prizeG])).toEqual([
+      [1, w(1), "500", 70_000], [2, w(3), "450", 45_000], [3, w(2), "400", 25_000], [4, w(4), "300", 15_000], [5, w(5), "200", 10_000],
     ]);
     expect(of("top5")[4].note).toMatch(/tie/);
     expect(of("top5")[0].note).toBe("");
   });
 
   it("Shoppers and Daily players: every qualifier with an equal share of the pool", () => {
-    expect(of("shoppers").map((r) => [r.wallet, r.purchases, r.prizeUsd])).toEqual([[w(2), 20, 3], [w(1), 15, 3]]);
-    expect(of("daily_players").map((r) => [r.wallet, r.bestRun, r.playDays, r.prizeUsd])).toEqual([[w(1), 5, "1 2 3 4 5", 2.5], [w(3), 4, "2 3 4 5", 2.5]]);
+    expect(of("shoppers").map((r) => [r.wallet, r.purchases, r.prizeG])).toEqual([[w(2), 20, 25_000], [w(1), 15, 25_000]]);
+    expect(of("daily_players").map((r) => [r.wallet, r.bestRun, r.playDays, r.prizeG])).toEqual([[w(1), 5, "1 2 3 4 5", 22_500], [w(3), 4, "2 3 4 5", 22_500]]);
+    expect(of("shoppers")[0].note).toContain("50000 G$ shared by 2");
   });
 
   it("each day's top 3, recognition only", () => {
     expect(of("daily_top3").filter((r) => r.day === 1).map((r) => [r.place, r.wallet])).toEqual([[1, w(2)], [2, w(4)], [3, w(5)]]);
-    expect(of("daily_top3").every((r) => r.prizeUsd === null)).toBe(true);
+    expect(of("daily_top3").every((r) => r.prizeG === null)).toBe(true);
     expect(rows.some((r) => r.wallet === TEAM || r.wallet === w(7))).toBe(false);
   });
 
@@ -58,8 +59,8 @@ describe("final lists", () => {
     const csv = toCsv(rows, ["Bounty 5 final lists"]);
     const lines = csv.trim().split("\n");
     expect(lines[0]).toBe("# Bounty 5 final lists");
-    expect(lines[1]).toBe("category,day,place,wallet,username,xp,purchases,best_run,play_days,prize_usd,verified_at_end,note");
-    expect(lines[2]).toBe(`top5,,1,${w(1)},"'=HYPERLINK(""x"")",500,,,,8,true,`);
+    expect(lines[1]).toBe("category,day,place,wallet,username,xp,purchases,best_run,play_days,prize_g,verified_at_end,note");
+    expect(lines[2]).toBe(`top5,,1,${w(1)},"'=HYPERLINK(""x"")",500,,,,70000,true,`);
     expect(csvCell("-1")).toBe("'-1");
     expect(csvCell("a,b")).toBe('"a,b"');
     expect(csvCell(null)).toBe("");
@@ -98,24 +99,25 @@ describe("shared-funder check", () => {
 describe("Safe payout file", () => {
   const approved = (o: Partial<ApprovedExport> = {}): ApprovedExport => ({
     bountyId: "bounty-5", final: true, toBlock: "1000", rows: lists(),
-    approval: { approvedBy: "Team", approvedAt: "2026-12-16T15:00:00Z", usdPerG: 0.0001, priceSource: "CoinMarketCap, 16 Dec 2026" },
+    approval: { approvedBy: "Team", approvedAt: "2026-12-16T15:00:00Z" },
     ...o,
   });
 
-  it("converts dollars to G$ exactly at the payout-day rate", () => {
-    expect(gWeiForUsd(8, 0.0001)).toBe(80_000n * 10n ** 18n);
-    expect(gWeiForUsd(2.5, 0.000125)).toBe(20_000n * 10n ** 18n);
-    expect(gWeiForUsd(1.66, 0.0003)).toBe(5_533_333_333_333_333_333_333n); // rounded down
+  it("pays fixed G$ amounts exactly in wei (no exchange rate)", () => {
+    expect(gWei(70_000)).toBe(70_000n * 10n ** 18n);
+    expect(gWei(16_666.66)).toBe(16_666_660_000_000_000_000_000n);
+    expect(() => gWei(1.234)).toThrow(/2 decimals/);
+    expect(() => gWei(-1)).toThrow();
   });
 
-  it("one G$ transfer per prize from the Safe, totalling $30 at most, with a valid Transaction Builder checksum", () => {
-    const { lines, totalUsd, totalGWei } = payoutLines(B5, approved());
-    expect(lines.map((l) => [l.category, l.wallet.toLowerCase(), l.usd])).toEqual([
-      ["top5", w(1), 8], ["top5", w(3), 5], ["top5", w(2), 3], ["top5", w(4), 2], ["top5", w(5), 1],
-      ["shoppers", w(2), 3], ["shoppers", w(1), 3], ["daily_players", w(1), 2.5], ["daily_players", w(3), 2.5],
+  it("one G$ transfer per prize from the Safe, 260,000 G$ in all, with a valid Transaction Builder checksum", () => {
+    const { lines, totalG, totalGWei } = payoutLines(B5, approved());
+    expect(lines.map((l) => [l.category, l.wallet.toLowerCase(), l.g])).toEqual([
+      ["top5", w(1), 70_000], ["top5", w(3), 45_000], ["top5", w(2), 25_000], ["top5", w(4), 15_000], ["top5", w(5), 10_000],
+      ["shoppers", w(2), 25_000], ["shoppers", w(1), 25_000], ["daily_players", w(1), 22_500], ["daily_players", w(3), 22_500],
     ]);
-    expect(totalUsd).toBe(30);
-    expect(totalGWei).toBe(300_000n * 10n ** 18n);
+    expect(totalG).toBe(260_000);
+    expect(totalGWei).toBe(260_000n * 10n ** 18n);
     const batch = payoutBatch(B5, approved(), lines, 1);
     expect(batch.chainId).toBe("42220");
     expect(batch.meta.createdFromSafeAddress).toBe(TEAM_SAFE);
@@ -125,19 +127,30 @@ describe("Safe payout file", () => {
     expect(first.to).toBe(G_DOLLAR);
     expect(first.value).toBe("0");
     const call = decodeFunctionData({ abi: parseAbi(["function transfer(address to, uint256 amount)"]), data: first.data as `0x${string}` });
-    expect(call.args).toEqual([lines[0].wallet, 80_000n * 10n ** 18n]);
+    expect(call.args).toEqual([lines[0].wallet, 70_000n * 10n ** 18n]);
+    expect(batch.meta.description).not.toMatch(/(^|[^G])\$\d|USD|US dollar|CoinMarketCap|exchange rate|equivalent/);
   });
 
-  it("refuses provisional or unapproved lists, a missing price, team wallets and overpaid pools", () => {
+  it("three shoppers get 16,666.66 G$ each (rounded down), never more than the pool", () => {
+    const rows = lists();
+    const third = { ...rows.find((r) => r.category === "shoppers")!, wallet: w(9), purchases: 16 };
+    const withThree = [...rows, third].map((r) => (r.category === "shoppers" ? { ...r, prizeG: 16_666.66 } : r));
+    const { lines } = payoutLines(B5, approved({ rows: withThree }));
+    const shop = lines.filter((l) => l.category === "shoppers");
+    expect(shop.map((l) => l.g)).toEqual([16_666.66, 16_666.66, 16_666.66]);
+    expect(shop.reduce((s, l) => s + l.gWei, 0n)).toBe(49_999_980_000_000_000_000_000n);
+  });
+
+  it("refuses provisional or unapproved lists, team or unverified wallets, and amounts that aren't the fixed prizes", () => {
     expect(() => payoutLines(B5, approved({ final: false }))).toThrow(/provisional/);
     expect(() => payoutLines(B5, approved({ approval: { ...approved().approval, approvedBy: "" } }))).toThrow(/approvedBy/);
     expect(() => payoutLines(B5, approved({ approval: { ...approved().approval, approvedAt: "2026-12-15T00:00:00Z" } }))).toThrow(/before the bounty ended/);
-    expect(() => payoutLines(B5, approved({ approval: { ...approved().approval, usdPerG: undefined } }))).toThrow(/usdPerG/);
     expect(() => payoutLines(B5, approved({ bountyId: "bounty-4" }))).toThrow(/not bounty-5/);
     const rows = lists();
-    expect(() => payoutLines(B5, approved({ rows: [...rows, { ...rows[5], wallet: TEAM }] }))).toThrow(/team wallet/);
-    expect(() => payoutLines(B5, approved({ rows: [...rows, { ...rows[5], wallet: w(9) }] }))).toThrow(/more than its \$6 pool/);
-    expect(() => payoutLines(B5, approved({ rows: rows.map((r, i) => (i === 0 ? { ...r, prizeUsd: 9 } : r)) }))).toThrow(/prize table/);
+    expect(() => payoutLines(B5, approved({ rows: rows.map((r, i) => (i === 5 ? { ...r, wallet: TEAM } : r)) }))).toThrow(/team wallet/);
+    // A third shopper added without recomputing the shares: 3 × 25,000 G$ would overpay the 50,000 G$ pool.
+    expect(() => payoutLines(B5, approved({ rows: [...rows, { ...rows[5], wallet: w(9) }] }))).toThrow(/equal share of 50000 G\$ among 3/);
+    expect(() => payoutLines(B5, approved({ rows: rows.map((r, i) => (i === 0 ? { ...r, prizeG: 80_000 } : r)) }))).toThrow(/prize table/);
     expect(() => payoutLines(B5, approved({ rows: rows.map((r, i) => (i === 1 ? { ...r, verifiedAtEnd: null } : r)) }))).toThrow(/verified/);
   });
 });

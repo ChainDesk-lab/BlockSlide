@@ -195,10 +195,10 @@ export function currentRun(days: readonly number[], today: number): number {
   return n;
 }
 
-/** Equal share of a pool in dollars, to the cent (rounded down, so the shares never exceed the pool). */
-export function equalShareUsd(poolUsd: number, qualifiers: number): number | null {
+/** Equal share of a G$ pool, to 0.01 G$ (rounded down, so the shares never exceed the pool). */
+export function equalShare(pool: number, qualifiers: number): number | null {
   if (qualifiers <= 0) return null;
-  return Math.floor((poolUsd * 100) / qualifiers) / 100;
+  return Math.floor((pool * 100) / qualifiers) / 100;
 }
 
 export interface DailyRow { rank: number; id: string; xp: bigint }

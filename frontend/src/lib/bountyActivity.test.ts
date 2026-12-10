@@ -5,7 +5,7 @@ import { scheduleProblems } from "./bountySchedule";
 import { clearBlockCache } from "./blockResolver";
 import {
   ACTIVITY_TOPICS, SCORE_SUBMITTED_TOPIC, XP_EARNED_TOPIC, addActivityLogs, currentRun, dailyBoard, dayAt, dayOfBlock, dayStarts,
-  equalShareUsd, longestRun, summarize, type ActivityEntry, type ActivityLog,
+  equalShare, longestRun, summarize, type ActivityEntry, type ActivityLog,
 } from "./bountyActivity";
 import { PURCHASE_TOPICS } from "./bountyEligibility";
 import { boundaryBlocks, decodeActivity, encodeActivity, resetActivityCaches } from "./bountyActivityChain";
@@ -57,8 +57,13 @@ describe("Bounty 5 settings", () => {
     expect(B5.excludeTeam).toBe(true);
     expect(B5.verifiedAtEnd).toBe(true);
     expect(B5.rules?.goodDollarVerified).toBe(true);
-    expect(B5.prizeTable?.map((p) => p.usd)).toEqual([8, 5, 3, 2, 1]);
-    expect(B5.categories).toEqual({ shoppers: { minPurchases: 15, poolUsd: 6 }, dailyPlayers: { consecutiveDays: 4, poolUsd: 5 }, dailyLeaderboard: true });
+    // Fixed G$ prizes (no dollar amounts): 165,000 + 50,000 + 45,000 = 260,000 G$.
+    expect(B5.prizeTable?.map((p) => p.g)).toEqual([70_000, 45_000, 25_000, 15_000, 10_000]);
+    expect(B5.prizeTable?.every((p) => p.usd === undefined)).toBe(true);
+    expect(B5.categories).toEqual({ shoppers: { minPurchases: 15, poolG: 50_000 }, dailyPlayers: { consecutiveDays: 4, poolG: 45_000 }, dailyLeaderboard: true });
+    const total = B5.prizeTable!.reduce((s, p) => s + (p.g ?? 0), 0) + B5.categories!.shoppers!.poolG + B5.categories!.dailyPlayers!.poolG;
+    expect(total).toBe(260_000);
+    expect(B5.prizes).toBe("260,000 G$");
     expect(scheduleProblems(bounties)).toEqual([]);
   });
 
@@ -231,12 +236,13 @@ describe("daily leaderboard", () => {
   });
 });
 
-describe("equalShareUsd", () => {
-  it("splits a pool equally, rounded down to the cent so the shares never exceed it", () => {
-    expect(equalShareUsd(6, 1)).toBe(6);
-    expect(equalShareUsd(6, 4)).toBe(1.5);
-    expect(equalShareUsd(5, 3)).toBe(1.66);
-    expect(equalShareUsd(5, 0)).toBeNull();
-    expect(equalShareUsd(5, 3)! * 3).toBeLessThanOrEqual(5);
+describe("equalShare", () => {
+  it("splits a G$ pool equally, rounded down to 0.01 G$ so the shares never exceed it", () => {
+    expect(equalShare(50_000, 1)).toBe(50_000);
+    expect(equalShare(50_000, 4)).toBe(12_500);
+    expect(equalShare(50_000, 3)).toBe(16_666.66);
+    expect(equalShare(45_000, 7)).toBe(6_428.57);
+    expect(equalShare(45_000, 0)).toBeNull();
+    expect(equalShare(50_000, 3)! * 3).toBeLessThanOrEqual(50_000);
   });
 });

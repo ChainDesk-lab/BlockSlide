@@ -2,7 +2,6 @@ import { describe, expect, it } from "vitest";
 import { bounties, isTeamWallet, TEAM_WALLETS } from "../config/bounties";
 import { dayStarts, type PlayerActivity } from "./bountyActivity";
 import { buildCategories, upcomingCategories, type CategoryInput } from "./bountyCategories";
-import { gForUsd, parseCmcQuote } from "./gdPrice";
 
 const B5 = bounties.find((b) => b.id === "bounty-5")!;
 const STARTS = dayStarts(B5.startTime, B5.endTime, 24);
@@ -36,7 +35,7 @@ describe("buildCategories", () => {
     const c = buildCategories(input(players, verified));
     expect(c.shoppers?.players.map((r) => [r.id, r.purchases, r.qualified])).toEqual([[w(3), 20, false], [w(1), 15, true], [w(2), 9, false]]);
     expect(c.shoppers?.qualifiers).toBe(1);
-    expect(c.shoppers?.shareUsd).toBe(6);
+    expect(c.shoppers?.shareG).toBe(50_000);
     expect(c.shoppers?.players.find((r) => r.id === w(1))?.username).toBe("alice");
     expect(JSON.stringify(c)).not.toContain(TEAM);
   });
@@ -47,7 +46,7 @@ describe("buildCategories", () => {
     expect(row(w(1))).toMatchObject({ currentRun: 4, bestRun: 4, days: [true, true, true, true], qualified: true });
     expect(row(w(2))).toMatchObject({ currentRun: 1, bestRun: 2, days: [true, true, false, true], qualified: false });
     expect(row(w(3))).toMatchObject({ bestRun: 4, qualified: false }); // unverified
-    expect(c.dailyPlayers).toMatchObject({ consecutiveDays: 4, poolUsd: 5, qualifiers: 1, shareUsd: 5 });
+    expect(c.dailyPlayers).toMatchObject({ consecutiveDays: 4, poolG: 45_000, qualifiers: 1, shareG: 45_000 });
   });
 
   it("daily boards: one per day so far, eligible players only, today's board isn't final", () => {
@@ -80,20 +79,5 @@ describe("buildCategories", () => {
     expect(u).toMatchObject({ status: "upcoming", today: null, nextResetAt: "2026-12-11T11:00:00.000Z" });
     expect(u.dayStarts).toHaveLength(6);
     expect(u.shoppers).toBeUndefined();
-  });
-});
-
-describe("G$ price (CoinMarketCap)", () => {
-  it("reads data[6961].quote.USD.price (object or array form) and rejects anything else", () => {
-    expect(parseCmcQuote({ data: { "6961": { quote: { USD: { price: 0.000123 } } } } })).toBe(0.000123);
-    expect(parseCmcQuote({ data: { "6961": [{ quote: { USD: { price: 0.0002 } } }] } })).toBe(0.0002);
-    expect(parseCmcQuote({ data: { "6961": { quote: { USD: { price: "0.1" } } } } })).toBeNull();
-    expect(parseCmcQuote({ data: { "6961": { quote: { USD: { price: 0 } } } } })).toBeNull();
-    expect(parseCmcQuote({ status: { error_code: 1001 } })).toBeNull();
-    expect(parseCmcQuote(null)).toBeNull();
-  });
-  it("converts dollars to whole G$", () => {
-    expect(gForUsd(8, 0.0001)).toBe(80_000);
-    expect(gForUsd(30, 0.000125)).toBe(240_000);
   });
 });

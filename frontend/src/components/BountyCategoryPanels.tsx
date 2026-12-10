@@ -3,15 +3,14 @@
 import Link from "next/link";
 import { useEffect, useState, type ReactNode } from "react";
 import { formatAddress, getAvatarGradient } from "../lib/profileUtils";
-import { ordinal, prizePoolUsd } from "../lib/bountyEligibility";
-import { gForUsd, type GdPrice } from "../lib/gdPrice";
+import { fmtG, ordinal, prizePoolG } from "../lib/bountyEligibility";
 import { DAILY_TOP, type CategoryPlayer, type DailyBoardRow, type DayBoard, type PublicCategories } from "../lib/bountyCategories";
 import type { PublicBounty } from "../lib/bountyStandings";
 
 /**
- * Bounties with categories (Bounty 5): prizes in dollars and G$, the rules, the player's own progress,
- * the Shoppers and Daily players lists, and the daily leaderboard. Data: /api/bounties/activity
- * (lib/bountyCategories) and /api/gd-price.
+ * Bounties with categories (Bounty 5): fixed G$ prizes, the rules, the player's own progress, the
+ * Shoppers and Daily players lists, and the daily leaderboard. Data: /api/bounties/activity
+ * (lib/bountyCategories).
  */
 
 const zoneOf = (b: Pick<PublicBounty, "timeZone">) => b.timeZone?.iana ?? "UTC";
@@ -21,8 +20,6 @@ const fmtDayTime = (iso: string, zone: string) =>
 /** A day's end is exclusive (12:00); show the last minute (11:59). */
 const lastMinute = (iso: string) => new Date(Date.parse(iso) - 60_000).toISOString();
 const fmtXp = (xp: string | number) => `${Number(xp).toLocaleString("en-US")} XP`;
-const fmtG = (g: number) => `${g.toLocaleString("en-US")} G$`;
-const fmtUsdShare = (usd: number) => `$${usd.toFixed(2)}`;
 
 function useCountdown(target: string | null): string {
   const [now, setNow] = useState(() => Date.now());
@@ -47,48 +44,41 @@ function Avatar({ id }: { id: string }) {
 
 // ── Prizes ──────────────────────────────────────────────────────────────
 
-export function CategoryPrizes({ bounty, price }: { bounty: PublicBounty; price: GdPrice | null | undefined }) {
+export function CategoryPrizes({ bounty }: { bounty: PublicBounty }) {
   const cat = bounty.categories!;
   const table = bounty.prizeTable ?? [];
-  const total = prizePoolUsd(table) + (cat.shoppers?.poolUsd ?? 0) + (cat.dailyPlayers?.poolUsd ?? 0);
-  const g = (usd: number) => (price ? `≈ ${fmtG(gForUsd(usd, price.usdPerG))}` : "–");
+  const total = prizePoolG(table) + (cat.shoppers?.poolG ?? 0) + (cat.dailyPlayers?.poolG ?? 0);
   return (
     <div className="bounty-prizes bounty-cat-prizes">
       <table className="bounty-prizes__table">
-        <caption className="bounty-prizes__caption">Prize pool: ${total} in G$</caption>
+        <caption className="bounty-prizes__caption">Prize pool: {fmtG(total)}</caption>
         <thead>
-          <tr><th scope="col">Category</th><th scope="col">Prize</th><th scope="col">In G$ today</th></tr>
+          <tr><th scope="col">Category</th><th scope="col">Prize</th></tr>
         </thead>
         <tbody>
           {table.map((p) => (
             <tr key={p.place} className={`bounty-prizes__row bounty-prizes__row--${p.place}`}>
               <th scope="row">{p.place === 1 ? "1st · Grand prize" : `${ordinal(p.place)} by XP`}</th>
-              <td>${p.usd}</td>
-              <td>{g(p.usd)}</td>
+              <td>{fmtG(p.g ?? 0)}</td>
             </tr>
           ))}
           {cat.shoppers && (
             <tr className="bounty-prizes__row">
               <th scope="row">Shoppers ({cat.shoppers.minPurchases}+ purchases)</th>
-              <td>${cat.shoppers.poolUsd} shared</td>
-              <td>{g(cat.shoppers.poolUsd)}</td>
+              <td>{fmtG(cat.shoppers.poolG)} shared</td>
             </tr>
           )}
           {cat.dailyPlayers && (
             <tr className="bounty-prizes__row">
               <th scope="row">Daily players ({cat.dailyPlayers.consecutiveDays} days in a row)</th>
-              <td>${cat.dailyPlayers.poolUsd} shared</td>
-              <td>{g(cat.dailyPlayers.poolUsd)}</td>
+              <td>{fmtG(cat.dailyPlayers.poolG)} shared</td>
             </tr>
           )}
         </tbody>
       </table>
       <p className="bounty-prizes__note">
-        Prizes are set in US dollars and paid in G$ at the CoinMarketCap price on the day they&apos;re paid, so the G$ amount can change.
-        {price
-          ? ` Today: 1 G$ = $${price.usdPerG.toPrecision(3)} (CoinMarketCap).`
-          : " Today's G$ amount isn't available right now."}
-        {" "}The Shoppers and Daily players pools are split equally among everyone who qualifies.
+        Fixed G$ amounts, paid in G$ after the bounty once the team has checked the final lists. The Shoppers and Daily players
+        pools are split equally among everyone who qualifies (rounded down to 0.01 G$).
       </p>
     </div>
   );
@@ -103,12 +93,12 @@ export function CategoryRules({ bounty, dayStarts }: { bounty: PublicBounty; day
   return (
     <div className="bounty-rules">
       <ul className="bounty-rules__list">
-        <li><strong>Top 5 by bounty XP.</strong> Everyone starts at 0: only XP earned during the bounty counts. The five highest eligible players win {bounty.prizeTable?.map((p) => `$${p.usd}`).join(", ")}. 1st place is the grand prize.</li>
+        <li><strong>Top 5 by bounty XP.</strong> Everyone starts at 0: only XP earned during the bounty counts. The five highest eligible players win {bounty.prizeTable?.map((p) => fmtG(p.g ?? 0)).join(", ")}. 1st place is the grand prize.</li>
         {cat.shoppers && (
-          <li><strong>Shoppers.</strong> Make {cat.shoppers.minPurchases} or more Shop purchases during the bounty (any item, paid in G$). Each paid purchase transaction counts once, so buying several items in one transaction counts as one. Everyone who reaches {cat.shoppers.minPurchases} shares ${cat.shoppers.poolUsd} equally.</li>
+          <li><strong>Shoppers.</strong> Make {cat.shoppers.minPurchases} or more Shop purchases during the bounty (any item, paid in G$). Each paid purchase transaction counts once, so buying several items in one transaction counts as one. Everyone who reaches {cat.shoppers.minPurchases} shares {fmtG(cat.shoppers.poolG)} equally.</li>
         )}
         {cat.dailyPlayers && (
-          <li><strong>Daily players.</strong> Finish at least one game on {cat.dailyPlayers.consecutiveDays} bounty days in a row. Only finished games count (streak shields don&apos;t), and one missed day starts the count again. Everyone who makes it shares ${cat.dailyPlayers.poolUsd} equally.</li>
+          <li><strong>Daily players.</strong> Finish at least one game on {cat.dailyPlayers.consecutiveDays} bounty days in a row. Only finished games count (streak shields don&apos;t), and one missed day starts the count again. Everyone who makes it shares {fmtG(cat.dailyPlayers.poolG)} equally.</li>
         )}
         {cat.dailyLeaderboard && (
           <li><strong>Daily leaderboard.</strong> Resets every bounty day at {fmtDayTime(dayStarts[0], zone).split(", ").pop()} {label} and ranks players by the XP they earned that day. The top 3 each day are shown as daily winners: recognition only, no separate prize.</li>
@@ -208,7 +198,7 @@ function VerifiedBadge({ v }: { v: boolean | null }) {
   return <span className={`bounty-badge bounty-badge--${v === false ? "no" : "unknown"}`}>{v === false ? "Not GoodDollar verified" : "Verification pending"}</span>;
 }
 
-export function ShoppersList({ cats, price }: { cats: PublicCategories; price: GdPrice | null | undefined }) {
+export function ShoppersList({ cats }: { cats: PublicCategories }) {
   const s = cats.shoppers;
   if (!s) return null;
   const shown = s.players.slice(0, LIST_MAX);
@@ -216,8 +206,7 @@ export function ShoppersList({ cats, price }: { cats: PublicCategories; price: G
     <div className="bounty-cat">
       <h3 className="bounty-card__section-title">Shoppers: {s.minPurchases}+ purchases</h3>
       <p className="bounty-cat__summary">
-        {s.qualifiers === 0 ? `No one has reached ${s.minPurchases} purchases yet.` : `${s.qualifiers} player${s.qualifiers === 1 ? "" : "s"} qualified so far: ${fmtUsdShare(s.shareUsd ?? 0)} each`}
-        {s.qualifiers > 0 && price ? ` (≈ ${fmtG(gForUsd(s.shareUsd ?? 0, price.usdPerG))})` : ""}
+        {s.qualifiers === 0 ? `No one has reached ${s.minPurchases} purchases yet.` : `${s.qualifiers} player${s.qualifiers === 1 ? "" : "s"} qualified so far: ${fmtG(s.shareG ?? 0)} each`}
         {s.qualifiers > 0 ? "." : ""}
       </p>
       {shown.length > 0 && (
@@ -240,7 +229,7 @@ export function ShoppersList({ cats, price }: { cats: PublicCategories; price: G
   );
 }
 
-export function DailyPlayersList({ cats, price }: { cats: PublicCategories; price: GdPrice | null | undefined }) {
+export function DailyPlayersList({ cats }: { cats: PublicCategories }) {
   const d = cats.dailyPlayers;
   if (!d) return null;
   const totalDays = cats.dayStarts.length - 1;
@@ -249,8 +238,7 @@ export function DailyPlayersList({ cats, price }: { cats: PublicCategories; pric
     <div className="bounty-cat">
       <h3 className="bounty-card__section-title">Daily players: {d.consecutiveDays} days in a row</h3>
       <p className="bounty-cat__summary">
-        {d.qualifiers === 0 ? `No one has played ${d.consecutiveDays} days in a row yet.` : `${d.qualifiers} player${d.qualifiers === 1 ? "" : "s"} qualified so far: ${fmtUsdShare(d.shareUsd ?? 0)} each`}
-        {d.qualifiers > 0 && price ? ` (≈ ${fmtG(gForUsd(d.shareUsd ?? 0, price.usdPerG))})` : ""}
+        {d.qualifiers === 0 ? `No one has played ${d.consecutiveDays} days in a row yet.` : `${d.qualifiers} player${d.qualifiers === 1 ? "" : "s"} qualified so far: ${fmtG(d.shareG ?? 0)} each`}
         {d.qualifiers > 0 ? "." : ""}
       </p>
       {shown.length > 0 && (

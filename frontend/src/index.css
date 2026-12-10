@@ -5387,7 +5387,7 @@ html.light-mode .profile2__link { background: var(--surface-2); }
 /* ── Bounties with categories: prizes in $ and G$, rules, progress, daily board ── */
 .bounty-cat-prizes .bounty-prizes__table { max-width: 560px; }
 .bounty-cat-prizes .bounty-prizes__table tbody th { width: auto; font-family: inherit; font-weight: 600; }
-.bounty-cat-prizes .bounty-prizes__table td:last-child { color: var(--text-muted); white-space: nowrap; }
+.bounty-cat-prizes .bounty-prizes__table td:last-child { white-space: nowrap; }
 .bounty-rules__list { margin: 0; padding-left: 18px; display: grid; gap: 8px; line-height: 1.5; }
 .bounty-rules__list strong { color: var(--text); }
 .bounty-rules__days { margin-top: 12px; font-size: 0.88rem; }

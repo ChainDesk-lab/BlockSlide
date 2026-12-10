@@ -169,7 +169,6 @@ describe("the report-only Content-Security-Policy", () => {
       "https://metamask.app.link",   // MetaMask deep link (a page navigation)
       "https://cloud.reown.com",     // named in a console message
       "https://api.telegram.org",    // server only (src/lib/notify.ts)
-      "https://pro-api.coinmarketcap.com", // server only (src/lib/gdPrice.ts, behind /api/gd-price)
     ]);
     const root = join(__dirname, "../..");
     const files = (dir: string): string[] => readdirSync(join(root, dir), { withFileTypes: true }).flatMap((e) =>

@@ -9,7 +9,7 @@
  * - Daily top 3: each bounty day's first three (recognition only, no prize).
  */
 import type { BountyCategories, PrizePlace } from "../config/bounties";
-import { dailyBoard, equalShareUsd, longestRun, type PlayerActivity } from "./bountyActivity";
+import { dailyBoard, equalShare, longestRun, type PlayerActivity } from "./bountyActivity";
 import type { CeloSender, WalletFunding } from "./funding";
 
 export interface ExportRow {
@@ -22,7 +22,8 @@ export interface ExportRow {
   purchases: number | null;
   bestRun: number | null;
   playDays: string | null;
-  prizeUsd: number | null;
+  /** The prize in G$ (fixed for the Top 5; an equal share, to 0.01 G$, for the pools). */
+  prizeG: number | null;
   verifiedAtEnd: boolean | null;
   note: string;
 }
@@ -59,32 +60,32 @@ export function finalLists(input: ExportInput): ExportRow[] {
     const tied = ranked.some((q) => q.id !== p.id && totalXp(q) === xp);
     rows.push({
       category: "top5", day: null, place: i + 1, ...base(p.id), xp: xp.toString(), purchases: null, bestRun: null, playDays: null,
-      prizeUsd: prizeTable.find((x) => x.place === i + 1)?.usd ?? null,
+      prizeG: prizeTable.find((x) => x.place === i + 1)?.g ?? null,
       note: tied ? "exact XP tie: check the order on the race leaderboard (it breaks ties by first-seen time)" : "",
     });
   });
 
   if (cat.shoppers) {
-    const min = cat.shoppers.minPurchases, pool = cat.shoppers.poolUsd;
+    const min = cat.shoppers.minPurchases, pool = cat.shoppers.poolG;
     const q = [...players.values()]
       .filter((p) => ok(p.id) && p.purchases >= min)
       .sort((a, b) => b.purchases - a.purchases || (a.id < b.id ? -1 : 1));
-    const share = equalShareUsd(pool, q.length);
+    const share = equalShare(pool, q.length);
     q.forEach((p, i) => rows.push({
       category: "shoppers", day: null, place: i + 1, ...base(p.id), xp: null, purchases: p.purchases, bestRun: null, playDays: null,
-      prizeUsd: share, note: `${p.purchases} paid purchase transactions (${min} needed); $${pool} shared by ${q.length}`,
+      prizeG: share, note: `${p.purchases} paid purchase transactions (${min} needed); ${pool} G$ shared by ${q.length}`,
     }));
   }
 
   if (cat.dailyPlayers) {
-    const need = cat.dailyPlayers.consecutiveDays, pool = cat.dailyPlayers.poolUsd;
+    const need = cat.dailyPlayers.consecutiveDays, pool = cat.dailyPlayers.poolG;
     const q = [...players.values()]
       .filter((p) => ok(p.id) && longestRun(p.playDays) >= need)
       .sort((a, b) => longestRun(b.playDays) - longestRun(a.playDays) || (a.id < b.id ? -1 : 1));
-    const share = equalShareUsd(pool, q.length);
+    const share = equalShare(pool, q.length);
     q.forEach((p, i) => rows.push({
       category: "daily_players", day: null, place: i + 1, ...base(p.id), xp: null, purchases: null, bestRun: longestRun(p.playDays),
-      playDays: p.playDays.join(" "), prizeUsd: share, note: `$${pool} shared by ${q.length}`,
+      playDays: p.playDays.join(" "), prizeG: share, note: `${pool} G$ shared by ${q.length}`,
     }));
   }
 
@@ -92,7 +93,7 @@ export function finalLists(input: ExportInput): ExportRow[] {
     for (let d = 1; d <= input.days; d++) {
       dailyBoard(players.values(), d, ok).slice(0, 3).forEach((r) => rows.push({
         category: "daily_top3", day: d, place: r.rank, ...base(r.id), xp: r.xp.toString(), purchases: null, bestRun: null, playDays: null,
-        prizeUsd: null, note: "recognition only",
+        prizeG: null, note: "recognition only",
       }));
     }
   }
@@ -101,7 +102,7 @@ export function finalLists(input: ExportInput): ExportRow[] {
 
 const CSV_COLUMNS: Array<[keyof ExportRow, string]> = [
   ["category", "category"], ["day", "day"], ["place", "place"], ["wallet", "wallet"], ["username", "username"], ["xp", "xp"],
-  ["purchases", "purchases"], ["bestRun", "best_run"], ["playDays", "play_days"], ["prizeUsd", "prize_usd"],
+  ["purchases", "purchases"], ["bestRun", "best_run"], ["playDays", "play_days"], ["prizeG", "prize_g"],
   ["verifiedAtEnd", "verified_at_end"], ["note", "note"],
 ];
 
