@@ -1,0 +1,20 @@
+{
+  "name": "Reached 512",
+  "description": "Reached the 512 tile in BlockSlide. Soulbound: it stays with the wallet that claimed it and can't be transferred.",
+  "image": "https://blockslide.app/badges/img/reached-512.png",
+  "external_url": "https://blockslide.app",
+  "attributes": [
+    {
+      "trait_type": "Badge",
+      "value": "Reached 512"
+    },
+    {
+      "trait_type": "Rule",
+      "value": "Game2048 bestTile of 512 or more"
+    },
+    {
+      "trait_type": "Soulbound",
+      "value": "Yes"
+    }
+  ]
+}

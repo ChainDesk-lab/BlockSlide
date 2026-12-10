@@ -13,6 +13,8 @@ import { InviteCard, ProfileHeader, ProfileLayout, ProfileStat, RunHistoryCard }
 import { SOLVE_TIME_STAT, countStat, inviteNote, rankStat } from "../../../src/lib/profileState";
 import { useInviteCounts, useMyInvitees, useRequestPayout, type InviteCounts } from "../../../src/hooks/useReferrals";
 import ReferralRewards from "../../../src/components/ReferralRewards";
+import { BadgesCard } from "../../../src/components/BadgesCard";
+import { useBadges } from "../../../src/hooks/useBadges";
 import { useGLedger, useLiveGBalance } from "../../../src/hooks/useGLedger";
 import { formatG, playerCards } from "../../../src/lib/ledger/display";
 import { resolveIdentifier, isAddress } from "../../../src/lib/profileUtils";
@@ -233,6 +235,8 @@ export default function ProfileView({ identifier }: { identifier: string }) {
         />
       </div>
 
+      <ProfileBadges address={profileAddress} isOwn={!!isOwnProfile} />
+
       <div className={`profile2__body ${isOwnProfile ? "" : "profile2__body--single"}`}>
         <RunHistoryCard />
         {isOwnProfile && (
@@ -251,6 +255,22 @@ export default function ProfileView({ identifier }: { identifier: string }) {
 
       {editing && isOwnProfile && <UsernameModal onClose={closeEditor} />}
     </ProfileLayout>
+  );
+}
+
+/** The Badges section; renders nothing until the badges contract is configured (BADGES_ADDRESS). */
+function ProfileBadges({ address, isOwn }: { address: string; isOwn: boolean }) {
+  const badges = useBadges(address, isOwn);
+  if (!badges.enabled) return null;
+  return (
+    <BadgesCard
+      tiles={badges.tiles}
+      canClaim={badges.canClaim}
+      pending={badges.pending}
+      error={badges.error}
+      claimed={badges.claimed}
+      onClaim={badges.claim}
+    />
   );
 }
 

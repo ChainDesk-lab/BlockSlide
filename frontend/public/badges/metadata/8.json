@@ -1,0 +1,20 @@
+{
+  "name": "First UBI Contribution",
+  "description": "Made a BlockSlide Shop purchase that sent 5% to GoodDollar UBI. Soulbound: it stays with the wallet that claimed it and can't be transferred.",
+  "image": "https://blockslide.app/badges/img/ubi-contribution.png",
+  "external_url": "https://blockslide.app",
+  "attributes": [
+    {
+      "trait_type": "Badge",
+      "value": "First UBI Contribution"
+    },
+    {
+      "trait_type": "Rule",
+      "value": "A UbiContribution from this wallet, on the contributor list the team Safe publishes"
+    },
+    {
+      "trait_type": "Soulbound",
+      "value": "Yes"
+    }
+  ]
+}

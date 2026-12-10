@@ -1,0 +1,449 @@
+{
+  "kind": "race",
+  "raceId": 4,
+  "bountyId": "bounty-4",
+  "title": "Season 5 Leaderboard Race",
+  "builtAt": "2026-12-10T14:31:11.421Z",
+  "rule": "Top 10 by race XP among players GoodDollar-verified at the race's final block, excluding team wallets, from the race's final standings",
+  "standings": {
+    "startBlock": "83361641",
+    "endBlock": "83793641",
+    "players": 214,
+    "siteCheck": "3 published winners match (place and XP)"
+  },
+  "verification": {
+    "atBlock": "83793641",
+    "rpcs": [
+      "https://forno.celo.org",
+      "https://rpc.ankr.com/celo"
+    ]
+  },
+  "paidWinnersCheck": {
+    "winners": 3,
+    "match": false,
+    "places": [
+      {
+        "place": 1,
+        "paidWinner": "0x00C8279d4B7289b386b60B516151aD54c0cb26C7",
+        "paidWinnerName": "1234",
+        "listed": "0x00C8279d4B7289b386b60B516151aD54c0cb26C7",
+        "listedName": "1234",
+        "match": true
+      },
+      {
+        "place": 2,
+        "paidWinner": "0xD8BC8BD910E2D0b260e34bD9cD0870a80e53D247",
+        "paidWinnerName": "Boloooo",
+        "listed": "0x2287BB8c72A14955C86c107Dcbb3E8b8a33056f4",
+        "listedName": "Champee_01",
+        "match": false
+      },
+      {
+        "place": 3,
+        "paidWinner": "0xF0CEe28C693E945129FdB2c32C90Ac567aA4F781",
+        "paidWinnerName": "xthehacker",
+        "listed": "0xD8BC8BD910E2D0b260e34bD9cD0870a80e53D247",
+        "listedName": "Boloooo",
+        "match": false
+      }
+    ]
+  },
+  "teamWallets": [
+    "0x6816e23a509a0c8ba9c5877ca5209574e7e5e112",
+    "0xcb6f72152db12546b21ef0dd5f614ca532531838",
+    "0x53c12c3f238f41a57282579ac659a1741375c773",
+    "0xa536044ef08e59846ecc4f94751364f66cc10c9a",
+    "0x0c9a19a1a70cf2de67f8fab745c257d2f5fdbc18",
+    "0x17e3d36ec33847c564d7b00fe616cf41309eb6f8"
+  ],
+  "wallets": [
+    "0x00C8279d4B7289b386b60B516151aD54c0cb26C7",
+    "0x2287BB8c72A14955C86c107Dcbb3E8b8a33056f4",
+    "0xD8BC8BD910E2D0b260e34bD9cD0870a80e53D247",
+    "0xF0CEe28C693E945129FdB2c32C90Ac567aA4F781",
+    "0xCd606a9b8f7425C47f5Bb76deD917BBbA03d778c",
+    "0xAA5E2B37666aFca1B6aAC7b108A9BdECAA44DFe8",
+    "0x613E0cc1F9B4A3E943949352EA2533172ee0B65c",
+    "0xfF19D7DBe14C0f4f728F3100c565cd3366FDC575",
+    "0x3255C0937EC3f543446E28b798549BF60A03E535",
+    "0xBCf65f380a1F6948AD831A4f321c5Aeb6995970A"
+  ],
+  "listed": [
+    {
+      "rank": 1,
+      "wallet": "0x00C8279d4B7289b386b60B516151aD54c0cb26C7",
+      "username": "1234",
+      "raceXp": "492365",
+      "verified": true
+    },
+    {
+      "rank": 2,
+      "wallet": "0x2287BB8c72A14955C86c107Dcbb3E8b8a33056f4",
+      "username": "Champee_01",
+      "raceXp": "313090",
+      "verified": true
+    },
+    {
+      "rank": 3,
+      "wallet": "0xD8BC8BD910E2D0b260e34bD9cD0870a80e53D247",
+      "username": "Boloooo",
+      "raceXp": "298835",
+      "verified": true
+    },
+    {
+      "rank": 4,
+      "wallet": "0xF0CEe28C693E945129FdB2c32C90Ac567aA4F781",
+      "username": "xthehacker",
+      "raceXp": "295948",
+      "verified": true
+    },
+    {
+      "rank": 5,
+      "wallet": "0xCd606a9b8f7425C47f5Bb76deD917BBbA03d778c",
+      "username": "Nazy",
+      "raceXp": "147565",
+      "verified": true
+    },
+    {
+      "rank": 6,
+      "wallet": "0xAA5E2B37666aFca1B6aAC7b108A9BdECAA44DFe8",
+      "username": "Tems",
+      "raceXp": "53630",
+      "verified": true
+    },
+    {
+      "rank": 12,
+      "wallet": "0x613E0cc1F9B4A3E943949352EA2533172ee0B65c",
+      "username": "Spice23",
+      "raceXp": "3280",
+      "verified": true
+    },
+    {
+      "rank": 25,
+      "wallet": "0xfF19D7DBe14C0f4f728F3100c565cd3366FDC575",
+      "username": "Fresh_47",
+      "raceXp": "1280",
+      "verified": true
+    },
+    {
+      "rank": 38,
+      "wallet": "0x3255C0937EC3f543446E28b798549BF60A03E535",
+      "username": "Jo_Ed",
+      "raceXp": "1145",
+      "verified": true
+    },
+    {
+      "rank": 48,
+      "wallet": "0xBCf65f380a1F6948AD831A4f321c5Aeb6995970A",
+      "username": "landlord893",
+      "raceXp": "1090",
+      "verified": true
+    }
+  ],
+  "skipped": [
+    {
+      "rank": 7,
+      "wallet": "0xcb6f72152DB12546b21ef0dD5F614Ca532531838",
+      "username": "Soso",
+      "raceXp": "17390",
+      "verified": null,
+      "reason": "team wallet"
+    },
+    {
+      "rank": 8,
+      "wallet": "0x692B73866cc6073386e515003515aD6C1D37fb6c",
+      "username": "TEN10",
+      "raceXp": "16015",
+      "verified": false,
+      "reason": "not GoodDollar-verified"
+    },
+    {
+      "rank": 9,
+      "wallet": "0x90E9040fb77098a021d2912fcBA357a9752710F9",
+      "username": null,
+      "raceXp": "6955",
+      "verified": false,
+      "reason": "not GoodDollar-verified"
+    },
+    {
+      "rank": 10,
+      "wallet": "0x8751F9D01d0fee0a8F9Db6A80BcEA27eF4126E3B",
+      "username": "Koso",
+      "raceXp": "4625",
+      "verified": false,
+      "reason": "not GoodDollar-verified"
+    },
+    {
+      "rank": 11,
+      "wallet": "0xc06464e82bD375dB62883096155aaAa6CB522d4E",
+      "username": "Gavi",
+      "raceXp": "4105",
+      "verified": false,
+      "reason": "not GoodDollar-verified"
+    },
+    {
+      "rank": 13,
+      "wallet": "0xC7E606DC7221d341F6f2C132990Fab8031f226fb",
+      "username": "Sophia356",
+      "raceXp": "2395",
+      "verified": false,
+      "reason": "not GoodDollar-verified"
+    },
+    {
+      "rank": 14,
+      "wallet": "0x2CB4C9B4EE67C18e52e9be2B8b013EFCE5A792fD",
+      "username": "Frnce",
+      "raceXp": "2320",
+      "verified": false,
+      "reason": "not GoodDollar-verified"
+    },
+    {
+      "rank": 15,
+      "wallet": "0xc96383d32018d2e9C8C41243317294b88b1F6Ea3",
+      "username": "sammybakoji",
+      "raceXp": "2295",
+      "verified": false,
+      "reason": "not GoodDollar-verified"
+    },
+    {
+      "rank": 16,
+      "wallet": "0x4A22F6A788f59Dd41dD44578b0dd64D2cEa33416",
+      "username": "Yogaqueen",
+      "raceXp": "2275",
+      "verified": false,
+      "reason": "not GoodDollar-verified"
+    },
+    {
+      "rank": 17,
+      "wallet": "0x8b822003428b04c3f70d142aDe72F96F91f40599",
+      "username": "Prince12",
+      "raceXp": "1700",
+      "verified": false,
+      "reason": "not GoodDollar-verified"
+    },
+    {
+      "rank": 18,
+      "wallet": "0x8ea301f4D0525fC88b3ebCa88a03eC1b69DB7616",
+      "username": "Timi",
+      "raceXp": "1560",
+      "verified": false,
+      "reason": "not GoodDollar-verified"
+    },
+    {
+      "rank": 19,
+      "wallet": "0xeBA46130E65B14fE3C475c39E05833D23444BF9A",
+      "username": "Hreee",
+      "raceXp": "1510",
+      "verified": false,
+      "reason": "not GoodDollar-verified"
+    },
+    {
+      "rank": 20,
+      "wallet": "0x06bdd11fd246d84bCa3831485D870D5fbaF94415",
+      "username": "Tolopin",
+      "raceXp": "1490",
+      "verified": false,
+      "reason": "not GoodDollar-verified"
+    },
+    {
+      "rank": 21,
+      "wallet": "0x878a38B80a762D0dC6Cb545a6b249b2BAcD0b89A",
+      "username": "Dextors",
+      "raceXp": "1400",
+      "verified": false,
+      "reason": "not GoodDollar-verified"
+    },
+    {
+      "rank": 22,
+      "wallet": "0xAe6a74Bd3F7e6382415717C0eE4f30184E3684ea",
+      "username": "Yoo207",
+      "raceXp": "1380",
+      "verified": false,
+      "reason": "not GoodDollar-verified"
+    },
+    {
+      "rank": 23,
+      "wallet": "0x50Bf3006E345550D0d5d98296d53a45AF1185023",
+      "username": "Kings",
+      "raceXp": "1375",
+      "verified": false,
+      "reason": "not GoodDollar-verified"
+    },
+    {
+      "rank": 24,
+      "wallet": "0x4B4A3D79A07e7D0DC535F94A5c7d702e6C293747",
+      "username": "Sam1",
+      "raceXp": "1370",
+      "verified": false,
+      "reason": "not GoodDollar-verified"
+    },
+    {
+      "rank": 26,
+      "wallet": "0x2E4CBF0f0Ef6d8Cd5158D2C82F68481aB92229Ab",
+      "username": "Dave235",
+      "raceXp": "1250",
+      "verified": false,
+      "reason": "not GoodDollar-verified"
+    },
+    {
+      "rank": 27,
+      "wallet": "0x91B7d2d53b1aD15b0f221d01C6b417A4eE835fc8",
+      "username": "Tackler",
+      "raceXp": "1205",
+      "verified": false,
+      "reason": "not GoodDollar-verified"
+    },
+    {
+      "rank": 28,
+      "wallet": "0xba2a8C94Dd26eD70A034C5aFdDc2d1d574aed6D4",
+      "username": "Dauda47",
+      "raceXp": "1205",
+      "verified": false,
+      "reason": "not GoodDollar-verified"
+    },
+    {
+      "rank": 29,
+      "wallet": "0x8dF32c4A753c77DD427740F9b0E1CE956fB8f25f",
+      "username": "vee",
+      "raceXp": "1200",
+      "verified": false,
+      "reason": "not GoodDollar-verified"
+    },
+    {
+      "rank": 30,
+      "wallet": "0xE89893Ab2cd41B0e2370B4CB958e16afe7C5fe2e",
+      "username": "Enejo",
+      "raceXp": "1190",
+      "verified": false,
+      "reason": "not GoodDollar-verified"
+    },
+    {
+      "rank": 31,
+      "wallet": "0x3e2e9416AC61B10Ce0465C5D6E06EA350A7B91f1",
+      "username": "Joelpose",
+      "raceXp": "1190",
+      "verified": false,
+      "reason": "not GoodDollar-verified"
+    },
+    {
+      "rank": 32,
+      "wallet": "0x61686201A4572564657D47b38102b2dA95BB8acD",
+      "username": "Tobe",
+      "raceXp": "1180",
+      "verified": false,
+      "reason": "not GoodDollar-verified"
+    },
+    {
+      "rank": 33,
+      "wallet": "0xECdBF80f3390deDFE5cb732099A1a2BEbb4eE989",
+      "username": "Yusufu",
+      "raceXp": "1160",
+      "verified": false,
+      "reason": "not GoodDollar-verified"
+    },
+    {
+      "rank": 34,
+      "wallet": "0xfA0aeb1cAbb6516C4f77ba0E7bc7154f2F0928B4",
+      "username": "Kelvin025",
+      "raceXp": "1155",
+      "verified": false,
+      "reason": "not GoodDollar-verified"
+    },
+    {
+      "rank": 35,
+      "wallet": "0x8C0771E9570DB8AA66ec5FB8eA696ED6107E019f",
+      "username": "Grinc",
+      "raceXp": "1155",
+      "verified": false,
+      "reason": "not GoodDollar-verified"
+    },
+    {
+      "rank": 36,
+      "wallet": "0x6e871F7DB1887E7E84Df5C93b5D0aAa746c4E9EC",
+      "username": "Payday",
+      "raceXp": "1155",
+      "verified": false,
+      "reason": "not GoodDollar-verified"
+    },
+    {
+      "rank": 37,
+      "wallet": "0x5005ECCAB5031375260F6b52A394b21628CD9c09",
+      "username": "Srei",
+      "raceXp": "1145",
+      "verified": false,
+      "reason": "not GoodDollar-verified"
+    },
+    {
+      "rank": 39,
+      "wallet": "0x45021Ea093bB3f95fC612Ec2e9B05E1Da3dB0b8e",
+      "username": "Devy",
+      "raceXp": "1140",
+      "verified": false,
+      "reason": "not GoodDollar-verified"
+    },
+    {
+      "rank": 40,
+      "wallet": "0x43eC293175FebBFcfF896e05024bB5C318E98056",
+      "username": "Dpe",
+      "raceXp": "1130",
+      "verified": false,
+      "reason": "not GoodDollar-verified"
+    },
+    {
+      "rank": 41,
+      "wallet": "0x7A80A08c56a7461E3770FfA5736CE317be659085",
+      "username": "Kelvin003",
+      "raceXp": "1125",
+      "verified": false,
+      "reason": "not GoodDollar-verified"
+    },
+    {
+      "rank": 42,
+      "wallet": "0x05c9adc2Ff5cAfba3A5b4BeB7EFD4C6b30583127",
+      "username": "Salamatu",
+      "raceXp": "1110",
+      "verified": false,
+      "reason": "not GoodDollar-verified"
+    },
+    {
+      "rank": 43,
+      "wallet": "0xEcAFB7eC296cbC3F95E43Ac256c8AbA783C9dB2d",
+      "username": "Privy6",
+      "raceXp": "1110",
+      "verified": false,
+      "reason": "not GoodDollar-verified"
+    },
+    {
+      "rank": 44,
+      "wallet": "0xE9f09858ffe5116102e7fCd12d1bD982acf2Aac1",
+      "username": "Hillary",
+      "raceXp": "1110",
+      "verified": false,
+      "reason": "not GoodDollar-verified"
+    },
+    {
+      "rank": 45,
+      "wallet": "0x1307e7f34b9c30D49C3FA28C2927Ff82d839Fe3a",
+      "username": "Henry5",
+      "raceXp": "1105",
+      "verified": false,
+      "reason": "not GoodDollar-verified"
+    },
+    {
+      "rank": 46,
+      "wallet": "0xDdf59371Bc013142c28d2b33A6c513A183427c30",
+      "username": "Katohhh",
+      "raceXp": "1105",
+      "verified": false,
+      "reason": "not GoodDollar-verified"
+    },
+    {
+      "rank": 47,
+      "wallet": "0xDa9B8122caAaba4716B7d1a7E2091715C969c8e5",
+      "username": "Dragon",
+      "raceXp": "1100",
+      "verified": false,
+      "reason": "not GoodDollar-verified"
+    }
+  ]
+}
