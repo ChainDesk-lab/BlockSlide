@@ -1,7 +1,8 @@
 /**
- * Races with a top-10 badge (docs/design/ACHIEVEMENT_BADGES.md). Add a race here only once its list is built
- * (scripts/badges/race-root.ts writes public/badges/races/<raceId>.json) and the Safe has set its root:
- * the profile reads the file and offers a claim only when the file's root equals raceRoot(raceId) on-chain.
+ * Races with a top-10 badge (docs/design/ACHIEVEMENT_BADGES.md). Add a race here in the PR that publishes its
+ * reviewed list (scripts/badges/race-root.ts writes public/badges/races/<raceId>.json), before the Safe sets
+ * its root: the profile reads the file and offers a claim only when the file's root equals raceRoot(raceId)
+ * on-chain, so until then the badge shows as not earned.
  *
  * raceId is the number of the bounty in config/bounties.ts ("bounty-4" → 4); the badge id is 1000 + raceId.
  */
@@ -12,7 +13,10 @@ export interface BadgeRace {
   title: string;
 }
 
-export const BADGE_RACES: BadgeRace[] = [];
+export const BADGE_RACES: BadgeRace[] = [
+  // List approved 10 Dec 2026 (release/badges/race-4-list.json): verified at the race's final block 83,793,641.
+  { raceId: 4, bountyId: "bounty-4", title: "Season 5 Leaderboard Race" },
+];
 
 /**
  * Race top 10 = the first ten wallets of the race's final standings (the bounty page's ranking: race XP,

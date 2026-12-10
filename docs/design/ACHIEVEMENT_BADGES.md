@@ -247,6 +247,10 @@ Decided on 10 Dec 2026:
 5. **Race verification at the race's final block,** not when the list is built.
 6. **Team wallets are left out of the UBI list.**
 7. **UBI contributors are added weekly:** one Safe transaction per week that has new contributors.
+   Approved by the product owner on 10 Dec 2026.
+8. **Race 4 (Season 5) list approved as built:** the 10 wallets verified at block 83,793,641, including
+   Champee_01 at place 2. The list is in `release/badges/race-4-list.json` and its root is
+   `0xe32472e4…2b6191`. The Safe sets the root after the badges are deployed.
 
 Earlier design choice, unchanged: **no snapshot path for past streaks.** On-chain state can't prove a
 streak that has already reset, and the full history shows the only wallet affected is the team's own.

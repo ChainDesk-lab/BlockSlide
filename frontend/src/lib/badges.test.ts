@@ -335,11 +335,35 @@ describe("Badges: release state and the files wallets read", () => {
 
   it("stays hidden until the deployed contract is set in a reviewed change", () => {
     expect(BADGES_ADDRESS).toBeNull();
-    expect(BADGE_RACES).toEqual([]);
+    expect(BADGE_RACES.map((r) => r.raceId)).toEqual([4]);
     // No list is published before the Safe has a reviewed one to set.
     expect(existsSync(join(__dirname, "../../public", UBI_LIST_PATH))).toBe(false);
     const view = readFileSync(join(__dirname, "../../app/profile/[identifier]/ProfileView.tsx"), "utf8");
     expect(view).toContain("if (!badges.enabled) return null;");
+  });
+
+  it("Season 5 (race 4) publishes exactly the 10 wallets approved on 10 Dec, each with a working proof", () => {
+    const approved = [
+      "0x00C8279d4B7289b386b60B516151aD54c0cb26C7", "0x2287BB8c72A14955C86c107Dcbb3E8b8a33056f4", "0xD8BC8BD910E2D0b260e34bD9cD0870a80e53D247",
+      "0xF0CEe28C693E945129FdB2c32C90Ac567aA4F781", "0xCd606a9b8f7425C47f5Bb76deD917BBbA03d778c", "0xAA5E2B37666aFca1B6aAC7b108A9BdECAA44DFe8",
+      "0x613E0cc1F9B4A3E943949352EA2533172ee0B65c", "0xfF19D7DBe14C0f4f728F3100c565cd3366FDC575", "0x3255C0937EC3f543446E28b798549BF60A03E535",
+      "0xBCf65f380a1F6948AD831A4f321c5Aeb6995970A",
+    ];
+    const file = parseRaceProofFile(JSON.parse(readFileSync(join(pub, "races/4.json"), "utf8")), 4)!;
+    expect(file).not.toBeNull();
+    expect(file.root).toBe("0xe32472e45b9f255a50a04f9470b0f013551940450d81fac12a8ba8f79c2b6191");
+    expect(Object.keys(file.proofs).sort()).toEqual([...approved].sort());
+    for (const w of approved) expect(proofReachesRoot(4, w as Hex, file.proofs[w], file.root)).toBe(true);
+    // The reviewed list the root was built from is committed as the record, with the same wallets.
+    const list = JSON.parse(readFileSync(join(__dirname, "../../../release/badges/race-4-list.json"), "utf8"));
+    expect(list.verification.atBlock).toBe("83793641");
+    expect([...list.wallets].sort()).toEqual([...approved].sort());
+    // Every configured race has a well-formed published file whose title matches.
+    for (const race of BADGE_RACES) {
+      const f = parseRaceProofFile(JSON.parse(readFileSync(join(pub, `races/${race.raceId}.json`), "utf8")), race.raceId);
+      expect(f?.title).toBe(race.title);
+      expect(existsSync(join(pub, `metadata/${raceBadgeId(race.raceId)}.json`))).toBe(true);
+    }
   });
 
   /** Width and height from a PNG's IHDR chunk; null if the file isn't a PNG. */

@@ -136,6 +136,11 @@ The list is the top 10 by race XP among players who were GoodDollar-verified at 
 excluding team and admin wallets, from the race's confirmed final standings (decided 9 Dec 2026; verification
 at the final block decided 10 Dec 2026). The Safe sets a root only after you have reviewed the list.
 
+**Season 5 (race 4): steps 1–3 are done in this PR.** The list was approved on 10 Dec 2026 and is
+committed as `release/badges/race-4-list.json`. The proof file `frontend/public/badges/races/4.json`,
+`metadata/1004.json` and the `BADGE_RACES` entry are also in this PR. After the badges are deployed, start
+at step 4. The transaction is prepared below ("Prepared Safe transaction: race 4 root").
+
 1. **Build the list for review** (read-only):
    ```bash
    cd frontend
@@ -181,6 +186,25 @@ at the final block decided 10 Dec 2026). The Safe sets a root only after you hav
    - the root on-chain equals the published file;
    - `1004.json` is served;
    - every listed wallet can claim (simulated from that wallet).
+
+### Prepared Safe transaction: race 4 root
+
+The Safe file is made only after the deployment (step 4), because it needs the `BlockSlideBadges` address
+and the Safe's nonce at that time. Everything else is fixed by the approved list, so signers can compare
+against these values now:
+
+| | Value |
+|---|---|
+| Call | `setRaceRoot(4, root)` on `BlockSlideBadges` (`to` = the deployed address; value 0) |
+| Root | `0xe32472e45b9f255a50a04f9470b0f013551940450d81fac12a8ba8f79c2b6191` |
+| Calldata | `0xffe5d3fb0000000000000000000000000000000000000000000000000000000000000004e32472e45b9f255a50a04f9470b0f013551940450d81fac12a8ba8f79c2b6191` |
+| Wallets (10) | 1234 `0x00C8…26C7`, Champee_01 `0x2287…56f4`, Boloooo `0xD8BC…D247`, xthehacker `0xF0CE…F781`, Nazy `0xCd60…778c`, Tems `0xAA5E…DFe8`, Spice23 `0x613E…B65c`, Fresh_47 `0xfF19…C575`, Jo_Ed `0x3255…E535`, landlord893 `0xBCf6…970A` |
+| Checked 10 Dec 2026 | All 10 proofs reach the root, recomputed outside the repo's builder. On a local chain all 10 wallets claimed badge 1004 against this root, and an unlisted wallet was refused. `badges.test.ts` pins the root and the 10 wallets. |
+
+After the deployment:
+1. Run step 4 with `BADGES=<deployed address> RACE=4`.
+2. The printed `data` must equal the calldata above, and the printed root the root above.
+3. Then continue with steps 5–6.
 
 To fix a wrong list: rebuild with `FORCE=1`, merge, and make a new `set-race-root` file. Wallets that already
 claimed keep their badge.
@@ -268,7 +292,7 @@ badge).
 | `STEP=deploy` check | |
 | Celoscan / Blockscout / Sourcify | |
 | `BADGES_ADDRESS` PR | |
-| Race 4: list reviewed by / root / Safe tx | |
+| Race 4: list reviewed by / root / Safe tx | approved by the product owner 10 Dec 2026 / `0xe324…6191` / |
 
 ### UBI contributor rounds (one row per week with new contributors)
 

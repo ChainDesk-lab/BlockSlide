@@ -1,0 +1,24 @@
+{
+  "name": "Race Top 10 · Season 5 Leaderboard Race",
+  "description": "Finished in the top 10 of the BlockSlide Season 5 Leaderboard Race. Soulbound: it can't be transferred.",
+  "image": "https://blockslide.app/badges/img/race-top-10.png",
+  "external_url": "https://blockslide.app",
+  "attributes": [
+    {
+      "trait_type": "Badge",
+      "value": "Race Top 10"
+    },
+    {
+      "trait_type": "Race",
+      "value": "Season 5 Leaderboard Race"
+    },
+    {
+      "trait_type": "Race id",
+      "value": 4
+    },
+    {
+      "trait_type": "Soulbound",
+      "value": "Yes"
+    }
+  ]
+}
