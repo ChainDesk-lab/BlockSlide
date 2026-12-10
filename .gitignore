@@ -46,3 +46,10 @@ leaderboard-export.json
 
 # macOS Finder metadata
 .DS_Store
+
+# Foundry output (foundry.toml)
+/out
+/cache_forge
+
+# Rehearsal scratch (scripts/checks/rehearse-xp-conversion.ts removes it; ignored in case a run is killed)
+/.rehearsal-safe-xp

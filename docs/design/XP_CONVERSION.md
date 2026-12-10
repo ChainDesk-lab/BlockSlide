@@ -1,7 +1,12 @@
 # XP to G$ conversion (Phase 3): design
 
-Status: **design for review. No contract code yet.** Contract code starts only after the weekly G$ budget is
-approved (decision 1 below). Nothing here is deployed.
+Status: **approved 10 Dec 2026; code in this PR, nothing deployed.** The approvals were:
+- option B as a 4-week trial from the game treasury (decision 1);
+- the six recommended defaults (decisions 2–7);
+- a treasury alert.
+
+The contract, tests, fork rehearsal, go-live checks and runbook (`docs/runbooks/XP_CONVERSION_GO_LIVE_RUNBOOK.md`)
+are in this PR. The "Convert XP" profile screen comes in a follow-up PR.
 
 This upgrade of the game proxy `0xD551…ceB6` does three things:
 
@@ -19,9 +24,9 @@ The storage layout stays upgrade-safe: every new variable is appended after the 
 follows the UBI upgrade's pattern (`docs/runbooks/UBI_GO_LIVE_RUNBOOK.md`): fork rehearsal, feature parity,
 read-only checks after each step, Safe batch files, and a rollback.
 
-## Decision 1 (blocking): the weekly budget
+## Decision 1: the weekly budget (approved 10 Dec 2026: option B)
 
-**Recommendation: 10,000 G$ a week for a 4-week trial, paid from the game treasury.**
+**Approved: 10,000 G$ a week for a 4-week trial, paid from the game treasury.**
 
 - **Pool:** 10,000 G$ a week, about $1.14 at the rate the team paid Season 5 prizes (8,741 G$ per $1, 28
   Nov 2026).
@@ -131,26 +136,29 @@ MATCH"). The storage-layout check compares the new build's layout with the live 
 | `closeWeek(uint256 week)` | anyone, after the week | Fixes the rate and releases the pool's unused part. Can be done once. |
 | `claimConversion(uint256[] weeks)` | the converter | For each finished week, closes it if needed and pays `convertedXp × rate`. Effects before the transfer (`SafeERC20`, `nonReentrant`): G$ on Celo is a SuperToken. |
 | `setConversionParams(pool, ceiling, minXp, capXp)` | owner (the Safe) | Each value must be within the hard limits. A change of pool or ceiling applies from the next week that opens; minimum and cap apply at once. |
-| Views | anyone | `currentWeek()`, `freeTreasury()` (balance − reserved, floored at 0), `claimable(player, weeks)`, `conversionWeeks(w)`, `supportsXpConversion()` (returns true; the app uses it to detect the upgrade, like `supportsUndoAtSubmit`). |
+| Views | anyone | `currentWeek()`, `weekStart(week)`, `weekRate(week)` (the rate, or the current estimate for an open week), `freeTreasury()` (balance − reserved, floored at 0), `claimable(player, weeks)`, `conversionWeeks(w)`, `convertedXp(w, wallet)`, `personConvertedXp(w, root)`, `supportsXpConversion()` (returns true; the app uses it to detect the upgrade, like `supportsUndoAtSubmit`). |
 
 **Hard limits** (constants, so only another reviewed upgrade can raise them):
 - pool ≤ 1,000,000 G$ a week;
 - ceiling ≤ 1 G$ per XP;
 - cap ≤ 10,000,000 XP.
 
-**Events:**
-- `SpendableXpCredited(player, amount)`;
+**Events** (as built):
+- `SpendableXpCredited(player, amount, total)`;
 - `XpConverted(player, week, xp, root)`;
 - `ConversionWeekOpened(week, pool, ceiling)`;
 - `ConversionWeekClosed(week, totalXp, rate, returned)`;
 - `ConversionClaimed(player, week, xp, amount)`;
 - `ConversionParamsSet(pool, ceiling, minXp, capXp)`.
 
-**Errors:**
+**Errors** (as built):
 - `NotVerifiedHuman` (existing);
 - `BelowMinimum`, `AboveWeeklyCap`, `NotEnoughSpendableXp`;
-- `ConversionOff`, `PoolNotFunded`, `WeekNotOver`;
-- `ParamAboveLimit`, `NotPlayer`.
+- `ConversionOff`, `PoolNotFunded`;
+- `WeekNotOver`, `WeekNotOpen`, `WeekAlreadyClosed`, `NothingToClaim`;
+- `ParamAboveLimit`, `InvalidConversionParams` (ceiling 0, minimum 0, or minimum above a non-zero cap);
+- `AmountAboveFreeTreasury`, `ConversionFundsReserved`;
+- `NotPlayer`.
 
 ### Changes to existing functions
 
@@ -158,7 +166,8 @@ MATCH"). The storage-layout check compares the new build's layout with the live 
 |---|---|---|
 | `_awardXp` | Also credits spendable XP: the game's XP before the boost multiplier (decision 3). | the split |
 | `_sendReward` (milestone rewards) | Pays only from free G$ (balance − reserved). Otherwise it is unchanged: the reward stays unclaimed and pays on a later game. | Reserved pool G$ belongs to converters. |
-| `withdrawTreasury` | Refuses more than the free G$. | Same. The Safe can still change this with an upgrade, but not by accident. |
+| `withdrawTreasury` | Refuses more than the free G$ (`AmountAboveFreeTreasury`). | Same. The Safe can still change this with an upgrade, but not by accident. |
+| `setTokens` | Refuses to change the G$ token while any G$ is reserved (`ConversionFundsReserved`). | Reserved G$ is counted in the current token. |
 | `consumeUndo(address player)` | Reverts `NotPlayer` unless `player == msg.sender`. The signature is unchanged. | Anyone can burn anyone's paid credits today. The app never calls it (`useShop.ts`). |
 
 Everything else is untouched: the game rules, XP earning, streaks, the Shop and its 5% UBI contribution,
@@ -205,11 +214,24 @@ usernames, referrals and the leaderboard.
 
 ## Upgrade and go-live (same pattern as UBI)
 
-Delivered with the code, after decision 1:
-- `scripts/checks/rehearse-xp-conversion.ts` and an extended `feature-parity-fork.ts`;
-- `STEP`s in `scripts/release/check-go-live.ts`;
-- `ACTION`s in `make-safe-batch.ts`;
+Delivered with the code. The UBI scripts stay as they were, so the XP release has its own:
+- `scripts/checks/rehearse-xp-conversion.ts` (in-process, or against a fork node running the runbook's commands);
+- `scripts/checks/feature-parity-xp-conversion.ts` (UBI v3 vs after the upgrade vs after the parameters);
+- `scripts/checks/check-storage-layout.ts`;
+- `scripts/release/check-xp-conversion.ts` (`STEP`s);
+- `scripts/release/make-xp-conversion-safe-batch.ts` (`ACTION`s: upgrade, set-params, stop, pool-off,
+  rollback-upgrade);
+- `scripts/release/xpConversionGoLive.ts` (shared values and the pinned build);
+- `ignition/modules/Game2048XpConversionImpl.ts`;
 - `docs/runbooks/XP_CONVERSION_GO_LIVE_RUNBOOK.md`.
+
+**Treasury alert** (approved 10 Dec), in the frontend:
+- `/api/treasury` serves the balance, reserved and free G$;
+- `/admin/payouts` shows a red warning when free G$ is below `TREASURY_ALERT_G` (default 20,000 G$);
+- an hourly cron, `/api/treasury/check`, sends a Telegram message through the existing `notifyOwner` when it goes
+  low, once a day while low, and on recovery.
+
+It reads `conversionReserved()` only after the upgrade; before it, free G$ is the whole balance.
 
 | Step | Who | Read-only check afterwards |
 |---|---|---|
@@ -229,15 +251,15 @@ Delivered with the code, after decision 1:
   new code; roll back only for a bug in the new code. Storage persists, so upgrading again restores every
   balance and claim.
 
-**Tests**, reported against master's baseline (hardhat 77/0, `--build-profile production`):
-- Foundry fuzz and invariant tests (the 7 invariants above);
-- Hardhat unit tests for every rule, error and event;
-- the storage-slot assertions;
-- `consumeUndo` access;
-- rewards and withdrawals blocked from reserved G$;
-- vitest for the profile card.
+**Tests** (`contracts/Game2048XpConversion.t.sol`, run by Hardhat 3 and by Foundry), against master's baseline of
+77/0 under `--build-profile production`:
+- Foundry invariant tests for the 7 invariants above (256 runs × depth 100);
+- Solidity unit tests for every rule, error and event, including the storage-slot assertions (`vm.load`),
+  `consumeUndo` access, and rewards and withdrawals blocked from reserved G$;
+- reentrancy through a G$ token that calls back during a claim;
+- vitest for the treasury alert. The profile screen's tests come with its PR.
 
-## Other decisions (I'll build with the recommended option unless you say otherwise)
+## Other decisions (all approved as recommended, 10 Dec 2026)
 
 | # | Decision | Recommended | Alternative |
 |---|---|---|---|
