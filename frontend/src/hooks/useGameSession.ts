@@ -12,6 +12,7 @@ import { GAME2048_ABI } from "../lib/abi";
 import { GAME2048_MERGED_ABI } from "../lib/abiMerged";
 import { GAME2048_ADDRESS, TARGET_CHAIN } from "../lib/constants";
 import { GameState, generateSeed } from "../lib/gameLogic";
+import { challengeStartDecision } from "../lib/challenges";
 import { isInsufficientGasError } from "../lib/gasError";
 import { formatCelo, planTransaction, type TxPlan } from "../lib/gasPlan";
 import { classifyTxError } from "../lib/txErrors";
@@ -66,6 +67,9 @@ const seedApiSignal = (): AbortSignal | undefined =>
  * a network error).
  */
 export class PlayerFacingError extends Error {}
+
+const CHALLENGE_BUSY_MESSAGE =
+  "You have a game in progress. Finish and submit it (or wait up to 2 hours for it to expire), then start the challenge.";
 
 export function useGameSession() {
   const address = useContractAddress();
@@ -408,12 +412,15 @@ export function useGameSession() {
     async (
       seedHash: `0x${string}`,
       onSeedReady: (seed: `0x${string}`) => void,
+      knownSeed?: `0x${string}`,
     ): Promise<boolean> => {
       if (!address) return false;
 
-      let candidate: `0x${string}` | null = null;
+      // A challenge game's seed is known from the challenge itself.
+      let candidate: `0x${string}` | null =
+        knownSeed && keccak256(knownSeed) === seedHash ? knownSeed : null;
 
-      try {
+      if (!candidate) try {
         const stored = getUserStorage(address, SESSION_SEED_KEY);
         if (
           stored &&
@@ -460,8 +467,20 @@ export function useGameSession() {
   // onSeedReady is called with the committed seed only after all pre-flight
   // checks pass, so the local game state is always initialised with the seed
   // that actually went on-chain — prevents seed mismatch on submit.
+  // With `options.seed` (a challenge), that seed is committed instead of a fresh one. A live session
+  // on the same seed is resumed; a live session on another seed is left alone and the player is told
+  // to finish it first (lib/challenges.ts challengeStartDecision). A challenge never plays off-chain.
   const startSession = useCallback(
-    async (onSeedReady: (seed: `0x${string}`) => void) => {
+    async (onSeedReady: (seed: `0x${string}`) => void, options?: { seed?: `0x${string}` }) => {
+      const fixedSeed = options?.seed;
+      if (fixedSeed && (!address || !contractDeployed)) {
+        setError("Sign in to play a challenge: the result is recorded on Celo.");
+        return;
+      }
+      if (fixedSeed && isWrongChain) {
+        setError("Switch to Celo to play a challenge.");
+        return;
+      }
       if (!address || !contractDeployed) {
         setError(null);
         setPhase("active");
@@ -494,7 +513,16 @@ export function useGameSession() {
             args: [address],
           }) as { active: boolean; startTime: bigint; seedHash: `0x${string}` } | null;
 
-          if (
+          if (fixedSeed && freshSession) {
+            const decision = challengeStartDecision(freshSession, fixedSeed);
+            if (decision === "busy") {
+              setError(CHALLENGE_BUSY_MESSAGE);
+              return;
+            }
+            if (decision === "resume" && (await tryResumeActiveSession(freshSession.seedHash as `0x${string}`, onSeedReady, fixedSeed))) {
+              return;
+            }
+          } else if (
             freshSession?.active &&
             BigInt(Math.floor(Date.now() / 1000)) <=
               freshSession.startTime + SESSION_TIMEOUT_SECS
@@ -537,7 +565,7 @@ export function useGameSession() {
         return;
       }
 
-      const seed = generateSeed();
+      const seed = fixedSeed ?? generateSeed();
       setError(null);
       setSessionStuck(false);
       pendingActionRef.current = "start";
@@ -580,10 +608,16 @@ export function useGameSession() {
                   functionName: "getSession",
                   args: [address],
                 }) as { active: boolean; startTime: bigint; seedHash: `0x${string}` } | null;
+                if (fixedSeed && fresh && challengeStartDecision(fresh, fixedSeed) === "busy") {
+                  setError(CHALLENGE_BUSY_MESSAGE);
+                  setPhase("idle");
+                  pendingActionRef.current = null;
+                  return;
+                }
                 if (
                   fresh?.active &&
                   BigInt(Math.floor(Date.now() / 1000)) <= fresh.startTime + 2n * 3600n &&
-                  (await tryResumeActiveSession(fresh.seedHash as `0x${string}`, onSeedReady))
+                  (await tryResumeActiveSession(fresh.seedHash as `0x${string}`, onSeedReady, fixedSeed))
                 ) {
                   return;
                 }
