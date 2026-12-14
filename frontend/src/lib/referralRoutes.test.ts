@@ -11,6 +11,10 @@ import type { AddrRow } from "./stats/state";
 import { encodeAbiParameters, encodeEventTopics, erc20Abi } from "viem";
 import { CLAIMED_KEY, PAYOUTS_KEY, REFERRALS_KEY, adminLoginMessage, inviteListMessage, payoutRequestMessage, type PayoutRequest } from "./referrals";
 import { G_DOLLAR_ADDRESS } from "./constants";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { MANUAL_PAYOUT, guardedRedis, runManualPayout, type Exec } from "./manualReferralPayout";
 
 // Well-known Hardhat dev keys: throwaway, never real funds.
 const INVITER = privateKeyToAccount("0x59c6995e998f97a5a0044966f0945389dc9e86dae88c7a8412f4603b6b78690d");
@@ -60,8 +64,11 @@ const txh = (n: number) => "0x" + n.toString(16).padStart(64, "0");
 let verified: Set<string> | null = new Set();
 /** Simulates a slow GoodDollar lookup. */
 let verifyDelayMs = 0;
+/** Every GoodDollar lookup the routes made. */
+let verifyCalls: string[][] = [];
 vi.mock("../../app/api/_lib/verification", () => ({
   getVerifications: async (addrs: string[]) => {
+    verifyCalls.push(addrs);
     if (verifyDelayMs) await new Promise((r) => setTimeout(r, verifyDelayMs));
     return Object.fromEntries(addrs.map((a) => [a.toLowerCase(), verified ? verified.has(a.toLowerCase()) : null]));
   },
@@ -129,6 +136,7 @@ beforeEach(() => {
   strings.clear();
   verified = new Set();
   verifyDelayMs = 0;
+  verifyCalls = [];
   delete process.env.TELEGRAM_BOT_TOKEN;
   delete process.env.TELEGRAM_CHAT_ID;
   receipts.clear();
@@ -457,6 +465,52 @@ describe("the owner's review", () => {
     const r = (await admin("GET")).body.requests[0];
     expect(r.now).toEqual({ eligible: 0, notEligible: 0, unknown: 10 });
     expect(r.invitees.every((i: { eligibleNow: boolean | null }) => i.eligibleNow === null)).toBe(true);
+  });
+
+  it("a manual one-off (scripts/manual-referral-payout.ts) is labelled, not re-checked, and marked paid as usual", async () => {
+    process.env.REFERRALS_EXPORT_SECRET = OWNER_KEY;
+    const list = seedInvitees(12, 4, 2); // most never played or verified: the owner approved paying them all
+    // The script's Redis commands, against this file's fake Redis.
+    const exec: Exec = async ([cmd, key, field, value]) => {
+      if (cmd === "HGETALL") return [...h(key)].flat();
+      if (cmd === "GET") return strings.get(key) ?? null;
+      if (cmd === "HSETNX") return h(key).has(field) ? 0 : (h(key).set(field, value), 1);
+      if (cmd === "HDEL") return Number(h(key).delete(field));
+      throw new Error(cmd);
+    };
+    const backupDir = mkdtempSync(join(tmpdir(), "manual-payout-route-"));
+    try {
+      const { request: created } = await runManualPayout(guardedRedis(exec, () => {}), {
+        apply: true, backupDir, log: () => {},
+        verify: async (a) => Object.fromEntries(a.map((x) => [x, verified?.has(x) ?? false])),
+        config: { inviter: INVITER_ADDR, cutoff: Date.now(), note: MANUAL_PAYOUT.note },
+      });
+      expect(created).toMatchObject({ count: 12, amountG: 31_620, rules: "manual-oneoff-2026-12", status: "pending" });
+      const id = (created as PayoutRequest).id;
+
+      verifyCalls = [];
+      const list1 = await admin("GET");
+      expect(list1.body.pending).toBe(1);
+      const r = list1.body.requests[0];
+      expect(r).toMatchObject({ id, rules: "manual-oneoff-2026-12", note: MANUAL_PAYOUT.note, count: 12, amountG: 31_620, payTo: INVITER_ADDR });
+      expect(r.now).toBeUndefined(); // no eligibility re-check…
+      expect(r.invitees).toEqual(list.map((address) => ({ address, username: null })));
+      expect(verifyCalls.flat()).toEqual([]); // …so its referrals aren't even looked up
+
+      // The player sees it as requested, and can't ask again while it's pending.
+      expect((await requestPayout()).body.error).toBe("pending");
+
+      const tx = payment(txh(7), [{ to: INVITER.address, g: 31_620n }]);
+      expect((await admin("POST", { id, status: "paid", txHash: payment(txh(8), [{ to: INVITER.address, g: 26_350n }]) })).status).toBe(422); // too little
+      const paid = await admin("POST", { id, status: "paid", txHash: tx });
+      expect(paid.body.request).toMatchObject({ status: "paid", txHash: tx, note: MANUAL_PAYOUT.note, rules: "manual-oneoff-2026-12" });
+      expect(list.every((i) => h(CLAIMED_KEY).get(i) === id)).toBe(true); // never payable again
+      const { GET } = await import("../../app/api/referrals/route");
+      const counts = await (await GET(req(`http://localhost/api/referrals?address=${INVITER.address}`))).json();
+      expect(counts.payout).toMatchObject({ pending: null, paid: { count: 12, amountG: 31_620 } });
+    } finally {
+      rmSync(backupDir, { recursive: true, force: true });
+    }
   });
 
   it("decided requests aren't re-checked", async () => {

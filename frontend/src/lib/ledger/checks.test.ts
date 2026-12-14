@@ -116,6 +116,16 @@ describe("checking requests marked paid", () => {
     expect(totalWei(redis)).toBe(3n * AMOUNT);
   });
 
+  it("counts a manual one-off marked paid (scripts/manual-referral-payout.ts) for the inviter, like any other", async () => {
+    const redis = fakeRedis();
+    const p = payments[0];
+    const manual = { ...JSON.parse(request(p)), id: "manual-1", rules: "manual-oneoff-2026-12", note: "Approved by Soso: pre-v2 referrals, all joiners" };
+    await redis.hSet(PAYOUTS_KEY, manual.id, JSON.stringify(manual));
+    expect(await checkReferralPayouts(redis as never, [chain(() => true)] as never, later())).toEqual({ checked: 1, added: 1 });
+    const [entry] = [...redis.h.get(REFERRAL_ENTRIES)!.values()].map((v) => JSON.parse(v));
+    expect(entry).toMatchObject({ kind: "referral", player: p.inviter, to: p.inviter, wei: AMOUNT.toString(), tx: p.tx });
+  });
+
   it("checks again a request settled under the old owner-wallet rule, or not readable yet", async () => {
     const redis = fakeRedis();
     for (const p of payments) await redis.hSet(PAYOUTS_KEY, p.id, request(p));

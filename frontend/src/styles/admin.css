@@ -53,6 +53,10 @@
 .admin__addr { font-size: 0.82rem; color: var(--accent-cyan); overflow-wrap: anywhere; }
 .admin__tag { font-size: 0.72rem; color: var(--text-muted); border: 1px solid var(--border); border-radius: 999px; padding: 2px 8px; }
 .admin__tag--warn { color: var(--tone-warning, #B45309); border-color: color-mix(in srgb, var(--tone-warning, #B45309) 45%, var(--border)); }
+.admin__tag--manual { color: var(--tone-info, #1D4ED8); border-color: color-mix(in srgb, var(--tone-info, #1D4ED8) 45%, var(--border)); font-weight: 600; }
+.admin__manual { display: grid; gap: 4px; margin: 8px 0; padding: 8px 10px; border: 1px dashed var(--border); border-radius: 8px; }
+.admin__manual .admin__tag { justify-self: start; }
+.admin__manual-note { margin: 0; font-weight: 600; }
 .admin__counts { margin: 0; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
 .admin__counts > div { background: var(--bg); border: 1px solid var(--border); border-radius: 10px; padding: 8px 10px; }
 .admin__counts dt { font-size: 0.66rem; font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase; color: var(--text-muted); }

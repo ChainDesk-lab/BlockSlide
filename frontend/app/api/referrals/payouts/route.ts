@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getRedis } from "../../_lib/redis";
-import { RULES_VERSION, eligibleNow, normalizeAddress, recheckSummary, type PayoutRequest, type ReferralCheck } from "../../../../src/lib/referrals";
+import { RULES_VERSION, eligibleNow, isManualOneOff, normalizeAddress, recheckSummary, type PayoutRequest, type ReferralCheck } from "../../../../src/lib/referrals";
 import {
   allReferrals, claimInvitees, getPayout, payoutRequests, playedFn, progressFn, registryUsernames, releaseInvitees, savePayout,
   sessionLog, verificationWithin, walletActivity, withLock,
@@ -16,7 +16,8 @@ import { checkPayment, paymentProblem } from "../../../../src/lib/payoutVerify";
  *      (`now`), read at load time, next to the counts saved when the player asked (`snapshot`).
  *      A request made under the current referral rules (`rules`) is re-checked on them too: each
  *      referral's games and days since 48 hours after joining (`qualified`). Older requests keep
- *      the played-and-verified check they were made under.
+ *      the played-and-verified check they were made under. A manual one-off (MANUAL_ONEOFF_RULES,
+ *      made by scripts/manual-referral-payout.ts with the owner's approval) isn't re-checked at all.
  *      Who funded the referrals' wallets is checked separately (./funding/route.ts).
  * POST /api/referrals/payouts { id, status, txHash?, note? }
  *      status "paid": needs the payment transaction. It is checked on Celo (lib/payoutVerify.ts):
@@ -50,7 +51,8 @@ export async function GET(request: NextRequest) {
 
   // A pending request's referrals are re-checked on every load, so an admin sees any that have
   // stopped being verified (or whose activity can't be read) since the player asked.
-  const pendingInvitees = [...new Set(requests.filter((r) => r.status === "pending").flatMap((r) => r.invitees))];
+  const recheck = (r: PayoutRequest) => r.status === "pending" && !isManualOneOff(r);
+  const pendingInvitees = [...new Set(requests.filter(recheck).flatMap((r) => r.invitees))];
   const [activity, log, records, verification] = await Promise.all([
     walletActivity(),
     sessionLog(),
@@ -68,7 +70,7 @@ export async function GET(request: NextRequest) {
 
   return json({
     requests: requests.map((r) => {
-      if (r.status !== "pending") {
+      if (!recheck(r)) {
         return { ...r, inviterUsername: names[r.inviter] ?? null, invitees: r.invitees.map((i) => ({ address: i, username: names[i] ?? null })) };
       }
       const checks = r.invitees.map((i) => ({ address: i, username: names[i] ?? null, ...checkOf(i, r.rules === RULES_VERSION) }));
