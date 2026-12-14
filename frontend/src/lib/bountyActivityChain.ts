@@ -84,7 +84,9 @@ export async function bountyActivity(client: PublicClient, bountyId: string, fro
   let s = scans.get(bountyId);
   if (!s || s.fromBlock !== fromBlock) s = { fromBlock, scannedTo: fromBlock - 1n, seen: new Map() };
   if (store && s.scannedTo < toBlock) {
-    try { s = merge(s, decodeActivity(await store.load(key), fromBlock)); } catch { /* memory only */ }
+    // A failed read must not fall back to this instance's memory alone: that copy can be behind the saved
+    // progress (another instance keeps it), and counts from it would be served as current. Fail the request.
+    s = merge(s, decodeActivity(await store.load(key), fromBlock));
   }
   scans.set(bountyId, s);
   const before = s.scannedTo;

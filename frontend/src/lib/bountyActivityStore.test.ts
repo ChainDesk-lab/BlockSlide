@@ -82,3 +82,12 @@ describe("a saved v1 scan is bucketed by real block boundaries", () => {
     expect(players.get(PLAYER)!.xpByDay.slice(0, 3)).toEqual([10n, 20n, 30n]);
   });
 });
+
+describe("a failed saved-scan read fails the request", () => {
+  it("rejects instead of counting from this instance's memory alone", async () => {
+    const store = { load: async () => { throw new Error("redis down"); }, save: async () => {} } as unknown as ScanStore;
+    const calls = { n: 0 };
+    await expect(bountyActivity(emptyChain(calls), "bounty-5-read-fail", FROM, TO, store)).rejects.toThrow("redis down");
+    expect(calls.n).toBe(0); // it did not go on to count from the chain
+  });
+});
