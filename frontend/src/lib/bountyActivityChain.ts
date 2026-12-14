@@ -26,7 +26,14 @@ const KIND_CODE: Record<ActivityKind, number> = { score: 0, xp: 1, purchase: 2 }
 const CODE_KIND: ActivityKind[] = ["score", "xp", "purchase"];
 /** Saved form: entries as [key, block, player, kind, amount, tx]. */
 interface Saved { v: 1; fromBlock: string; scannedTo: string; entries: [string, string, string, number, string, string][] }
-const storeKey = (bountyId: string, fromBlock: bigint) => `bounty:activity-scan:v1:${bountyId}:${fromBlock}`;
+/**
+ * The stored scan's key. v2 (12 Dec 2026): the v1 saves were written by a scan that could stop early or
+ * read a partial window without saying so, and the daily leaderboard showed only day 1. A new key means
+ * the next read rebuilds the whole window from the chain instead of resuming a saved one. v1 entries
+ * are left in Redis, unread.
+ */
+export const STORE_VERSION = "v2";
+export const storeKey = (bountyId: string, fromBlock: bigint) => `bounty:activity-scan:${STORE_VERSION}:${bountyId}:${fromBlock}`;
 
 export function encodeActivity(s: ScanState): string {
   const entries: Saved["entries"] = [];

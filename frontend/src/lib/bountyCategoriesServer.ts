@@ -2,8 +2,9 @@
  * Server side of bounty categories: reads the chain (bountyActivityChain), then builds the public lists
  * (bountyCategories). Shared by /api/bounties/activity and the admin export, so both see the same lists.
  */
-import { createPublicClient, http, type PublicClient } from "viem";
+import { createPublicClient, type PublicClient } from "viem";
 import { celo } from "viem/chains";
+import { bountyTransport } from "./bountyRpc";
 import { bounties, getBountyStatus, isTeamWallet } from "../config/bounties";
 import { getRedis } from "../../app/api/_lib/redis";
 import { dayAt, dayStarts, summarize, type PlayerActivity } from "./bountyActivity";
@@ -11,9 +12,10 @@ import { boundaryBlocks, bountyActivity, usernamesOf } from "./bountyActivityCha
 import { buildCategories, upcomingCategories, type PublicCategories } from "./bountyCategories";
 import { goodDollarVerification, type ScanStore } from "./bountyEligibilityChain";
 
-const RPC = (process.env.CELO_RPC_URLS ?? "https://forno.celo.org").split(",")[0].trim();
+// Every configured RPC, in order: a node that refuses a request (or a range) hands it to the next one.
+// It used to be the first entry only, with no fallback, so one bad node stalled the whole scan.
 let client: PublicClient | null = null;
-export const bountyRpc = () => (client ??= createPublicClient({ chain: celo, transport: http(RPC, { timeout: 15_000 }) }) as PublicClient);
+export const bountyRpc = () => (client ??= createPublicClient({ chain: celo, transport: bountyTransport(process.env.CELO_RPC_URLS) }) as PublicClient);
 
 const store: ScanStore = {
   async load(key) { const r = await getRedis(); return r ? await r.get(key) : null; },

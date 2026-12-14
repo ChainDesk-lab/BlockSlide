@@ -278,14 +278,12 @@ export default function App() {
   };
 
   const handleSubmit = () => {
-    if (!state || !seed) {
-      console.log(`[App] handleSubmit early return: state=${!!state}, seed=${!!seed}`);
-      return;
-    }
-    console.log(`[App] handleSubmit with seed=${seed.slice(0, 10)}...`);
+    if (!state) return; // no finished game to submit: the button isn't shown then
+    console.log(`[App] handleSubmit with seed=${seed ? seed.slice(0, 10) + "..." : "missing"}`);
     // Undos are claimed only when Undo is available (switch on, upgraded contract); otherwise none
     // can have been used. The contract rejects a claim above the player's credits and records nothing.
-    submitScore(state, seed as `0x${string}`, undo.available ? undosUsed : 0);
+    // A missing seed is reported by the hook (submitScoreOnce), not dropped here.
+    submitScore(state, (seed as `0x${string}` | null) ?? null, undo.available ? undosUsed : 0);
   };
 
   // Auto-clear stale error messages when the session expires so the user
