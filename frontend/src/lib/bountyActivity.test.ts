@@ -188,6 +188,22 @@ describe("shoppers: paid Shop purchases inside the window", () => {
     ], GAME2048_ADDRESS, 100n, 299n);
     expect(summarize(seen.values(), boundaries).get(A)?.purchases).toBe(3);
   });
+
+  it("every purchase event counts (shield, XP boost, Undo, cosmetic), one per transaction, on the day its block falls in", () => {
+    const boundaries = [100n, 200n, 300n, 400n];
+    const seen = new Map<string, ActivityEntry>();
+    addActivityLogs(seen, [
+      log(PURCHASE_TOPICS[0], A, 110n, `0x${pad(1)}${pad(5n * 10n ** 17n)}`),                    // shield, day 1
+      log(PURCHASE_TOPICS[1], A, 220n, `0x${pad(2)}${pad(1_000)}${pad(15n * 10n ** 17n)}`),       // XP boost 2x, day 2
+      log(PURCHASE_TOPICS[2], A, 250n, `0x${pad(3)}${pad(15n * 10n ** 18n)}`),                     // Undo x3, day 2
+      log(PURCHASE_TOPICS[3], A, 330n, `0x${pad(42)}${pad(5n * 10n ** 18n)}`),                     // cosmetic 42, day 3
+      log(PURCHASE_TOPICS[3], A, 340n, `0x${pad(43)}${pad(0)}`),                                   // free cosmetic: not counted
+      log(PURCHASE_TOPICS[2], A, 150n, `0x${pad(1)}${pad(0)}`),                                    // free Undo claim: not counted
+    ], GAME2048_ADDRESS, 100n, 399n);
+    const p = summarize(seen.values(), boundaries).get(A)!;
+    expect(p.purchases).toBe(4);
+    expect(p.playDays).toEqual([]);
+  });
 });
 
 describe("addActivityLogs", () => {
