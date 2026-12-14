@@ -742,7 +742,14 @@ export function useGameSession() {
   // submitScoreOnce does the work; submitScore (below) guards it so a double
   // tap can't start a second submission while the first is still preparing.
   const submitScoreOnce = useCallback(
-    async (gameState: GameState, seed: `0x${string}`, undosUsed: number = 0) => {
+    async (gameState: GameState, seed: `0x${string}` | null, undosUsed: number = 0) => {
+      // A finished game with no seed in memory used to return here without a word: Submit did nothing.
+      // The seed is kept with the game (useGame), so this means it was lost; say so, and let the seed
+      // recovery path below (storage, IndexedDB, server) decide, by treating the missing seed as a mismatch.
+      if (!seed) {
+        setError("This game's seed isn't in memory. Reload the page and submit again; if it still fails, reconnect your wallet.");
+        return;
+      }
       if (!address) {
         // Bailing out silently left the player tapping Submit with no feedback.
         setError("Wallet disconnected — reconnect to submit your score.");
@@ -1201,7 +1208,7 @@ export function useGameSession() {
   const submitInFlightRef = useRef(false);
   const [submitBusy, setSubmitBusy] = useState(false);
   const submitScore = useCallback(
-    async (gameState: GameState, seed: `0x${string}`, undosUsed: number = 0) => {
+    async (gameState: GameState, seed: `0x${string}` | null, undosUsed: number = 0) => {
       await runExclusive(submitInFlightRef, () => submitScoreOnce(gameState, seed, undosUsed), setSubmitBusy);
     },
     [submitScoreOnce],
