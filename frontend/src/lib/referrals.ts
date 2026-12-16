@@ -76,6 +76,14 @@ export function startedAGame(row: AddrRow | undefined): boolean {
 
 /** The rules requests are checked under. Requests saved without `rules` were made under version 1 (played and verified). */
 export const RULES_VERSION = 2;
+/** When rules version 2 went live: PR #103's Production deployment, 7 Dec 2026 17:29:00 UTC. */
+export const RULES_V2_LIVE_AT = Date.parse("2026-12-07T17:29:00Z");
+/**
+ * `rules` of a payout request an admin created by hand (scripts/manual-referral-payout.ts) instead of
+ * the player requesting it: the owner approved paying its referrals outside the referral rules, so the
+ * admin page shows it as a manual one-off and doesn't re-check its referrals against any rules.
+ */
+export const MANUAL_ONEOFF_RULES = "manual-oneoff-2026-12";
 export const REFERRAL_MIN_GAMES = 3;
 export const REFERRAL_MIN_DAYS = 2;
 export const REFERRAL_WAIT_HOURS = 48;
@@ -249,9 +257,15 @@ export interface PayoutRequest {
   note?: string;
   /** The inviter's counts when they asked. */
   snapshot: { joined: number; played: number; verified: number; eligible: number };
-  /** The rules the request was made under (RULES_VERSION). Absent: version 1, played and verified. */
-  rules?: number;
+  /**
+   * The rules the request was made under (RULES_VERSION). Absent: version 1, played and verified.
+   * MANUAL_ONEOFF_RULES: created by an admin script with the owner's approval, outside the rules.
+   */
+  rules?: number | typeof MANUAL_ONEOFF_RULES;
 }
+
+/** Whether this request is a manual one-off created by an admin (MANUAL_ONEOFF_RULES). */
+export const isManualOneOff = (r: { rules?: unknown }): boolean => r.rules === MANUAL_ONEOFF_RULES;
 
 export const payoutAmountG = (count: number) => count * REFERRAL_REWARD_G;
 
@@ -367,7 +381,7 @@ export function payoutNotification(req: PayoutRequest, username: string | null, 
     `<b>Amount:</b> ${gFmt(req.amountG)} G$ (${req.count} × ${gFmt(req.rewardPerReferralG)} G$)`,
     `<b>Pay to:</b> <code>${req.payTo}</code>${req.payTo === req.inviter ? " (their own wallet)" : " (a different wallet)"}`,
     "",
-    `<b>Referrals:</b> ${s.joined} joined · ${s.played} played · ${s.verified} verified · ${s.eligible} ${req.rules ? "count (verified, 3+ games on 2+ days after 48 h)" : "played and verified"}`,
+    `<b>Referrals:</b> ${s.joined} joined · ${s.played} played · ${s.verified} verified · ${s.eligible} ${isManualOneOff(req) ? "in this manual one-off" : req.rules ? "count (verified, 3+ games on 2+ days after 48 h)" : "played and verified"}`,
     `<b>In this request:</b> ${req.count}`,
     "",
     `Request <code>${req.id}</code> · ${new Date(req.createdAt).toISOString().replace("T", " ").slice(0, 16)} UTC`,

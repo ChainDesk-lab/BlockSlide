@@ -9,7 +9,8 @@ import { useSigner } from "../../../src/hooks/useSigner";
 import { useContractPublicClient } from "../../../src/hooks/useContractData";
 import { isAdminWallet } from "../../../src/config/admins";
 import { G_DOLLAR_ADDRESS } from "../../../src/lib/constants";
-import { REFERRAL_MIN_DAYS, REFERRAL_MIN_GAMES, REFERRAL_WAIT_HOURS, RULES_VERSION, adminLoginMessage } from "../../../src/lib/referrals";
+import { REFERRAL_MIN_DAYS, REFERRAL_MIN_GAMES, REFERRAL_WAIT_HOURS, RULES_VERSION, adminLoginMessage, isManualOneOff } from "../../../src/lib/referrals";
+import { ManualPayoutLabel } from "../../../src/components/ManualPayoutLabel";
 import { isUserRejection } from "../../../src/hooks/useReferrals";
 import { FundingCheck } from "./FundingCheck";
 import { BountyExportPanel } from "./BountyExportPanel";
@@ -40,8 +41,11 @@ interface AdminRequest {
     address: string; username: string | null; played?: boolean | null; verified?: boolean | null; eligibleNow?: boolean | null;
     qualified?: boolean | null; games?: number; days?: number;
   }[];
-  /** The referral rules the request was made under (lib/referrals.ts RULES_VERSION); absent for requests made before rules were versioned. */
-  rules?: number;
+  /**
+   * The referral rules the request was made under (lib/referrals.ts RULES_VERSION); absent for requests made before
+   * rules were versioned; MANUAL_ONEOFF_RULES for a one-off an admin created with the owner's approval (not re-checked).
+   */
+  rules?: number | string;
   /** Pending only: how many referrals are eligible now, not eligible now, and couldn't be checked. */
   now?: { eligible: number; notEligible: number; unknown: number };
   count: number;
@@ -401,6 +405,7 @@ function RequestCard({ r, admin, token, onDecide }: {
   const txOk = /^0x[0-9a-fA-F]{64}$/.test(tx.trim());
   const s = r.snapshot;
   const current = r.rules === RULES_VERSION;
+  const manual = isManualOneOff(r);
   const nameOf = (a: string) => {
     const lower = a.toLowerCase();
     if (lower === r.inviter.toLowerCase()) return `${r.inviterUsername ?? short(r.inviter)} (the referrer)`;
@@ -486,6 +491,8 @@ function RequestCard({ r, admin, token, onDecide }: {
         <span className="admin__muted">{r.count} referrals × {g(r.rewardPerReferralG)} G$</span>
       </div>
 
+      <ManualPayoutLabel rules={r.rules} note={r.note} />
+
       <div className="admin__payto">
         <span className="admin__label">Pay to</span>
         <code className="admin__addr">{r.payTo}</code>
@@ -493,12 +500,12 @@ function RequestCard({ r, admin, token, onDecide }: {
         <span className={`admin__tag ${r.payTo === r.inviter ? "" : "admin__tag--warn"}`}>{r.payTo === r.inviter ? "their own wallet" : "a different wallet"}</span>
       </div>
 
-      <p className="admin__label admin__counts-when">When the player asked</p>
+      <p className="admin__label admin__counts-when">{manual ? "When it was created" : "When the player asked"}</p>
       <dl className="admin__counts">
         <div><dt>Joined</dt><dd>{g(s.joined)}</dd></div>
         <div><dt>Played</dt><dd>{g(s.played)}</dd></div>
         <div><dt>Verified</dt><dd>{g(s.verified)}</dd></div>
-        <div><dt>{current ? "Counted" : "Played + verified"}</dt><dd>{g(s.eligible)}</dd></div>
+        <div><dt>{current ? "Counted" : manual ? "In this payout" : "Played + verified"}</dt><dd>{g(s.eligible)}</dd></div>
       </dl>
 
       {r.now && <RecheckNote now={r.now} count={r.count} rewardG={r.rewardPerReferralG} current={current} />}
@@ -532,7 +539,7 @@ function RequestCard({ r, admin, token, onDecide }: {
           {r.decidedBy && <> by {r.decidedBy === "owner key" ? "the owner key" : short(r.decidedBy)}</>}
           {r.decidedAt ? ` · ${when(r.decidedAt)}` : ""}
           {r.txHash && <> · <a href={`${CELOSCAN}/tx/${r.txHash}`} target="_blank" rel="noopener noreferrer">transaction ↗</a></>}
-          {r.note && <> · {r.note}</>}
+          {r.note && !manual && <> · {r.note}</>}
         </p>
       )}
 
