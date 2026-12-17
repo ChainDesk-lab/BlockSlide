@@ -14,6 +14,7 @@ import Leaderboard from "./components/Leaderboard";
 import SignInModal from "./components/SignInModal";
 import Shop from "./components/Shop";
 import { ComboMeter, LiveStanding, PodiumTeaser, ReadyToClimb, RunStatsBar, SubmitScoreCard, YourStats, useRunTimer } from "./components/PlayPanels";
+import DailyRewardProgress from "./components/DailyRewardProgress";
 import UsernameEditor from "./components/UsernameEditor";
 import UsernameModal from "./components/UsernameModal";
 import FeatureNotification from "./components/FeatureNotification";
@@ -565,6 +566,7 @@ export default function App() {
             </div>
             <aside className="play-layout__side">
               <LiveStanding state={state} active={phase === "active" && !!state && !gameEnded} />
+              <DailyRewardProgress />
               <SubmitScoreCard state={state} ended={!!gameEnded}>
                 <GameControls {...controlProps} part="submit" />
                 {!(controlPhase === "active" && gameEnded) && controlPhase !== "submitting" && controlPhase !== "finalizing" && (

@@ -4907,6 +4907,14 @@ html.light-mode .bottom-nav, html.light-mode .more-sheet { border-color: var(--l
 .submit-card { display: flex; flex-direction: column; gap: 14px; border-color: rgba(255, 255, 255, 0.12); }
 .submit-card__text { color: var(--text-muted); line-height: 1.5; font-size: 0.95rem; }
 .submit-card__text strong { color: var(--text); }
+/* Daily game reward (V7): progress toward the next reward, the pool, and the cap. */
+.daily-reward { display: grid; gap: 0.6rem; }
+.daily-reward__headline { margin: 0; font-weight: 600; color: var(--text); }
+.daily-reward__bar { height: 8px; border-radius: 999px; background: var(--surface-2, rgba(127, 127, 127, 0.2)); overflow: hidden; }
+.daily-reward__bar > span { display: block; height: 100%; background: var(--accent, #2bb673); transition: width 0.3s ease; }
+.daily-reward__pool { margin: 0; color: var(--text-muted); font-size: 0.9rem; }
+.daily-reward__explainer { margin: 0; color: var(--text-muted); font-size: 0.85rem; line-height: 1.5; }
+@media (prefers-reduced-motion: reduce) { .daily-reward__bar > span { transition: none; } }
 .submit-card .controls { margin: 0; width: 100%; flex-direction: column; align-items: stretch; }
 .submit-card .controls:empty { display: none; }
 .submit-card .controls .btn { width: 100%; justify-content: center; padding: 13px 18px; background: var(--brand-500); color: #fff; border: 0; }

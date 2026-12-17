@@ -35,6 +35,8 @@ contract Game2048Test is Test {
         token.mint(address(this), 10_000e18);
         token.approve(address(game), type(uint256).max);
         game.fundTreasury(10_000e18);
+        // Shop revenue goes to the treasury, not the contract (V7). Purchases revert until it is set.
+        game.setTreasury(makeAddr("shopTreasury"));
     }
 
     // ─── Helpers ──────────────────────────────────────────────────────────────

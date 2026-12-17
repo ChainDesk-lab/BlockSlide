@@ -159,6 +159,32 @@ contract Game2048 is Initializable, UUPSUpgradeable, OwnableUpgradeable, Reentra
     // Cosmetics ownership: player => (itemId => owned)
     mapping(address => mapping(uint256 => bool)) public cosmeticsOwned;
 
+    // ─── V7: daily game reward and shop treasury — appended after cosmetics (slots 54+) ─────
+    // Append-only: nothing above this line moves. Do not reorder or insert here in later versions.
+
+    /// Shop revenue after the UBI contribution goes here (the Safe). Purchases revert while it is unset.
+    address public treasury;                                                      // slot 54
+    /// Milestone rewards (256/512/1024/2048). initializeV7 turns them off; fresh deployments start on.
+    bool    public milestoneRewardsEnabled;                                       // slot 54 (packed, offset 20)
+    bool    public dailyRewardEnabled;                                            // slot 54 (packed, offset 21)
+    uint256 public dailyRewardAmount;      // G$ paid per reward                 // slot 55
+    uint256 public dailyGamesPerReward;    // every Nth qualifying game of the UTC day pays   // slot 56
+    uint256 public dailyRewardsPerPlayer;  // at most this many rewards per player per UTC day // slot 57
+    uint256 public dailyRewardBudget;      // G$ paid to all players per UTC day               // slot 58
+    uint256 public minScoreToCount;        // score points; a game below this is not counted   // slot 59
+    /// player => UTC day => qualifying games (completed, verified, score >= minScoreToCount).
+    mapping(address => mapping(uint256 => uint256)) public dailyQualifyingGames;  // slot 60
+    /// player => UTC day => daily rewards paid.
+    mapping(address => mapping(uint256 => uint256)) public dailyRewardsPaid;      // slot 61
+    /// UTC day => G$ paid to all players that day.
+    mapping(uint256 => uint256) public dailyBudgetSpent;                          // slot 62 (next free: 63)
+
+    /// Why a daily reward was not paid (DailyRewardSkipped). A skipped reward never reverts the score.
+    enum SkipReason { BudgetExhausted, PoolBalanceLow, TransferFailed, IdentityUnavailable }
+
+    /// Version of this implementation. Bumped with each upgrade; no storage.
+    uint256 public constant IMPLEMENTATION_VERSION = 7;
+
     // ─── Events ───────────────────────────────────────────────────────────────
 
     event SessionStarted(address indexed player);
@@ -187,6 +213,14 @@ contract Game2048 is Initializable, UUPSUpgradeable, OwnableUpgradeable, Reentra
     );
     event ReferrerSet(address indexed player, address indexed referrer);
 
+    event TreasuryUpdated(address indexed treasury);
+    event MilestoneRewardsSet(bool enabled);
+    event DailyRewardConfigSet(bool enabled, uint256 amount, uint256 gamesPerReward, uint256 rewardsPerPlayer, uint256 budget, uint256 minScore);
+    /// A daily reward was paid. `day` is block.timestamp / 1 days (UTC).
+    event DailyRewardPaid(address indexed player, uint256 day, uint256 amount);
+    /// A reward was due but not paid, and why. The score was still recorded.
+    event DailyRewardSkipped(address indexed player, uint256 day, SkipReason reason);
+
     // ─── Errors ───────────────────────────────────────────────────────────────
 
     error NotVerifiedHuman();
@@ -209,6 +243,9 @@ contract Game2048 is Initializable, UUPSUpgradeable, OwnableUpgradeable, Reentra
     error InvalidReferrer();
     error InvalidUbiRecipient();
     error UbiRateAboveCap();
+    error TreasuryNotSet();
+    error InvalidTreasury();
+    error InvalidDailyConfig();
 
     // ─── Init ─────────────────────────────────────────────────────────────────
 
@@ -229,6 +266,21 @@ contract Game2048 is Initializable, UUPSUpgradeable, OwnableUpgradeable, Reentra
         boost2xPrice = 50e18;  // 50 G$
         boost5xPrice = 125e18; // 125 G$
         undoPrice    = 40e18;  // 40 G$ for undo move credit
+
+        // V7 defaults for a fresh deployment. The treasury is set separately (purchases revert until it is).
+        milestoneRewardsEnabled = true;
+        _applyDailyDefaults();
+    }
+
+    /// The V7 upgrade. Run by upgradeToAndCall in the same transaction as the upgrade, so no purchase
+    /// can land in between. onlyOwner: the proxy keeps msg.sender through upgradeToAndCall (the Safe), and
+    /// anyone else who reaches this before it has run is refused.
+    /// Milestone rewards are turned off here; the daily reward starts with the defaults.
+    function initializeV7(address _treasury) external onlyOwner reinitializer(7) {
+        _setTreasury(_treasury);
+        milestoneRewardsEnabled = false;
+        emit MilestoneRewardsSet(false);
+        _applyDailyDefaults();
     }
 
     // ─── Game ─────────────────────────────────────────────────────────────────
@@ -290,6 +342,7 @@ contract Game2048 is Initializable, UUPSUpgradeable, OwnableUpgradeable, Reentra
         _awardXp(msg.sender, score, comboMoves);
         _updateStreak(msg.sender);
         _payMilestoneRewards(highestTile);
+        _payDailyReward(msg.sender, score);
         _updateLeaderboard(msg.sender, score, highestTile);
     }
 
@@ -445,6 +498,70 @@ contract Game2048 is Initializable, UUPSUpgradeable, OwnableUpgradeable, Reentra
         gDollar.transfer(owner(), amount);
     }
 
+    /// Where shop revenue (after the UBI contribution) is sent. The Safe in production.
+    function setTreasury(address _treasury) external onlyOwner {
+        _setTreasury(_treasury);
+    }
+
+    function setMilestoneRewardsEnabled(bool enabled) external onlyOwner {
+        milestoneRewardsEnabled = enabled;
+        emit MilestoneRewardsSet(enabled);
+    }
+
+    /// Daily game reward settings. Every value can be changed; the score and the cap are checked on each game.
+    /// @param minScore  a game with a lower score is not counted (score points, not G$)
+    function setDailyRewardConfig(
+        bool enabled,
+        uint256 amount,
+        uint256 gamesPerReward,
+        uint256 rewardsPerPlayer,
+        uint256 budget,
+        uint256 minScore
+    ) external onlyOwner {
+        if (gamesPerReward == 0 || amount == 0 || budget == 0) revert InvalidDailyConfig();
+        dailyRewardEnabled   = enabled;
+        dailyRewardAmount    = amount;
+        dailyGamesPerReward  = gamesPerReward;
+        dailyRewardsPerPlayer = rewardsPerPlayer;
+        dailyRewardBudget    = budget;
+        minScoreToCount      = minScore;
+        emit DailyRewardConfigSet(enabled, amount, gamesPerReward, rewardsPerPlayer, budget, minScore);
+    }
+
+    /// What the game screen shows for `player` today (UTC). `gamesToday` counts qualifying games only.
+    /// Progress toward the next reward: gamesToday % gamesPerReward, out of gamesPerReward.
+    /// The pool left today is the smaller of today's remaining budget and the contract's balance.
+    function dailyProgress(address player) external view returns (DailyProgress memory p) {
+        uint256 day = block.timestamp / 1 days;
+        uint256 bal = _balanceOrZero();
+        uint256 spent = dailyBudgetSpent[day];
+        p = DailyProgress({
+            day:              day,
+            enabled:          dailyRewardEnabled,
+            gamesToday:       dailyQualifyingGames[player][day],
+            gamesPerReward:   dailyGamesPerReward,
+            rewardsPaidToday: dailyRewardsPaid[player][day],
+            rewardsPerPlayer: dailyRewardsPerPlayer,
+            rewardAmount:     dailyRewardAmount,
+            minScore:         minScoreToCount,
+            budgetLeftToday:  dailyRewardBudget > spent ? dailyRewardBudget - spent : 0,
+            poolBalance:      bal
+        });
+    }
+
+    struct DailyProgress {
+        uint256 day;
+        bool    enabled;
+        uint256 gamesToday;
+        uint256 gamesPerReward;
+        uint256 rewardsPaidToday;
+        uint256 rewardsPerPlayer;
+        uint256 rewardAmount;
+        uint256 minScore;
+        uint256 budgetLeftToday;
+        uint256 poolBalance;
+    }
+
     /// Update shop prices for existing items (shield, boosts) and new undo item.
     function setShopPrices(
         uint256 _shieldPrice,
@@ -546,14 +663,79 @@ contract Game2048 is Initializable, UUPSUpgradeable, OwnableUpgradeable, Reentra
     /// without its contribution, and no contribution is recorded without the
     /// transfer having succeeded. Free items never reach this function: every
     /// caller rejects a zero price first.
+    /// V7: the buyer's payment is split in two checked transfers from the buyer: the UBI contribution to
+    /// ubiRecipient, and the rest to the treasury. Nothing is held by this contract. Reverts with
+    /// TreasuryNotSet before any transfer while the treasury is unset, so no revenue goes to address(0).
     function _collectPayment(ShopItem item, uint256 itemId, uint256 quantity, uint256 amount) internal {
+        address dest = treasury;
+        if (dest == address(0)) revert TreasuryNotSet();
         OZIERC20 token = OZIERC20(address(gDollar));
-        token.safeTransferFrom(msg.sender, address(this), amount);
         uint256 contribution = ubiContributionFor(amount);
+        if (contribution > 0) token.safeTransferFrom(msg.sender, ubiRecipient, contribution);
+        token.safeTransferFrom(msg.sender, dest, amount - contribution);
         if (contribution > 0) {
-            token.safeTransfer(ubiRecipient, contribution);
             emit UbiContribution(msg.sender, item, itemId, quantity, amount, contribution, ubiRecipient);
         }
+    }
+
+    function _setTreasury(address _treasury) internal {
+        if (_treasury == address(0) || _treasury == address(this)) revert InvalidTreasury();
+        treasury = _treasury;
+        emit TreasuryUpdated(_treasury);
+    }
+
+    function _applyDailyDefaults() internal {
+        dailyRewardEnabled    = true;
+        dailyRewardAmount     = 25e18;   // 25 G$
+        dailyGamesPerReward   = 7;       // the 7th, 14th, … qualifying game of the day
+        dailyRewardsPerPlayer = 2;       // at most 50 G$ per player per UTC day
+        dailyRewardBudget     = 2_500e18; // 2,500 G$ per UTC day, all players
+        minScoreToCount       = 500;
+        emit DailyRewardConfigSet(true, 25e18, 7, 2, 2_500e18, 500);
+    }
+
+    function _balanceOrZero() internal view returns (uint256) {
+        (bool ok, bytes memory ret) = address(gDollar).staticcall(abi.encodeCall(IERC20.balanceOf, (address(this))));
+        if (!ok || ret.length < 32) return 0;
+        return abi.decode(ret, (uint256));
+    }
+
+    /// Pays the daily reward for a completed game, if it qualifies. It never reverts: every failure is a
+    /// skip (DailyRewardSkipped, or nothing), so the score, XP and leaderboard are always recorded.
+    /// The verification check is a low-level staticcall, not a bare call: an identity that reverts, or has
+    /// no code, skips the reward instead of reverting submitScore. Unverified games are not counted.
+    function _payDailyReward(address player, uint256 score) internal {
+        if (!dailyRewardEnabled || score < minScoreToCount) return;
+        uint256 day = block.timestamp / 1 days;
+
+        (bool ok, bytes memory ret) = address(identity).staticcall(abi.encodeCall(IIdentity.isWhitelisted, (player)));
+        if (!ok || ret.length < 32) {
+            emit DailyRewardSkipped(player, day, SkipReason.IdentityUnavailable);
+            return;
+        }
+        if (!abi.decode(ret, (bool))) return; // unverified: not counted, no reward
+
+        uint256 games = ++dailyQualifyingGames[player][day];
+        if (games % dailyGamesPerReward != 0) return;
+        if (dailyRewardsPaid[player][day] >= dailyRewardsPerPlayer) return; // per-player cap: silent
+
+        uint256 amount = dailyRewardAmount;
+        if (dailyBudgetSpent[day] + amount > dailyRewardBudget) {
+            emit DailyRewardSkipped(player, day, SkipReason.BudgetExhausted);
+            return;
+        }
+        if (_balanceOrZero() < amount) {
+            emit DailyRewardSkipped(player, day, SkipReason.PoolBalanceLow);
+            return;
+        }
+        (bool sent, bytes memory sret) = address(gDollar).call(abi.encodeCall(IERC20.transfer, (player, amount)));
+        if (!sent || (sret.length >= 32 && !abi.decode(sret, (bool)))) {
+            emit DailyRewardSkipped(player, day, SkipReason.TransferFailed);
+            return;
+        }
+        dailyRewardsPaid[player][day] += 1;
+        dailyBudgetSpent[day] += amount;
+        emit DailyRewardPaid(player, day, amount);
     }
 
     function _awardXp(address player, uint256 score, uint256 comboMoves) internal {
@@ -606,6 +788,8 @@ contract Game2048 is Initializable, UUPSUpgradeable, OwnableUpgradeable, Reentra
     }
 
     function _payMilestoneRewards(uint32 highestTile) internal {
+        // V7: switched off by initializeV7 (and by setMilestoneRewardsEnabled). Nothing is paid or checked while off.
+        if (!milestoneRewardsEnabled) return;
         // V6: Verification gate moved here. Only verified humans receive G$ rewards,
         // but anyone can submit scores.
         if (!identity.isWhitelisted(msg.sender)) return;
