@@ -67,7 +67,9 @@ describe("buildCategories", () => {
     expect(ended.nextResetAt).toBeNull();
     expect(ended.scan).toEqual({ complete: true, verificationAvailable: true, provisional: false });
     expect(ended.daily?.every((d) => d.final)).toBe(true);
-    const unread = buildCategories(input(players, { ...verified, [w(2)]: null }, { status: "ended", today: 5 }));
+    // Bounty 5 has confirmed winners, so its lists are exactly those wallets; test the unread case without them.
+    const unconfirmed = { ...B5.categories!, confirmed: undefined };
+    const unread = buildCategories(input(players, { ...verified, [w(2)]: null }, { status: "ended", today: 5, categories: unconfirmed }));
     expect(unread.scan.provisional).toBe(true);
     expect(unread.shoppers?.players.find((r) => r.id === w(2))?.qualified).toBe(false);
     const partial = buildCategories(input(players, verified, { status: "ended", today: 5, scanComplete: false }));

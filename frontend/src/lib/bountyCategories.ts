@@ -46,8 +46,9 @@ export interface PublicCategories {
   /** When the daily board next resets (the next day's start) while live. */
   nextResetAt: string | null;
   scan: { complete: boolean; verificationAvailable: boolean; provisional: boolean };
-  shoppers?: { minPurchases: number; poolG: number; qualifiers: number; shareG: number | null; players: ShopperRow[] };
-  dailyPlayers?: { consecutiveDays: number; poolG: number; qualifiers: number; shareG: number | null; players: DailyPlayerRow[] };
+  /** `final`: the team confirmed this pool's winners (ended bounty); the lists are exactly those wallets. */
+  shoppers?: { minPurchases: number; poolG: number; qualifiers: number; shareG: number | null; players: ShopperRow[]; final: boolean };
+  dailyPlayers?: { consecutiveDays: number; poolG: number; qualifiers: number; shareG: number | null; players: DailyPlayerRow[]; final: boolean };
   daily?: DayBoard[];
 }
 
@@ -80,33 +81,55 @@ export function buildCategories(input: CategoryInput): PublicCategories {
     scan: { complete: input.scanComplete, verificationAvailable, provisional: input.status === "live" || !input.scanComplete || !verificationAvailable },
   };
 
+  // Once an ended bounty has team-confirmed winners for a pool, that pool is final: exactly those wallets,
+  // each sharing it equally, whatever the scan read. The scan doesn't decide who won.
+  const confirmed = input.status === "ended" ? cat.confirmed : undefined;
+
   if (cat.shoppers) {
     const min = cat.shoppers.minPurchases;
-    const rows: ShopperRow[] = candidates
-      .filter((p) => p.purchases > 0)
-      .map((p) => ({ ...who(p.id), purchases: p.purchases, qualified: p.purchases >= min && verified.get(p.id) === true }))
-      .sort((a, b) => b.purchases - a.purchases || (a.id < b.id ? -1 : 1));
-    const q = rows.filter((r) => r.qualified).length;
-    out.shoppers = { minPurchases: min, poolG: cat.shoppers.poolG, qualifiers: q, shareG: equalShare(cat.shoppers.poolG, q), players: rows };
+    const winners = confirmed?.shoppers;
+    const rows: ShopperRow[] = winners
+      ? winners.map((w) => {
+          const id = w.address.toLowerCase();
+          return { id, username: w.username || null, verified: true, purchases: players.get(id)?.purchases ?? 0, qualified: true };
+        })
+      : candidates
+          .filter((p) => p.purchases > 0)
+          .map((p) => ({ ...who(p.id), purchases: p.purchases, qualified: p.purchases >= min && verified.get(p.id) === true }));
+    rows.sort((a, b) => b.purchases - a.purchases || (a.id < b.id ? -1 : 1));
+    const q = winners ? rows.length : rows.filter((r) => r.qualified).length;
+    out.shoppers = { minPurchases: min, poolG: cat.shoppers.poolG, qualifiers: q, shareG: equalShare(cat.shoppers.poolG, q), players: rows, final: !!winners };
   }
 
   if (cat.dailyPlayers) {
     const need = cat.dailyPlayers.consecutiveDays;
-    const rows: DailyPlayerRow[] = candidates
-      .filter((p) => p.playDays.length > 0)
-      .map((p) => {
-        const best = longestRun(p.playDays);
-        return {
-          ...who(p.id),
-          currentRun: currentRun(p.playDays, today),
-          bestRun: best,
-          days: Array.from({ length: Math.min(today, days) }, (_, i) => p.playDays.includes(i + 1)),
-          qualified: best >= need && verified.get(p.id) === true,
-        };
-      })
-      .sort((a, b) => Number(b.qualified) - Number(a.qualified) || b.currentRun - a.currentRun || b.bestRun - a.bestRun || (a.id < b.id ? -1 : 1));
-    const q = rows.filter((r) => r.qualified).length;
-    out.dailyPlayers = { consecutiveDays: need, poolG: cat.dailyPlayers.poolG, qualifiers: q, shareG: equalShare(cat.dailyPlayers.poolG, q), players: rows };
+    const winners = confirmed?.dailyPlayers;
+    const dayFlags = (playDays: number[]) => Array.from({ length: Math.min(today, days) }, (_, i) => playDays.includes(i + 1));
+    const rows: DailyPlayerRow[] = winners
+      ? winners.map((w) => {
+          const id = w.address.toLowerCase();
+          const playDays = players.get(id)?.playDays ?? [];
+          return {
+            id, username: w.username || null, verified: true,
+            currentRun: currentRun(playDays, today), bestRun: longestRun(playDays), days: dayFlags(playDays), qualified: true,
+          };
+        })
+      : candidates
+          .filter((p) => p.playDays.length > 0)
+          .map((p) => {
+            const best = longestRun(p.playDays);
+            return {
+              ...who(p.id),
+              currentRun: currentRun(p.playDays, today),
+              bestRun: best,
+              days: dayFlags(p.playDays),
+              qualified: best >= need && verified.get(p.id) === true,
+            };
+          });
+    // Confirmed winners keep the config order; otherwise rank by run length.
+    if (!winners) rows.sort((a, b) => Number(b.qualified) - Number(a.qualified) || b.currentRun - a.currentRun || b.bestRun - a.bestRun || (a.id < b.id ? -1 : 1));
+    const q = winners ? rows.length : rows.filter((r) => r.qualified).length;
+    out.dailyPlayers = { consecutiveDays: need, poolG: cat.dailyPlayers.poolG, qualifiers: q, shareG: equalShare(cat.dailyPlayers.poolG, q), players: rows, final: !!winners };
   }
 
   if (cat.dailyLeaderboard) {

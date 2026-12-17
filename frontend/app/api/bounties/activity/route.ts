@@ -18,18 +18,22 @@ import { computeCategories } from "../../../../src/lib/bountyCategoriesServer";
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 export const fetchCache = "force-no-store";
-export const maxDuration = 60;
+// A cold scan reads the chain in chunks within a time budget (bountyActivityChain); 120 s leaves room for the
+// boundary lookups, the scan and the verification reads on a Pro plan.
+export const maxDuration = 120;
 
 const NO_STORE = { "Cache-Control": "no-store" };
 
 export async function GET(request: NextRequest) {
   const id = request.nextUrl.searchParams.get("id") ?? "";
+  const started = Date.now();
   try {
     const value = (await computeCategories(id))?.categories;
     if (!value) return NextResponse.json({ error: "not_found" }, { status: 404, headers: NO_STORE });
     return NextResponse.json(value, { headers: NO_STORE });
   } catch (err) {
-    console.error(`[api/bounties/activity] ${id}:`, (err as Error).message);
+    // The 503 is what the page shows as "unavailable": this line says why, and how long the request ran.
+    console.error(`[api/bounties/activity] ${id} unavailable after ${Date.now() - started} ms:`, (err as Error).name, (err as Error).message);
     return NextResponse.json({ error: "unavailable" }, { status: 503, headers: NO_STORE });
   }
 }

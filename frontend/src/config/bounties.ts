@@ -49,6 +49,17 @@ export interface BountyCategories {
   dailyPlayers?: { consecutiveDays: number; poolG: number };
   /** A daily XP leaderboard that resets at the start of each bounty day (recognition only, no prize). */
   dailyLeaderboard?: boolean;
+  /**
+   * Team-confirmed qualifiers of each pool, after every check and payout. When set on an ended bounty, the
+   * lists show exactly these wallets as final (not scanned), each sharing the pool equally.
+   */
+  confirmed?: { shoppers?: ConfirmedWallet[]; dailyPlayers?: ConfirmedWallet[] };
+}
+
+/** A confirmed pool qualifier: the wallet decides, the name is only shown (blank when the player has none). */
+export interface ConfirmedWallet {
+  address: `0x${string}`;
+  username: string;
 }
 
 export interface Bounty {
@@ -96,6 +107,13 @@ export interface Bounty {
   excludeTeam?: boolean;
   /** Read GoodDollar verification at the bounty's end block for the final lists (live lists use the current state). */
   verifiedAtEnd?: boolean;
+  /**
+   * Block numbers for instants the bounty uses, keyed by ISO time: the first block at or after that instant
+   * (the same value firstBlockAtOrAfter returns). Used instead of a search, so a cold request never waits on
+   * the chain for them. The window start and end and each bounty-day start go here. Checked against chain
+   * timestamps by the pins test (live with LIVE_CHAIN_CHECK=1).
+   */
+  pinnedBlocks?: Record<string, number>;
   /** Shown as the end of the window when the end is exclusive (e.g. 11:59 for a 12:00 exclusive end). */
   displayEndTime?: string;
 }
@@ -238,6 +256,15 @@ export const bounties: Bounty[] = [
     startTime: "2026-12-11T11:00:00Z",
     endTime: "2026-12-16T11:00:00Z",
     displayEndTime: "2026-12-16T10:59:00Z",
+    // First block at or after each instant (chain timestamps checked; see the pins test).
+    pinnedBlocks: {
+      "2026-12-11T11:00:00.000Z": 85086042,
+      "2026-12-12T11:00:00.000Z": 85172442,
+      "2026-12-13T11:00:00.000Z": 85258842,
+      "2026-12-14T11:00:00.000Z": 85345242,
+      "2026-12-15T11:00:00.000Z": 85431642,
+      "2026-12-16T11:00:00.000Z": 85518042,
+    },
     prizes: "260,000 G$",
     prizeTable: [
       { place: 1, g: 70_000 },
@@ -250,6 +277,20 @@ export const bounties: Bounty[] = [
       shoppers: { minPurchases: 15, poolG: 50_000 },
       dailyPlayers: { consecutiveDays: 4, poolG: 45_000 },
       dailyLeaderboard: true,
+      // Confirmed by the team from the Bounty 5 payout report: Shoppers 50,000 G$ to denji alone; Daily players
+      // 9,000 G$ each to these five wallets.
+      confirmed: {
+        shoppers: [
+          { address: "0x95739c851b97f0B3E501635746Ef407191B67fEC", username: "denji" },
+        ],
+        dailyPlayers: [
+          { address: "0x95739c851b97f0B3E501635746Ef407191B67fEC", username: "denji" },
+          { address: "0xF0CEe28C693E945129FdB2c32C90Ac567aA4F781", username: "xthehacker" },
+          { address: "0x5D8e8307E8cF0119b78c540A004b3ac0273A9d6F", username: "" },
+          { address: "0x2287BB8c72A14955C86c107Dcbb3E8b8a33056f4", username: "000" },
+          { address: "0x00C8279d4B7289b386b60B516151aD54c0cb26C7", username: "1234" },
+        ],
+      },
     },
     dayHours: 24,
     howToParticipate: [

@@ -25,7 +25,8 @@ import { NextResponse } from "next/server";
 import { createPublicClient, http, type PublicClient } from "viem";
 import { celo } from "viem/chains";
 import { bounties, getBountyStatus, isTeamWallet, type Bounty } from "../../../src/config/bounties";
-import { firstBlockAtOrAfter, resolveBlockByTime } from "../../../src/lib/blockResolver";
+import { resolveBlockByTime } from "../../../src/lib/blockResolver";
+import { boundaryBlock, redisBoundaryStore } from "../../../src/lib/boundaryBlock";
 import {
   LIVE_LIMIT, WINNER_COUNT, confirmedStandings, publicStandings, rankStandings, toPublicBounty,
   type EligibilityInput, type PlayerSnapshot, type PublicBounty, type StandingRow,
@@ -36,8 +37,12 @@ import { getRedis } from "../_lib/redis";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
-/** A whole race's purchase scan can take ~10-30 s on a cold start (see bountyEligibilityChain). */
-export const maxDuration = 60;
+/**
+ * A whole race's purchase scan can take ~10-30 s on a cold start (see bountyEligibilityChain). Window
+ * boundaries are pinned or resolved in a few reads (lib/boundaryBlock), but a cold request on a Pro plan still
+ * gets 120 s, so a slow subgraph or RPC can't turn into "unavailable" at the old 60 s limit.
+ */
+export const maxDuration = 120;
 
 /**
  * Purchase-scan progress in Redis, so it survives cold starts and is shared by every instance.
@@ -100,15 +105,17 @@ function memoBlock(key: string, resolve: () => Promise<bigint>): Promise<bigint>
   return p;
 }
 const nearestBlock = (time: string) => memoBlock(`nearest:${time}`, () => resolveBlockByTime(rpc(), new Date(time)));
-const firstBlockAt = (time: string) => memoBlock(`first:${time}`, () => firstBlockAtOrAfter(rpc(), new Date(time)));
+/** A window boundary: pinned in the bounty config when it is, else resolved once and kept in Redis (lib/boundaryBlock). */
+const firstBlockAt = (b: Bounty, time: string) =>
+  memoBlock(`first:${b.id}:${time}`, () => boundaryBlock(rpc(), new Date(time), { pins: b.pinnedBlocks, store: redisBoundaryStore }));
 
 /**
  * The block whose state is the bounty's "before" (start) or "after" (end) snapshot. Exact window:
  * the last block before each boundary, so XP in the first block at or after the start counts and
  * XP in the first block at or after the end doesn't. Otherwise the nearest block, as before.
  */
-const startSnapshotBlock = (b: Bounty) => (b.exactWindow ? firstBlockAt(b.startTime).then((n) => n - 1n) : nearestBlock(b.startTime));
-const endSnapshotBlock = (b: Bounty) => (b.exactWindow ? firstBlockAt(b.endTime).then((n) => n - 1n) : nearestBlock(b.endTime));
+const startSnapshotBlock = (b: Bounty) => (b.exactWindow ? firstBlockAt(b, b.startTime).then((n) => n - 1n) : nearestBlock(b.startTime));
+const endSnapshotBlock = (b: Bounty) => (b.exactWindow ? firstBlockAt(b, b.endTime).then((n) => n - 1n) : nearestBlock(b.endTime));
 
 /** The blocks whose purchases count: the blocks after the start snapshot, through the end snapshot (or the head while live). */
 async function purchaseWindow(b: Bounty, status: "live" | "ended"): Promise<BlockWindow> {
@@ -238,7 +245,12 @@ export async function GET() {
     bounties.map(async (b, i) => {
       const status = getBountyStatus(b, now);
       if (status === "upcoming") return toPublicBounty(b, i, status, publicStandings(status, null));
-      if (!SUBGRAPH_URL) return toPublicBounty(b, i, status, { phase: "unavailable" });
+      if (!SUBGRAPH_URL) {
+        // "unavailable" with no reason is what the page shows; this line names the missing setting.
+        console.error(`[api/bounties] ${b.id} unavailable: NEXT_PUBLIC_SUBGRAPH_URL is not set`);
+        return toPublicBounty(b, i, status, { phase: "unavailable" });
+      }
+      const started = Date.now();
       try {
         const { rows, elig } = await resultFor(b, status);
         if (status === "ended" && b.confirmedWinners?.length) {
@@ -246,7 +258,9 @@ export async function GET() {
         }
         return toPublicBounty(b, i, status, publicStandings(status, rows, elig));
       } catch (err) {
-        console.error(`[api/bounties] ${b.id} standings unavailable:`, (err as Error).message);
+        // The page shows "unavailable"; this line says why and how long the request ran (Vercel logs).
+        const e = err as Error;
+        console.error(`[api/bounties] ${b.id} (${status}) unavailable after ${Date.now() - started} ms: ${e.name}: ${e.message}`);
         return toPublicBounty(b, i, status, { phase: "unavailable" });
       }
     })

@@ -10,6 +10,7 @@ import { getRedis } from "../../app/api/_lib/redis";
 import { dayAt, dayStarts, summarize, type PlayerActivity } from "./bountyActivity";
 import { boundaryBlocks, bountyActivity, usernamesOf } from "./bountyActivityChain";
 import { buildCategories, upcomingCategories, type PublicCategories } from "./bountyCategories";
+import { redisBoundaryStore } from "./boundaryBlock";
 import { goodDollarVerification, type ScanStore } from "./bountyEligibilityChain";
 
 // Every configured RPC, in order: a node that refuses a request (or a range) hands it to the next one.
@@ -46,7 +47,7 @@ export async function computeCategories(id: string, now = Date.now()): Promise<C
   // Day boundaries are resolved against the head block's time, not the server clock, so a boundary the
   // chain hasn't reached yet is "future" (null) and every block read (up to this head) is before it.
   const head = await rpc.getBlock();
-  const boundaries = await boundaryBlocks(rpc, starts, Number(head.timestamp) * 1000);
+  const boundaries = await boundaryBlocks(rpc, starts, Number(head.timestamp) * 1000, { pins: b.pinnedBlocks, store: redisBoundaryStore });
   const fromBlock = boundaries[0];
   if (fromBlock === null || head.number === null) return empty(b.id, starts);
   const endBoundary = boundaries[boundaries.length - 1];
