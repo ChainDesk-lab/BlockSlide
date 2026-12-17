@@ -13,7 +13,8 @@ export function useDailyProgress(address: string | undefined): { view: DailyProg
     abi: GAME2048_MERGED_ABI,
     functionName: "dailyProgress",
     args: address ? [address as `0x${string}`] : undefined,
-    query: { enabled: !!address, refetchInterval: 20_000 },
+    // Before the V7 upgrade the call reverts (no such function). Don't retry it: the widget just stays hidden.
+    query: { enabled: !!address, refetchInterval: 20_000, retry: false },
   });
   const raw = q.data as DailyProgressRaw | undefined;
   return {
