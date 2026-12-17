@@ -36,6 +36,19 @@ export function undoUnavailableMessage(reason: UndoUnavailableReason): string {
   }
 }
 
+/**
+ * Fail-closed guard for submitting a game. Undos are settled only by submitScoreWithUndos, which exists only on
+ * the upgraded contract. A game with undos taken while Undo is unavailable (for example, it became unavailable
+ * mid-game) must not be submitted as a plain score: that would hand back the undos for free. Returns the message
+ * to show, or null when the submission may go ahead.
+ */
+export function undoClaimBlocker(undosUsed: number, undoAtSubmitAvailable: boolean): string | null {
+  if (undosUsed <= 0 || undoAtSubmitAvailable) return null;
+  const s = undosUsed === 1 ? "" : "s";
+  return `This game used ${undosUsed} undo${s}, but Undo Step isn't available right now, so they can't be settled with the score. `
+    + "Nothing was submitted and nothing was charged. Reload the page and submit again once Undo Step is back.";
+}
+
 /** Credits the player can still use this game: owned minus already used, never negative; null until the balance is known. */
 export function usableUndoCredits(owned: bigint | undefined, usedThisGame: number): bigint | null {
   if (owned === undefined) return null;

@@ -147,7 +147,7 @@ describe("Credits, submission and reload", () => {
     expect(handle).toContain("if (!undo.available || !canUndo || undosLeft === null || undosLeft <= 0n) return;");
     expect(handle).toContain("undoLastMove({ countCredit: true })");
     expect(handle).not.toMatch(/writeContract|signAndBroadcast|consumeUndo|await/);
-    expect(app).toContain("submitScore(state, (seed as `0x${string}` | null) ?? null, undo.available ? undosUsed : 0);");
+    expect(app).toContain("submitScore(state, (seed as `0x${string}` | null) ?? null, undosUsed, undo.available);");
   });
 
   it("the submitted score is the board's score (undo restored it), with the undo count", () => {
