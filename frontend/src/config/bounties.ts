@@ -274,6 +274,62 @@ export const bounties: Bounty[] = [
     exactWindow: true,
     excludeTeam: true,
     verifiedAtEnd: true,
+    // Final winners, confirmed by the team after every check and paid from the Safe by CSV Airdrop (260,000 G$):
+    // the team's Bounty 5 payout report (11 Dec 11:00Z to 16 Dec 11:00Z, 10 non-team players). Shoppers
+    // (denji, 50,000) and Daily players (all five, 9,000 each) are paid as listed in that report.
+    confirmedWinners: [
+      { place: 1, address: "0x95739c851b97f0B3E501635746Ef407191B67fEC", username: "denji" },
+      { place: 2, address: "0xF0CEe28C693E945129FdB2c32C90Ac567aA4F781", username: "xthehacker" },
+      { place: 3, address: "0x5D8e8307E8cF0119b78c540A004b3ac0273A9d6F", username: "" },
+      { place: 4, address: "0x2287BB8c72A14955C86c107Dcbb3E8b8a33056f4", username: "000" },
+      { place: 5, address: "0x00C8279d4B7289b386b60B516151aD54c0cb26C7", username: "1234" },
+    ],
+  },
+  {
+    // Bounty 6: same rules and window length as Bounty 5 (five days, noon WAT to noon WAT). Prize pool 300,000 G$
+    // = Bounty 5's 260,000 G$ scaled by 300/260, rounded to whole thousands so the parts sum exactly.
+    id: "bounty-6",
+    title: "BlockSlide Holiday Bounty",
+    description: "Five days, three ways to win. Climb the bounty leaderboard, make 15 Shop purchases, or play on 4 days in a row. Everyone starts at 0: only what you do during the bounty counts.",
+    startTime: "2026-12-18T11:00:00Z",
+    endTime: "2026-12-23T11:00:00Z",
+    displayEndTime: "2026-12-23T10:59:00Z",
+    prizes: "300,000 G$",
+    prizeTable: [
+      { place: 1, g: 80_000 },
+      { place: 2, g: 52_000 },
+      { place: 3, g: 29_000 },
+      { place: 4, g: 17_000 },
+      { place: 5, g: 12_000 },
+    ],
+    categories: {
+      shoppers: { minPurchases: 15, poolG: 58_000 },
+      dailyPlayers: { consecutiveDays: 4, poolG: 52_000 },
+      dailyLeaderboard: true,
+    },
+    dayHours: 24,
+    howToParticipate: [
+      "Sign in on blockslide.app with email or a wallet",
+      "Verify your identity with GoodDollar (one face, one wallet) before the bounty ends",
+      "Play during the bounty: every XP you earn counts on the bounty leaderboard",
+      "Make 15 or more Shop purchases during the bounty to join the Shoppers pool",
+      "Finish at least one game on 4 bounty days in a row to join the Daily players pool",
+    ],
+    eligibility: [
+      { text: "Be GoodDollar verified when the bounty ends", check: "on-chain" },
+      { text: "Team and admin wallets can't win in any category", check: "automatic" },
+      { text: "Top 5: the five highest eligible players by XP earned during the bounty", check: "leaderboard" },
+      { text: "Shoppers: 15 or more paid Shop purchases during the bounty", check: "on-chain" },
+      { text: "Daily players: a finished game on 4 bounty days in a row (noon to noon WAT)", check: "on-chain" },
+    ],
+    rules: {
+      goodDollarVerified: true,
+    },
+    winnerCriteria: "Top 5 by XP earned during the bounty (80,000, 52,000, 29,000, 17,000 and 12,000 G$); Shoppers share 58,000 G$; Daily players share 52,000 G$",
+    timeZone: { iana: "Africa/Lagos", label: "WAT" },
+    exactWindow: true,
+    excludeTeam: true,
+    verifiedAtEnd: true,
   },
 ];
 
