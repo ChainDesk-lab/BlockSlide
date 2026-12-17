@@ -9,7 +9,7 @@
  */
 import { parseAbi, type PublicClient } from "viem";
 import { GAME2048_ADDRESS } from "./constants";
-import { firstBlockAtOrAfter } from "./blockResolver";
+import { boundaryBlock, resetBoundaryCache, type BoundaryStore } from "./boundaryBlock";
 import { ACTIVITY_TOPICS, addActivityLogs, type ActivityEntry, type ActivityKind, type ActivityLog } from "./bountyActivity";
 import type { ScanStore } from "./bountyEligibilityChain";
 
@@ -123,23 +123,18 @@ export async function bountyActivity(client: PublicClient, bountyId: string, fro
 
 // ── Day boundaries as blocks ─────────────────────────────────────────────
 
-const boundaryCache = new Map<number, Promise<bigint>>();
-
 /**
  * The first block at or after each instant in `starts` (ms); null for an instant still in the future
- * (at `now`). Resolved blocks are cached for the process; a failed lookup isn't, so it's retried.
+ * (at `now`). Pinned blocks from the bounty config are used first, then the process and Redis caches
+ * (lib/boundaryBlock); a failed lookup isn't cached, so it's retried.
  */
-export async function boundaryBlocks(client: PublicClient, starts: readonly number[], now = Date.now()): Promise<(bigint | null)[]> {
-  return Promise.all(starts.map((t) => {
-    if (t > now) return null;
-    let p = boundaryCache.get(t);
-    if (!p) {
-      p = firstBlockAtOrAfter(client, new Date(t));
-      p.catch(() => boundaryCache.delete(t));
-      boundaryCache.set(t, p);
-    }
-    return p;
-  }));
+export async function boundaryBlocks(
+  client: PublicClient,
+  starts: readonly number[],
+  now = Date.now(),
+  opts: { pins?: Record<string, number>; store?: BoundaryStore } = {},
+): Promise<(bigint | null)[]> {
+  return Promise.all(starts.map((t) => (t > now ? null : boundaryBlock(client, new Date(t), opts))));
 }
 
 // ── Usernames ────────────────────────────────────────────────────────────
@@ -180,6 +175,6 @@ export async function usernamesOf(client: PublicClient, wallets: readonly string
 /** Test hook. */
 export function resetActivityCaches() {
   scans.clear();
-  boundaryCache.clear();
+  resetBoundaryCache();
   nameCache.clear();
 }

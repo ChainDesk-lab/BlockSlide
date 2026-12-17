@@ -81,16 +81,63 @@ export async function firstBlockAtOrAfter(publicClient: PublicClient, time: Date
   const target = BigInt(Math.ceil(time.getTime() / 1000));
   const head = await publicClient.getBlock();
   if (head.number === null || head.timestamp < target) throw new Error(`the chain hasn't reached ${key} yet`);
-  let lo = 0n;
-  let hi = head.number; // the head is at or after the target, so the answer is at or below it
-  while (lo < hi) {
-    const mid = (lo + hi) / 2n;
-    const block = await publicClient.getBlock({ blockNumber: mid });
-    if (block.timestamp < target) lo = mid + 1n;
-    else hi = mid;
-  }
+  const lo = await searchFirstBlock(publicClient, { number: head.number, timestamp: head.timestamp }, target);
   firstBlockCache.set(key, lo);
   return lo;
+}
+
+/** Probes before the search gives up on interpolation and bisects the remaining range. */
+const MAX_GUESS_STEPS = 40;
+
+/**
+ * The first block whose timestamp is at or after `target` (seconds), searched from `head` (a block at or after
+ * the target). Celo blocks are about one second apart, so the first probe is the head minus the seconds left;
+ * each later probe interpolates between the nearest known blocks on either side. A cold lookup takes a handful
+ * of reads instead of one per halving (about 27 for Celo's chain). Exact: it stops only when the two blocks
+ * around the target are adjacent. If the guesses stop converging it bisects, so the answer is still exact.
+ */
+export async function searchFirstBlock(
+  client: Pick<PublicClient, "getBlock">,
+  head: { number: bigint; timestamp: bigint },
+  target: bigint,
+): Promise<bigint> {
+  let hi = head.number; // timestamp >= target
+  let hiTs = head.timestamp;
+  let lo: bigint | null = null; // timestamp < target, once known
+  let loTs = 0n;
+  let guess = hi - (hiTs - target); // about one-second blocks
+  for (let step = 0; step < MAX_GUESS_STEPS; step++) {
+    if (lo !== null && hi - lo <= 1n) return hi;
+    if (lo === null && hi <= 0n) return 0n;
+    let probe: bigint;
+    if (lo === null) probe = guess < 0n ? 0n : guess >= hi ? hi - 1n : guess;
+    else probe = guess <= lo ? lo + 1n : guess >= hi ? hi - 1n : guess;
+    const block = await client.getBlock({ blockNumber: probe });
+    if (block.timestamp >= target) {
+      hi = probe;
+      hiTs = block.timestamp;
+    } else {
+      lo = probe;
+      loTs = block.timestamp;
+    }
+    if (lo !== null && hiTs > loTs) {
+      guess = lo + ((target - loTs) * (hi - lo)) / (hiTs - loTs); // interpolate between the two known blocks
+    } else if (lo !== null) {
+      guess = (lo + hi) / 2n;
+    } else {
+      guess = hi - (hiTs - target > 1n ? hiTs - target : 1n); // no lower bound yet: step back by the seconds left
+    }
+  }
+  // Fallback: bisect between what is known. Exact, just slower.
+  let a = lo === null ? 0n : lo + 1n;
+  let b = hi;
+  while (a < b) {
+    const mid = (a + b) / 2n;
+    const block = await client.getBlock({ blockNumber: mid });
+    if (block.timestamp < target) a = mid + 1n;
+    else b = mid;
+  }
+  return a;
 }
 
 /**

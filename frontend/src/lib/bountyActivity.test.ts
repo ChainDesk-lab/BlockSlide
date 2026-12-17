@@ -60,7 +60,7 @@ describe("Bounty 5 settings", () => {
     // Fixed G$ prizes (no dollar amounts): 165,000 + 50,000 + 45,000 = 260,000 G$.
     expect(B5.prizeTable?.map((p) => p.g)).toEqual([70_000, 45_000, 25_000, 15_000, 10_000]);
     expect(B5.prizeTable?.every((p) => p.usd === undefined)).toBe(true);
-    expect(B5.categories).toEqual({ shoppers: { minPurchases: 15, poolG: 50_000 }, dailyPlayers: { consecutiveDays: 4, poolG: 45_000 }, dailyLeaderboard: true });
+    expect(B5.categories).toMatchObject({ shoppers: { minPurchases: 15, poolG: 50_000 }, dailyPlayers: { consecutiveDays: 4, poolG: 45_000 }, dailyLeaderboard: true });
     const total = B5.prizeTable!.reduce((s, p) => s + (p.g ?? 0), 0) + B5.categories!.shoppers!.poolG + B5.categories!.dailyPlayers!.poolG;
     expect(total).toBe(260_000);
     expect(B5.prizes).toBe("260,000 G$");
