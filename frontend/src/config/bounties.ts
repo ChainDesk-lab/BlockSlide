@@ -274,6 +274,16 @@ export const bounties: Bounty[] = [
     exactWindow: true,
     excludeTeam: true,
     verifiedAtEnd: true,
+    // Final winners, confirmed by the team after every check and paid from the Safe by CSV Airdrop (260,000 G$):
+    // the team's Bounty 5 payout report (11 Dec 11:00Z to 16 Dec 11:00Z, 10 non-team players). Shoppers
+    // (denji, 50,000) and Daily players (all five, 9,000 each) are paid as listed in that report.
+    confirmedWinners: [
+      { place: 1, address: "0x95739c851b97f0B3E501635746Ef407191B67fEC", username: "denji" },
+      { place: 2, address: "0xF0CEe28C693E945129FdB2c32C90Ac567aA4F781", username: "xthehacker" },
+      { place: 3, address: "0x5D8e8307E8cF0119b78c540A004b3ac0273A9d6F", username: "" },
+      { place: 4, address: "0x2287BB8c72A14955C86c107Dcbb3E8b8a33056f4", username: "000" },
+      { place: 5, address: "0x00C8279d4B7289b386b60B516151aD54c0cb26C7", username: "1234" },
+    ],
   },
   {
     // Bounty 6: same rules and window length as Bounty 5 (five days, noon WAT to noon WAT). Prize pool 300,000 G$
