@@ -1,19 +1,20 @@
 {
   "version": "1.0",
   "chainId": "42220",
-  "createdAt": 1797465600000,
+  "createdAt": 1797524154732,
   "meta": {
-    "name": "Game2048 V7 daily reward upgrade (PLACEHOLDER: set NEW_IMPL before use)",
-    "description": "Upgrade proxy to V7 and run initializeV7(Safe): sets treasury to the Safe, disables milestone rewards, applies daily defaults (25 G$, every 7th game, 2/player/day, 2,500 G$/day budget, min score 500). Do NOT execute until NEW_IMPL is deployed and verified.",
-    "txBuilderVersion": "1.17.0",
+    "name": "BlockSlide: upgrade Game2048 to V7 (daily game reward, 5% UBI shop split)",
+    "description": "upgradeToAndCall(0x368E4A8896590fCe3ad84a931Ee987d92f6EC46a, initializeV7(0x53C12c3F238F41a57282579aC659A1741375C773)) on the Game2048 proxy 0xD551317265B9c4D1D453d399D8b8fa0b98D8ceB6. Sets treasury to the Safe, disables milestone rewards, and applies the daily reward defaults (25 G$, every 7th qualifying game, 2 per player per day, 2,500 G$ per day budget, minimum score 500). Value 0.",
+    "txBuilderVersion": "1.19.0",
     "createdFromSafeAddress": "0x53C12c3F238F41a57282579aC659A1741375C773",
-    "createdFromOwnerAddress": ""
+    "createdFromOwnerAddress": "",
+    "checksum": "0xf9b1d4326461d93a91a9703fbd5b2eedc5f39655dbcb96409cad3fc7f16d057f"
   },
   "transactions": [
     {
       "to": "0xD551317265B9c4D1D453d399D8b8fa0b98D8ceB6",
       "value": "0",
-      "data": "0x4f1ef2860000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000004000000000000000000000000000000000000000000000000000000000000000249fb0270200000000000000000000000053c12c3f238f41a57282579ac659a1741375c77300000000000000000000000000000000000000000000000000000000",
+      "data": "0x4f1ef286000000000000000000000000368e4a8896590fce3ad84a931ee987d92f6ec46a000000000000000000000000000000000000000000000000000000000000004000000000000000000000000000000000000000000000000000000000000000249fb0270200000000000000000000000053c12c3f238f41a57282579ac659a1741375c77300000000000000000000000000000000000000000000000000000000",
       "contractMethod": null,
       "contractInputsValues": null
     }
