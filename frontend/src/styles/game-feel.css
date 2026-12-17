@@ -97,3 +97,58 @@
 @media (prefers-reduced-motion: reduce) {
   .results-v2__pip, .results-v2__bubble { animation: none !important; }
 }
+
+/* Daily reward and streak on the results card */
+.results-v2__reward {
+  display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 10px;
+  border-radius: 14px; background: rgba(255, 224, 102, 0.12); border: 1px solid #ffe066;
+}
+.results-v2__reward-amount { font-size: 1.4rem; font-weight: 900; color: #ffe066; font-variant-numeric: tabular-nums; }
+.results-v2__reward-text { font-size: 0.8rem; color: var(--text-muted); }
+.results-v2__daily { display: flex; flex-direction: column; gap: 4px; text-align: center; }
+.results-v2__daily-line { margin: 0; font-size: 0.9rem; font-weight: 700; font-variant-numeric: tabular-nums; }
+.results-v2__daily-note { margin: 0; font-size: 0.8rem; color: var(--text-muted); }
+.results-v2__stat-sub { font-size: 0.7rem; color: var(--text-muted); }
+
+/* Journey map: today's reward track */
+.journey__track { list-style: none; margin: 4px 0 0; padding: 0; display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px 6px; }
+.journey__node { display: flex; flex-direction: column; align-items: center; gap: 4px; }
+.journey__node-dot {
+  width: 36px; height: 36px; border-radius: 50%; display: grid; place-items: center;
+  font-size: 0.8rem; font-weight: 800; background: rgba(255, 255, 255, 0.08); border: 1px solid var(--border);
+}
+.journey__node--done .journey__node-dot { background: var(--brand, #6a4df4); border-color: transparent; color: #fff; }
+.journey__node--next .journey__node-dot { border-color: #ffe066; box-shadow: 0 0 0 2px rgba(255, 224, 102, 0.35); }
+.journey__node--reward .journey__node-dot { background: #ffe066; color: #1b1737; border-color: transparent; }
+.journey__node-label { font-size: 0.72rem; color: var(--text-muted); text-align: center; }
+.journey__daily-line { margin: 4px 0 0; font-weight: 700; font-variant-numeric: tabular-nums; }
+.journey__daily-note { margin: 0; font-size: 0.8rem; color: var(--text-muted); }
+.journey__device { border-top: 1px solid var(--border); padding-top: 10px; }
+.journey__device summary { cursor: pointer; font-weight: 700; font-size: 0.9rem; }
+.journey__device .journey__stops { margin-top: 8px; }
+
+/* Score gain float */
+.score-gain-layer { position: absolute; top: 6px; right: 10px; pointer-events: none; z-index: 5; }
+.score-gain {
+  display: inline-block; font-weight: 900; font-size: 1.1rem; color: #ffe066;
+  text-shadow: 0 2px 8px rgba(0, 0, 0, 0.5); animation: score-gain-rise 0.85s ease-out forwards;
+}
+@keyframes score-gain-rise {
+  from { transform: translateY(6px); opacity: 0; }
+  20% { opacity: 1; }
+  to { transform: translateY(-34px); opacity: 0; }
+}
+
+/* Christmas Pip popup */
+.xmas-pip { position: fixed; left: 50%; bottom: 16px; transform: translateX(-50%); z-index: 1100; width: min(92vw, 360px); }
+.xmas-pip__card {
+  display: grid; grid-template-columns: 96px 1fr; gap: 10px; align-items: center; padding: 14px;
+  border-radius: 18px; background: var(--card, #1c1b2e); border: 1px solid #ffe066; box-shadow: var(--shadow-lg, 0 12px 40px rgba(0,0,0,.5));
+}
+.xmas-pip__text { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.xmas-pip__title { margin: 0; font-weight: 900; font-size: 1rem; color: var(--text); }
+.xmas-pip__sub { margin: 0; font-size: 0.8rem; color: var(--text-muted); }
+.xmas-pip__actions { grid-column: 1 / -1; display: flex; justify-content: flex-end; gap: 8px; }
+@media (prefers-reduced-motion: reduce) {
+  .score-gain { animation: none; opacity: 0; }
+}

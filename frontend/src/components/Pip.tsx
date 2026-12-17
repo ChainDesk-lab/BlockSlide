@@ -5,13 +5,15 @@ interface PipProps {
   /** Rendered size in px. */
   size?: number;
   className?: string;
+  /** A different artwork than the mood's (e.g. the Christmas Pip). */
+  src?: string;
 }
 
 /** Pip, the BlockSlide mascot. Decorative: the text next to it says what happened. */
-export default function Pip({ mood, size = 120, className }: PipProps) {
+export default function Pip({ mood, size = 120, className, src }: PipProps) {
   return (
     <img
-      src={PIP_SRC[mood]}
+      src={src ?? PIP_SRC[mood]}
       alt=""
       width={size}
       height={size}

@@ -1,17 +1,19 @@
 import { useEffect, useRef } from "react";
 import Pip from "./Pip";
 import { journeyStops, nextStop, type GameFeelProgress } from "../lib/gameFeel";
+import { dailyLine, trackStops, type DailyView } from "../lib/dailyReward";
 
 interface JourneyMapProps {
+  /** Today's reward progress from the chain. Null while loading: the main track then shows an empty cycle. */
+  daily: DailyView | null;
+  /** This device's own record (secondary section). */
   progress: GameFeelProgress;
   onClose: () => void;
   onPlay: () => void;
 }
 
-/** Your journey: the milestones on this device, the next stop, and a button to play for it. */
-export default function JourneyMap({ progress, onClose, onPlay }: JourneyMapProps) {
-  const stops = journeyStops(progress);
-  const next = nextStop(stops);
+/** Your journey. The main track is today's daily reward cycle from the chain; the device record sits below. */
+export default function JourneyMap({ daily, progress, onClose, onPlay }: JourneyMapProps) {
   const closeRef = useRef<HTMLButtonElement | null>(null);
 
   useEffect(() => {
@@ -21,45 +23,71 @@ export default function JourneyMap({ progress, onClose, onPlay }: JourneyMapProp
     return () => window.removeEventListener("keydown", onKey);
   }, [onClose]);
 
+  const track = daily ? trackStops(daily) : [];
+  const nextGame = daily ? (daily.cycleGames >= daily.gamesPerReward ? 1 : daily.cycleGames + 1) : null;
+  const deviceStops = journeyStops(progress);
+  const deviceNext = nextStop(deviceStops);
+
   return (
     <div className="journey" role="dialog" aria-modal="true" aria-labelledby="journey-title">
       <div className="journey__sheet">
         <header className="journey__head">
           <div>
-            <p className="journey__eyebrow">Your journey</p>
-            <h2 id="journey-title" className="journey__title">{next ? `${stops.filter((s) => s.done).length} of ${stops.length} stops` : "Every stop reached"}</h2>
+            <p className="journey__eyebrow">Today&apos;s daily reward</p>
+            <h2 id="journey-title" className="journey__title">
+              {daily ? `${daily.cycleGames} of ${daily.gamesPerReward} games` : "Loading…"}
+            </h2>
           </div>
           <button ref={closeRef} type="button" className="btn btn--xs journey__close" onClick={onClose} aria-label="Close journey">
             ✕
           </button>
         </header>
 
-        <ol className="journey__stops">
-          {stops.map((s) => (
-            <li key={s.id} className={`journey__stop ${s.done ? "journey__stop--done" : ""} ${next?.id === s.id ? "journey__stop--next" : ""}`}>
-              <span className="journey__dot" aria-hidden="true">{s.done ? "✓" : ""}</span>
-              <span className="journey__stop-label">{s.label}</span>
-              <span className="journey__stop-state">{s.done ? "Reached" : next?.id === s.id ? "Next" : ""}</span>
-            </li>
-          ))}
-        </ol>
+        {daily ? (
+          <>
+            <ol className="journey__track" aria-label="Games toward today's reward">
+              {track.map((s) => (
+                <li key={s.index} className={`journey__node ${s.done ? "journey__node--done" : ""} ${s.reward ? "journey__node--reward" : ""} ${nextGame === s.index ? "journey__node--next" : ""}`}>
+                  <span className="journey__node-dot" aria-hidden="true">{s.reward ? "G$" : s.done ? "✓" : s.index}</span>
+                  <span className="journey__node-label">{s.reward ? `${daily.rewardG} G$` : `Game ${s.index}`}</span>
+                </li>
+              ))}
+            </ol>
+            <p className="journey__daily-line">{dailyLine(daily)}</p>
+            <p className="journey__daily-note">Up to {daily.rewardsPerPlayer} rewards a day. Games need a score of {daily.minScore}+ and a verified identity.</p>
+          </>
+        ) : (
+          <p className="journey__daily-note">Reading your daily progress from Celo…</p>
+        )}
 
-        {next ? (
+        {daily && (
           <div className="journey__next">
-            <Pip mood="soft" size={56} />
+            <Pip mood={daily.rewardsLeft === 0 ? "soft" : "focus"} size={56} />
             <div className="journey__next-text">
-              <p className="journey__eyebrow">Next stop</p>
-              <p className="journey__next-label">{next.label}</p>
-              <p className="journey__next-sub">
-                Your best so far: {progress.games === 0 ? "no games yet" : `tile ${progress.bestTile.toLocaleString("en-US")}, score ${progress.bestScore.toLocaleString("en-US")}`}
+              <p className="journey__eyebrow">Next game</p>
+              <p className="journey__next-label">
+                {daily.rewardsLeft === 0
+                  ? "You've used today's rewards"
+                  : `Game ${nextGame} of ${daily.gamesPerReward}${nextGame === daily.gamesPerReward ? ` · reward ${daily.rewardG} G$` : ""}`}
               </p>
             </div>
             <button type="button" className="btn btn--primary" onClick={onPlay}>Play for this stop</button>
           </div>
-        ) : (
-          <p className="journey__done">You have reached every stop on this device. Play on to set a new best.</p>
         )}
-        <p className="journey__note">Progress is kept on this device.</p>
+
+        <details className="journey__device">
+          <summary>Your bests on this device</summary>
+          <ol className="journey__stops">
+            {deviceStops.map((s) => (
+              <li key={s.id} className={`journey__stop ${s.done ? "journey__stop--done" : ""} ${deviceNext?.id === s.id ? "journey__stop--next" : ""}`}>
+                <span className="journey__dot" aria-hidden="true">{s.done ? "✓" : ""}</span>
+                <span className="journey__stop-label">{s.label}</span>
+                <span className="journey__stop-state">{s.done ? "Reached" : deviceNext?.id === s.id ? "Next" : ""}</span>
+              </li>
+            ))}
+          </ol>
+          <p className="journey__note">Best score {progress.bestScore.toLocaleString("en-US")} · best tile {progress.bestTile.toLocaleString("en-US")} · {progress.games} games. Kept on this device.</p>
+        </details>
       </div>
     </div>
   );

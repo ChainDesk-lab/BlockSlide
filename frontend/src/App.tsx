@@ -41,6 +41,10 @@ import { sounds } from "./lib/sounds";
 import ResultsV2 from "./components/ResultsV2";
 import JourneyMap from "./components/JourneyMap";
 import { EMPTY_PROGRESS, isGameFeelV2, pickResultMood, readProgress, recordGame, writeProgress, type GameFeelProgress, type PipMood } from "./lib/gameFeel";
+import { christmasDay, pipDayFor } from "./lib/dailyReward";
+import { useDailyProgress, useStreak, useSubmitReward } from "./hooks/useDailyRewards";
+import ScoreGain from "./components/ScoreGain";
+import ChristmasPip from "./components/ChristmasPip";
 
 type View = "home" | "game" | "leaderboard" | "shop";
 
@@ -339,6 +343,15 @@ export default function App() {
     });
   }, [gameFeelV2, gameEnded, feelScore, feelMoves, feelTile, feelWon]);
   const playFromJourney = () => { setJourneyOpen(false); newOrdinaryGame(); };
+  // Daily reward, streak and this submit's reward: read from the chain. Off when the flag is off.
+  const feelAddress = gameFeelV2 ? (address as `0x${string}` | undefined) : undefined;
+  const { daily: dailyView } = useDailyProgress(feelAddress);
+  const streakInfo = useStreak(feelAddress);
+  const submitted = phase === "done" && !!lastSubmit;
+  const submitReward = useSubmitReward(gameFeelV2 && submitted ? lastSubmit!.txHash : null, feelAddress);
+  const pipDate = searchParams.get("pipDate");
+  const showChristmas = gameFeelV2 && christmasDay(new Date(), pipDate);
+  const christmasDayKey = pipDayFor(new Date(), pipDate);
 
   // ── Session count & Feature notifications ──────────────────────────────────
   const [sessionCount, setSessionCount] = useState(0);
@@ -510,6 +523,8 @@ export default function App() {
           />
         )}
 
+        {gameFeelV2 && <ChristmasPip show={showChristmas} day={christmasDayKey} />}
+
         {/* ── Play screen ───────────────────────────────────────────────── */}
         {view === "game" && (
           <div className="play-layout">
@@ -536,6 +551,7 @@ export default function App() {
               )}
               <div className="card board-card">
                 <div className="board-wrapper" ref={boardWrapperRef}>
+                  {gameFeelV2 && <ScoreGain score={state?.score ?? 0} />}
                   {state ? (
                     <>
                       <Board state={state} lastDirection={lastDirection} />
@@ -601,12 +617,15 @@ export default function App() {
                   score={state.score}
                   highestTile={state.highestTile}
                   maxCombo={state.maxCombo}
-                  moveCount={state.moveCount}
                   won={state.won}
-                  mood={feelResult.mood}
+                  mood={submitReward.status === "paid" ? "wow" : feelResult.mood}
                   newBest={feelResult.newBest}
                   prevBestScore={feelResult.prevBestScore}
-                  saved={phase === "done" && !!lastSubmit}
+                  saved={submitted}
+                  daily={dailyView}
+                  streak={streakInfo}
+                  verified={isVerifiedForSubmission}
+                  reward={submitted ? submitReward : { status: "idle" }}
                   onPlayAgain={newOrdinaryGame}
                   onJourney={() => setJourneyOpen(true)}
                 />
@@ -627,7 +646,7 @@ export default function App() {
               <PodiumTeaser onViewAll={() => router.replace("/?tab=leaderboard", { scroll: false })} />
             </div>
             {gameFeelV2 && journeyOpen && (
-              <JourneyMap progress={feelProgress} onClose={() => setJourneyOpen(false)} onPlay={playFromJourney} />
+              <JourneyMap daily={dailyView} progress={feelProgress} onClose={() => setJourneyOpen(false)} onPlay={playFromJourney} />
             )}
           </div>
         )}
