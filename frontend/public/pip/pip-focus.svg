@@ -1,0 +1,34 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="160" height="160" viewBox="0 0 200 200" role="img" aria-label="Pip">
+<defs>
+<linearGradient id="pfocusb" x1="0" y1="0" x2="0.35" y2="1"><stop offset="0" stop-color="#8F76FF"/><stop offset="0.55" stop-color="#6A4DF4"/><stop offset="1" stop-color="#3F25C2"/></linearGradient>
+<linearGradient id="pfocusw" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#7C62FF"/><stop offset="1" stop-color="#2B3BAE"/></linearGradient>
+<linearGradient id="pfocusy" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#FFF6B0"/><stop offset="0.5" stop-color="#FDE95F"/><stop offset="1" stop-color="#F2B92C"/></linearGradient>
+<linearGradient id="pfocusl" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ECE6FF"/><stop offset="1" stop-color="#C8B8FF"/></linearGradient>
+<radialGradient id="pfocusg" cx="0.5" cy="0.5" r="0.5"><stop offset="0" stop-color="#6A4DF4" stop-opacity="0.55"/><stop offset="1" stop-color="#6A4DF4" stop-opacity="0"/></radialGradient>
+</defs>
+<ellipse cx="100" cy="112" rx="96" ry="92" fill="url(#pfocusg)"/>
+<ellipse cx="100" cy="184" rx="44" ry="6" fill="#140E33" opacity="0.55"/>
+<rect x="78" y="30" width="13" height="24" rx="5" fill="url(#pfocusy)" transform="rotate(-28 84 54)"/>
+<rect x="109" y="30" width="13" height="24" rx="5" fill="url(#pfocusl)" opacity="0.8" transform="rotate(28 116 54)"/>
+<rect x="93" y="22" width="14" height="30" rx="6" fill="url(#pfocusl)"/>
+<rect x="26" y="102" width="24" height="46" rx="12" fill="url(#pfocusw)" transform="rotate(16 44 106)"/>
+<rect x="150" y="102" width="24" height="46" rx="12" fill="url(#pfocusw)" transform="rotate(-16 156 106)"/>
+<rect x="70" y="164" width="22" height="13" rx="6.5" fill="url(#pfocusy)"/>
+<rect x="108" y="164" width="22" height="13" rx="6.5" fill="url(#pfocusy)"/>
+<rect x="38" y="46" width="124" height="124" rx="40" fill="url(#pfocusb)"/>
+<rect x="41.5" y="49.5" width="117" height="117" rx="37" fill="none" stroke="#FFFFFF" stroke-opacity="0.22" stroke-width="2"/>
+<path d="M58 70 Q66 56 86 54" fill="none" stroke="#FFFFFF" stroke-opacity="0.55" stroke-width="5" stroke-linecap="round"/>
+<rect x="68" y="120" width="64" height="40" rx="19" fill="url(#pfocusl)" opacity="0.95"/>
+<path d="M78 128 Q90 124 104 125" fill="none" stroke="#FFFFFF" stroke-opacity="0.7" stroke-width="3" stroke-linecap="round"/>
+<path d="M146 58 l2.5 6 6 2.5 -6 2.5 -2.5 6 -2.5 -6 -6 -2.5 6 -2.5 Z" fill="#FFFFFF" opacity="0.85"/>
+<ellipse cx="60" cy="106" rx="9" ry="5.5" fill="#FF8FB8" opacity="0.55"/>
+<ellipse cx="140" cy="106" rx="9" ry="5.5" fill="#FF8FB8" opacity="0.55"/>
+<path d="M63 86 Q78 84 93 86 Q93 102 78 102 Q63 102 63 86 Z" fill="#FFFFFF"/>
+<circle cx="83" cy="93" r="6.5" fill="#140E33"/><circle cx="85" cy="90.5" r="2" fill="#FFFFFF"/>
+<path d="M62 80 L94 78" stroke="#140E33" stroke-width="5" stroke-linecap="round"/>
+<path d="M107 86 Q122 84 137 86 Q137 102 122 102 Q107 102 107 86 Z" fill="#FFFFFF"/>
+<circle cx="127" cy="93" r="6.5" fill="#140E33"/><circle cx="129" cy="90.5" r="2" fill="#FFFFFF"/>
+<path d="M106 80 L138 78" stroke="#140E33" stroke-width="5" stroke-linecap="round"/>
+<path d="M88 102 Q100 95 112 102 L103 115 Q100 119 97 115 Z" fill="url(#pfocusy)"/>
+<path d="M92 102 Q100 98 108 102" fill="none" stroke="#FFFFFF" stroke-opacity="0.6" stroke-width="2" stroke-linecap="round"/>
+</svg>

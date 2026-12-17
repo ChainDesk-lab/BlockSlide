@@ -38,6 +38,9 @@ import { ID_RE } from "./lib/challenges";
 import { verificationGate, recordGameStarted, FREE_UNVERIFIED_GAMES } from "./lib/verificationGate";
 import { nextPrompt, isTelegramDue, markTelegramShown, markTelegramJoined, dismissTelegramForWeek, isNewGameStart } from "./lib/promptSequence";
 import { sounds } from "./lib/sounds";
+import ResultsV2 from "./components/ResultsV2";
+import JourneyMap from "./components/JourneyMap";
+import { EMPTY_PROGRESS, isGameFeelV2, pickResultMood, readProgress, recordGame, writeProgress, type GameFeelProgress, type PipMood } from "./lib/gameFeel";
 
 type View = "home" | "game" | "leaderboard" | "shop";
 
@@ -312,6 +315,31 @@ export default function App() {
     onUndo: handleUndo,
   } as const;
 
+  // ── Game feel v2 (NEXT_PUBLIC_GAME_FEEL_V2): results card, local progress, journey map ──
+  // Reads and records only; the submit path above is unchanged.
+  const gameFeelV2 = isGameFeelV2(process.env.NEXT_PUBLIC_GAME_FEEL_V2);
+  const [feelProgress, setFeelProgress] = useState<GameFeelProgress>(EMPTY_PROGRESS);
+  const [feelResult, setFeelResult] = useState<{ newBest: boolean; prevBestScore: number; mood: PipMood } | null>(null);
+  const [journeyOpen, setJourneyOpen] = useState(false);
+  useEffect(() => { setFeelProgress(readProgress()); }, []);
+  const feelScore = state?.score, feelMoves = state?.moveCount, feelTile = state?.highestTile, feelWon = !!state?.won;
+  useEffect(() => {
+    if (!gameFeelV2) return;
+    if (!gameEnded || feelScore === undefined || feelMoves === undefined || feelTile === undefined) {
+      setFeelResult(null);
+      return;
+    }
+    const rec = recordGame(readProgress(), { score: feelScore, highestTile: feelTile, moveCount: feelMoves });
+    if (rec.recorded) writeProgress(rec.progress);
+    setFeelProgress(rec.progress);
+    setFeelResult({
+      newBest: rec.newBest,
+      prevBestScore: rec.prevBestScore,
+      mood: pickResultMood({ won: feelWon, highestTile: feelTile, newBest: rec.newBest }),
+    });
+  }, [gameFeelV2, gameEnded, feelScore, feelMoves, feelTile, feelWon]);
+  const playFromJourney = () => { setJourneyOpen(false); newOrdinaryGame(); };
+
   // ── Session count & Feature notifications ──────────────────────────────────
   const [sessionCount, setSessionCount] = useState(0);
   useEffect(() => {
@@ -501,6 +529,11 @@ export default function App() {
                 />
               )}
               <RunStatsBar state={state} elapsedMs={elapsedMs} />
+              {gameFeelV2 && (
+                <div className="feel-journey-link">
+                  <button type="button" className="btn btn--xs" onClick={() => setJourneyOpen(true)}>Your journey</button>
+                </div>
+              )}
               <div className="card board-card">
                 <div className="board-wrapper" ref={boardWrapperRef}>
                   {state ? (
@@ -563,6 +596,21 @@ export default function App() {
                 )}
                 <GameControls {...controlProps} part="board" />
               </div>
+              {gameFeelV2 && gameEnded && feelResult && state && (
+                <ResultsV2
+                  score={state.score}
+                  highestTile={state.highestTile}
+                  maxCombo={state.maxCombo}
+                  moveCount={state.moveCount}
+                  won={state.won}
+                  mood={feelResult.mood}
+                  newBest={feelResult.newBest}
+                  prevBestScore={feelResult.prevBestScore}
+                  saved={phase === "done" && !!lastSubmit}
+                  onPlayAgain={newOrdinaryGame}
+                  onJourney={() => setJourneyOpen(true)}
+                />
+              )}
             </div>
             <aside className="play-layout__side">
               <LiveStanding state={state} active={phase === "active" && !!state && !gameEnded} />
@@ -578,6 +626,9 @@ export default function App() {
             <div className="play-layout__wide">
               <PodiumTeaser onViewAll={() => router.replace("/?tab=leaderboard", { scroll: false })} />
             </div>
+            {gameFeelV2 && journeyOpen && (
+              <JourneyMap progress={feelProgress} onClose={() => setJourneyOpen(false)} onPlay={playFromJourney} />
+            )}
           </div>
         )}
 

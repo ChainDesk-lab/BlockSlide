@@ -4,6 +4,7 @@ import "./globals.css";
 // Custom styles imported last so they stay authoritative over the libraries
 // above (mirrors the original Vite bundle order — no visual change).
 import "../src/index.css";
+import "../src/styles/game-feel.css";
 import PwaRegister from "./components/PwaRegister";
 import ClientLayout from "./ClientLayout";
 import { THEME_INIT_SCRIPT } from "../src/lib/themeInit";
