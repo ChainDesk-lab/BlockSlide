@@ -327,14 +327,14 @@ export const bounties: Bounty[] = [
     ],
   },
   {
-    // Bounty 6: same rules and window length as Bounty 5 (five days, noon WAT to noon WAT). Prize pool 300,000 G$
+    // Bounty 6: same rules as Bounty 5, seven days (noon WAT to noon WAT, 18 to 25 Dec). Prize pool 300,000 G$
     // = Bounty 5's 260,000 G$ scaled by 300/260, rounded to whole thousands so the parts sum exactly.
     id: "bounty-6",
     title: "BlockSlide Holiday Bounty",
-    description: "Five days, three ways to win. Climb the bounty leaderboard, make 15 Shop purchases, or play on 4 days in a row. Everyone starts at 0: only what you do during the bounty counts.",
+    description: "Seven days, three ways to win. Climb the bounty leaderboard, make 15 Shop purchases, or play on 4 days in a row. Everyone starts at 0: only what you do during the bounty counts.",
     startTime: "2026-12-18T11:00:00Z",
-    endTime: "2026-12-23T11:00:00Z",
-    displayEndTime: "2026-12-23T10:59:00Z",
+    endTime: "2026-12-25T11:00:00Z",
+    displayEndTime: "2026-12-25T10:59:00Z",
     prizes: "300,000 G$",
     prizeTable: [
       { place: 1, g: 80_000 },

@@ -6,11 +6,11 @@ const b5 = bounties.find((b) => b.id === "bounty-5")!;
 const b6 = bounties.find((b) => b.id === "bounty-6")!;
 
 describe("Bounty 6", () => {
-  it("runs 18 Dec 2026, 12:00 WAT (11:00 UTC) to 23 Dec 2026, 12:00 WAT: the same five-day window as Bounty 5", () => {
+  it("runs 18 Dec 2026, 12:00 WAT (11:00 UTC) to 25 Dec 2026, 12:00 WAT: seven days", () => {
     expect(b6.startTime).toBe("2026-12-18T11:00:00Z");
-    expect(b6.endTime).toBe("2026-12-23T11:00:00Z");
-    const span = (b: typeof b5) => Date.parse(b.endTime) - Date.parse(b.startTime);
-    expect(span(b6)).toBe(span(b5));
+    expect(b6.endTime).toBe("2026-12-25T11:00:00Z");
+    expect(b6.displayEndTime).toBe("2026-12-25T10:59:00Z");
+    expect(Date.parse(b6.endTime) - Date.parse(b6.startTime)).toBe(7 * 24 * 3600 * 1000);
   });
 
   it("copies Bounty 5's rules and categories", () => {
@@ -33,11 +33,12 @@ describe("Bounty 6", () => {
     expect(b6.prizes).toBe("300,000 G$");
   });
 
-  it("is upcoming before 18 Dec, live from the start, and ended after 23 Dec", () => {
+  it("is upcoming before 18 Dec, live from the start, and ended after 25 Dec", () => {
     expect(getBountyStatus(b6, new Date("2026-12-17T12:00:00Z"))).toBe("upcoming");
     expect(getBountyStatus(b6, new Date("2026-12-18T11:00:00Z"))).toBe("live");
     expect(getBountyStatus(b6, new Date("2026-12-20T09:00:00Z"))).toBe("live");
-    expect(getBountyStatus(b6, new Date("2026-12-23T11:00:01Z"))).toBe("ended");
+    expect(getBountyStatus(b6, new Date("2026-12-25T11:00:01Z"))).toBe("ended");
+    expect(getBountyStatus(b6, new Date("2026-12-25T10:59:00Z"))).toBe("live");
   });
 
   it("Bounty 5 is past on 17 Dec, so Bounty 6 is the featured (not ended) bounty", () => {
@@ -47,7 +48,7 @@ describe("Bounty 6", () => {
     expect(featured?.id).toBe("bounty-6");
   });
 
-  it("buckets the daily board into five noon-to-noon days", () => {
+  it("buckets the daily board into seven noon-to-noon days", () => {
     const starts = dayStarts(b6.startTime, b6.endTime, b6.dayHours ?? 24).map((t) => new Date(t).toISOString());
     expect(starts).toEqual([
       "2026-12-18T11:00:00.000Z",
@@ -56,6 +57,8 @@ describe("Bounty 6", () => {
       "2026-12-21T11:00:00.000Z",
       "2026-12-22T11:00:00.000Z",
       "2026-12-23T11:00:00.000Z",
+      "2026-12-24T11:00:00.000Z",
+      "2026-12-25T11:00:00.000Z",
     ]);
   });
 });
