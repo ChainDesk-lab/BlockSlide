@@ -67,4 +67,14 @@ describe("the explainer copy", () => {
     expect(text).toContain("resets at 00:00 UTC");
     expect(text).toContain("A game still counts when the pool is empty");
   });
+
+  it("reads the cap and the amount from the contract, so a config change shows up without a frontend change", () => {
+    // dailyRewardsPerPlayer was changed on-chain from 2 to 4 (setDailyRewardConfig).
+    const text = at({ rewardsPerPlayer: 4n }).explainer;
+    expect(text).toContain("up to 4 rewards a day (100 G$)");
+    expect(text).not.toContain("up to 2 rewards");
+    expect(at({ rewardsPerPlayer: 4n }).rewardsPerPlayer).toBe(4);
+    expect(at({ rewardAmount: 30n * G }).rewardText).toBe("30 G$");
+    expect(at({ gamesPerReward: 5n }).headline).toBe("0/5 games today: 5 more for 25 G$");
+  });
 });

@@ -46,9 +46,9 @@ export interface DailyProgressView {
   untilNextReward: number;
   /** Rewards this player can still earn today under the per-player cap. */
   rewardsLeftToday: number;
-  /** Rewards per day for one player (2). */
+  /** Rewards per day for one player, from the contract's dailyRewardsPerPlayer. */
   rewardsPerPlayer: number;
-  /** One reward, as shown (25 G$). */
+  /** One reward, from the contract's dailyRewardAmount. */
   rewardText: string;
   /** Pool left today: the smaller of today's remaining budget and the contract's balance. */
   poolLeftText: string;
