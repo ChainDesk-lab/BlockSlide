@@ -41,6 +41,7 @@ import JourneyMap from "./components/JourneyMap";
 import { EMPTY_PROGRESS, isGameFeelV2, readProgress, recordGame, writeProgress, type GameFeelProgress } from "./lib/gameFeel";
 import { christmasDay, pipDayFor, type DailyView } from "./lib/dailyReward";
 import { useDailyProgress, useStreak, useSubmitReward, useBestScore } from "./hooks/useDailyRewards";
+import DailyChip from "./components/DailyChip";
 import ScoreGain from "./components/ScoreGain";
 import ChristmasPip from "./components/ChristmasPip";
 import GameOverSheet from "./components/GameOverSheet";
@@ -606,6 +607,7 @@ export default function App() {
                 />
               )}
               <RunStatsBar state={state} elapsedMs={elapsedMs} />
+              {gameFeelV2 && feelAddress && <DailyChip address={feelAddress} verified={isVerifiedForSubmission} />}
               {gameFeelV2 && (
                 <div className="feel-journey-link">
                   <button type="button" className="btn btn--xs" onClick={() => setJourneyOpen(true)}>Your journey</button>

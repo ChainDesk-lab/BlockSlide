@@ -5,9 +5,11 @@ import { useEffect, useState } from "react";
 import { DailyRewardsCardView, type ClaimState } from "../../../src/components/DailyRewardsCardView";
 import { LeaderboardTodayView } from "../../../src/components/LeaderboardToday";
 import { claimErrorCopy, claimView, type DailyProgressV8Raw } from "../../../src/lib/rewardsV8";
+import { dailyChipState } from "../../../src/lib/dailyChip";
+import { DailyChipView } from "../../../src/components/DailyChip";
 import type { TodayResponse } from "../../../src/lib/leaderboardToday";
 
-const STATES = ["card-unverified", "card-waiting", "card-pool-low", "card-verify", "card-claimed", "card-success", "card-all", "card-nothing", "board-today"] as const;
+const STATES = ["card-unverified", "card-waiting", "card-pool-low", "card-verify", "card-claimed", "card-success", "card-all", "card-nothing", "board-today", "chip-progress", "chip-claim", "chip-done"] as const;
 type State = (typeof STATES)[number];
 
 const NOW_MS = Date.UTC(2026, 11, 18, 14, 0);
@@ -35,6 +37,21 @@ const TODAY: TodayResponse = {
   ],
   you: { address: ME, xp: "640", games: 4, claimed: 1, firstSeen: NOW - 3 * 86400, rank: 3 },
 };
+
+/** Play-screen chip states, same fixtures as the card. */
+function chipFixture(state: State) {
+  const nowSec = NOW;
+  switch (state) {
+    case "chip-progress":
+      return dailyChipState({ verified: true, progress: progress({ gamesToday: 3n }), claimable: none, nowSec });
+    case "chip-claim":
+      return dailyChipState({ verified: true, progress: progress({ gamesToday: 7n, earnedToday: 1n, rewardsPaidToday: 1n }), claimable: { count: 1n, amount: 25n * WEI, oldestExpiry: BigInt(NOW + 6 * 86400) }, nowSec });
+    case "chip-done":
+      return dailyChipState({ verified: true, progress: progress({ gamesToday: 28n, earnedToday: 4n, claimedToday: 4n, rewardsPaidToday: 4n }), claimable: none, nowSec });
+    default:
+      return null;
+  }
+}
 
 export default function CardPreviewClient() {
   const [state, setState] = useState<State>("card-waiting");
@@ -82,11 +99,17 @@ export default function CardPreviewClient() {
   };
 
   const fixture = cardFixture();
+  const chip = chipFixture(state);
   return (
     <main className="feel-preview">
       <nav className="feel-preview__nav" aria-label="States">
         {STATES.map((s) => <a key={s} href={`?state=${s}`} aria-current={s === state ? "page" : undefined}>{s}</a>)}
       </nav>
+      {chip && (
+        <div style={{ maxWidth: 390, margin: "0 auto 16px" }}>
+          <DailyChipView state={chip} address={ME} />
+        </div>
+      )}
       {fixture ? (
         <div style={{ maxWidth: 390, margin: "0 auto" }}>
           <DailyRewardsCardView
@@ -99,11 +122,11 @@ export default function CardPreviewClient() {
             onVerify={() => {}}
           />
         </div>
-      ) : (
+      ) : state === "board-today" ? (
         <div style={{ maxWidth: 390, margin: "0 auto" }}>
           <LeaderboardTodayView data={TODAY} address={ME} now={NOW_MS} />
         </div>
-      )}
+      ) : null}
     </main>
   );
 }
