@@ -3,6 +3,8 @@ import Pip from "./Pip";
 import { CloseIcon, FlameIcon } from "./icons";
 import { CoinBurst, LineIcon, SegmentBar, TileConfetti } from "./FeelFx";
 import { STAGE_MOOD, type Line, type ProgressCopy, type SubmitStage } from "../lib/celebration";
+import { sheetClosable } from "../lib/modalControl";
+import Modal from "./Modal";
 
 export interface GameOverSheetProps {
   stage: SubmitStage;
@@ -14,6 +16,10 @@ export interface GameOverSheetProps {
   isEmail: boolean;
   /** Shown under the score in the ready stage: connect or verify hints. Null when nothing is needed. */
   hint: string | null;
+  /** Verified to submit: the ready stage shows the daily progress preview. Unverified players see the verify note. */
+  verified: boolean;
+  /** Today's progress before this game (cycleGames of gamesPerReward) and the reward size. Null while loading. */
+  daily: { done: number; of: number; rewardG: number } | null;
   /** Raw error text from the submit (shown small, after a friendly line). */
   error: string | null;
   /** Celebration after a confirmed submit. */
@@ -33,26 +39,44 @@ export interface GameOverSheetProps {
 
 const FRIENDLY_ERROR = "Something went wrong saving your game. Your run is still here.";
 
-/** The bottom sheet after a game ends: submit, confirming, saving, the celebration, or a retry. Fits 390 x 700. */
+/** The game-over dialog after a game ends: submit, confirming, saving, the celebration, or a retry. Centred on every screen. */
 export default function GameOverSheet(p: GameOverSheetProps) {
+  const closable = sheetClosable(p.stage);
+  const parts = p.stage === "done" && p.celebration ? donePart(p) : activePart(p);
   return (
-    <section className={`gos gos--${p.stage}`} aria-label="Game over" data-stage={p.stage}>
-      <button type="button" className="gos__close" aria-label="Close" onClick={p.onClose}>
-        <CloseIcon size={18} />
-      </button>
-      {p.stage === "done" && p.celebration ? (
-        <Done p={p} />
+    <Modal open titleId="gos-title" closable={closable} onRequestClose={p.onClose} returnFocusSelector=".gos-pill" className={`gos gos--${p.stage}`}>
+      <h2 id="gos-title" className="gos__sr">Game over</h2>
+      {closable ? (
+        <button type="button" className="gos__close" aria-label="Close" onClick={p.onClose}>
+          <CloseIcon size={18} />
+        </button>
       ) : (
-        <Active p={p} />
+        <span className="gos__saving" role="status" aria-live="polite">Saving…</span>
       )}
-    </section>
+      <div className="modal__body" data-stage={p.stage}>{parts.body}</div>
+      {parts.actions && <div className="modal__footer">{parts.actions}</div>}
+    </Modal>
   );
 }
 
-function Active({ p }: { p: GameOverSheetProps }) {
+/** Body and footer actions for the submit stages. The actions sit outside the scrolling body, so they stay on screen. */
+function activePart(p: GameOverSheetProps): { body: ReactNode; actions: ReactNode | null } {
   // Ready is happy, or wow for a new best. The saving and confirm stages use the focused face.
   const mood = p.stage === "ready" ? (p.newBest ? "wow" : "cheer") : STAGE_MOOD[p.stage];
-  return (
+  const actions = p.stage === "ready" || p.stage === "rejected" ? (
+    <>
+      <button type="button" className="btn btn--primary btn--block gos__primary" data-autofocus onClick={p.onSubmit}>Submit score</button>
+      <button type="button" className="gos__secondary" onClick={p.onPlayAgain}>Play again without saving</button>
+    </>
+  ) : p.stage === "error" ? (
+    <>
+      <button type="button" className="btn btn--primary btn--block gos__primary" data-autofocus onClick={p.onSubmit}>
+        <LineIcon name="refresh" size={16} /> Retry
+      </button>
+      <button type="button" className="gos__secondary" onClick={p.onPlayAgain}>Play again without saving</button>
+    </>
+  ) : null;
+  const body = (
     <div className="gos__body">
       <div className="gos__head">
         <Pip mood={mood} size={64} className="gos__pip" />
@@ -66,13 +90,7 @@ function Active({ p }: { p: GameOverSheetProps }) {
         )}
       </div>
 
-      {p.stage === "ready" && (
-        <>
-          {p.hint && <p className="gos__hint"><LineIcon name="shield" size={14} /> {p.hint}</p>}
-          <button type="button" className="btn btn--primary btn--block gos__primary" onClick={p.onSubmit}>Submit score</button>
-          <button type="button" className="gos__secondary" onClick={p.onPlayAgain}>Play again without saving</button>
-        </>
-      )}
+      {p.stage === "ready" && <ReadyNote p={p} />}
 
       {p.stage === "confirm-wallet" && (
         <Status icon="wallet" title="Confirm in your wallet" sub="Your score is ready to save." spin={false} />
@@ -88,23 +106,33 @@ function Active({ p }: { p: GameOverSheetProps }) {
       )}
 
       {p.stage === "rejected" && (
-        <>
-          <Status icon="refresh" title="No worries. Tap Submit to try again." sub="Your run is saved on this device until you submit." spin={false} />
-          <button type="button" className="btn btn--primary btn--block gos__primary" onClick={p.onSubmit}>Submit score</button>
-          <button type="button" className="gos__secondary" onClick={p.onPlayAgain}>Play again without saving</button>
-        </>
+        <Status icon="refresh" title="No worries. Tap Submit to try again." sub="Your run is saved on this device until you submit." spin={false} />
       )}
 
-      {p.stage === "error" && (
-        <>
-          <Status icon="refresh" title={FRIENDLY_ERROR} spin={false} small />
-          <button type="button" className="btn btn--primary btn--block gos__primary" onClick={p.onSubmit}>
-            <LineIcon name="refresh" size={16} /> Retry
-          </button>
-          <button type="button" className="gos__secondary" onClick={p.onPlayAgain}>Play again without saving</button>
-        </>
-      )}
+      {p.stage === "error" && <Status icon="refresh" title={FRIENDLY_ERROR} spin={false} small />}
     </div>
+  );
+  return { body, actions };
+}
+
+/** Ready stage, between the score and Submit: the daily progress preview (verified), or the verify note (unverified). */
+function ReadyNote({ p }: { p: GameOverSheetProps }) {
+  const hint = p.hint && <p className="gos__hint"><LineIcon name="shield" size={14} /> {p.hint}</p>;
+  if (!p.verified) {
+    return hint || <p className="gos__hint"><LineIcon name="shield" size={14} /> Verify your identity to start earning {p.daily?.rewardG ?? 25} G$ rewards</p>;
+  }
+  return (
+    <>
+      {p.daily && (
+        <div className="gos__daily">
+          <SegmentBar filled={p.daily.done} total={p.daily.of} />
+          <p className="gos__daily-text">
+            {p.daily.done}/{p.daily.of} today. Submit to count toward your {p.daily.rewardG} G$
+          </p>
+        </div>
+      )}
+      {hint}
+    </>
   );
 }
 
@@ -120,10 +148,21 @@ function Status({ icon, title, sub, spin, small }: { icon: "wallet" | "chain" | 
   );
 }
 
-function Done({ p }: { p: GameOverSheetProps }) {
+function donePart(p: GameOverSheetProps): { body: ReactNode; actions: ReactNode } {
   const c = p.celebration!;
   const earned = c.progress.kind === "earned";
-  return (
+  const actions = earned ? (
+    <>
+      <button type="button" className="btn btn--primary btn--block gos__primary" data-autofocus onClick={p.onClaim}>Claim on your profile</button>
+      <button type="button" className="gos__secondary" onClick={p.onPlayAgain}>Play again</button>
+    </>
+  ) : (
+    <>
+      <button type="button" className="btn btn--primary btn--block gos__primary" data-autofocus onClick={p.onPlayAgain}>Play again</button>
+      <button type="button" className="gos__secondary" onClick={p.onJourney}>See your journey</button>
+    </>
+  );
+  const body = (
     <div className="gos__body gos__body--done">
       {(c.tierBest || earned) && <TileConfetti />}
       <div className="gos__head">
@@ -154,19 +193,7 @@ function Done({ p }: { p: GameOverSheetProps }) {
 
       {p.children}
 
-      <div className="gos__actions">
-        {earned ? (
-          <>
-            <button type="button" className="btn btn--primary btn--block gos__primary" onClick={p.onClaim}>Claim on your profile</button>
-            <button type="button" className="gos__secondary" onClick={p.onPlayAgain}>Play again</button>
-          </>
-        ) : (
-          <>
-            <button type="button" className="btn btn--primary btn--block gos__primary" onClick={p.onPlayAgain}>Play again</button>
-            <button type="button" className="gos__secondary" onClick={p.onJourney}>See your journey</button>
-          </>
-        )}
-      </div>
     </div>
   );
+  return { body, actions };
 }

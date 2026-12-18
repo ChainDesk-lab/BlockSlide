@@ -23,6 +23,8 @@ function fixture(s: State) {
     newBest: s === "ready" || s === "ready-unverified" || s === "best-more" || s === "earned",
     isEmail: s === "email-saving",
     hint: s === "ready-unverified" ? "Verify your identity to submit your score on-chain" : null,
+    verified: s !== "ready-unverified",
+    daily: { done: 4, of: 7, rewardG: 25 },
     error: s === "error" ? "execution reverted: NotVerifiedHuman" : null,
     streak: { days: 3, active: true },
     onSubmit: () => {}, onPlayAgain: () => {}, onJourney: () => {},
@@ -76,6 +78,8 @@ export default function FeelPreviewClient() {
           newBest={f.newBest}
           isEmail={f.isEmail}
           hint={f.hint}
+          verified={f.verified}
+          daily={f.daily}
           error={f.error}
           streak={f.streak}
           celebration={f.celebration}

@@ -15,6 +15,7 @@ const daily: DailyView = toDailyView({
 
 const base: GameOverSheetProps = {
   stage: "ready", score: 4820, highestTile: 512, newBest: false, isEmail: false, hint: null, error: null,
+  verified: true, daily: { done: 4, of: 7, rewardG: 25 },
   celebration: null, streak: null, onSubmit: () => {}, onPlayAgain: () => {}, onJourney: () => {},
   onClose: () => {}, onClaim: () => {},
 };

@@ -5,39 +5,30 @@
 import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { diagnosticsEnabled, diagnosticsPreference } from "../lib/diagnostics";
+import { diagnosticsEnabled } from "../lib/diagnostics";
 
 const shell = readFileSync(join(__dirname, "AppShell.tsx"), "utf8");
 const css = readFileSync(join(__dirname, "../index.css"), "utf8");
 const profile = readFileSync(join(__dirname, "../../app/profile/[identifier]/ProfileView.tsx"), "utf8");
 
 describe("Debug readout", () => {
-  it("is off in production and on in development by default", () => {
-    expect(diagnosticsEnabled("production", "", null)).toBe(false);
-    expect(diagnosticsEnabled("development", "", null)).toBe(true);
-    expect(diagnosticsEnabled("test", "", null)).toBe(true);
+  it("is off in production and on in development", () => {
+    expect(diagnosticsEnabled("production")).toBe(false);
+    expect(diagnosticsEnabled("development")).toBe(true);
+    expect(diagnosticsEnabled("test")).toBe(true);
+    expect(diagnosticsEnabled(undefined)).toBe(true);
   });
 
-  it("can be turned on in production with ?debug=1 or the remembered flag, and off with ?debug=0", () => {
-    expect(diagnosticsEnabled("production", "?debug=1", null)).toBe(true);
-    expect(diagnosticsEnabled("production", "?tab=game&debug=1", null)).toBe(true);
-    expect(diagnosticsEnabled("production", "", "1")).toBe(true);
-    expect(diagnosticsEnabled("production", "?debug=0", "1")).toBe(false);
-    expect(diagnosticsEnabled("development", "?debug=0", null)).toBe(false);
-    expect(diagnosticsEnabled("production", "?debug=yes", null)).toBe(false);
+  it("production has no switch: the footer never renders there, whatever the URL or device says", () => {
+    expect(shell).not.toContain("debug=1");
+    expect(shell).not.toContain("DIAGNOSTICS_STORAGE_KEY");
+    expect(shell).not.toContain("bs_debug");
   });
 
-  it("remembers only explicit 1/0", () => {
-    expect(diagnosticsPreference("?debug=1")).toBe("1");
-    expect(diagnosticsPreference("?debug=0")).toBe("0");
-    expect(diagnosticsPreference("?debug=true")).toBeNull();
-    expect(diagnosticsPreference("")).toBeNull();
-  });
-
-  it("the footer renders nothing unless enabled, and is still mounted for support use", () => {
+  it("the footer renders nothing unless enabled", () => {
     expect(shell).toContain("<DiagnosticFooter />");
     expect(shell).toContain("if (!enabled) return null;");
-    expect(shell).toContain("diagnosticsEnabled(process.env.NODE_ENV, window.location.search, stored)");
+    expect(shell).toContain("diagnosticsEnabled(process.env.NODE_ENV)");
   });
 });
 
