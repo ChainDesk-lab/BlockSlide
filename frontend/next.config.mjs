@@ -6,6 +6,8 @@ const nextConfig = {
   // Build version, sent with client error reports so a failure can be matched to a deploy.
   env: {
     NEXT_PUBLIC_APP_VERSION: (process.env.VERCEL_GIT_COMMIT_SHA || "dev").slice(0, 7),
+    // Submit debug log: on for Preview and dev, off only when VERCEL_ENV is production (Preview builds use NODE_ENV=production too).
+    NEXT_PUBLIC_SUBMIT_DEBUG: process.env.VERCEL_ENV === "production" ? "" : "1",
   },
   // No ESLint config ships with this project; don't fail the build on it.
   eslint: { ignoreDuringBuilds: true },

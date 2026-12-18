@@ -7,6 +7,7 @@ import { join } from "node:path";
 // celebrate the wrong score, or none. These checks read the source, so a new route can't skip it silently.
 const hook = readFileSync(join(__dirname, "..", "hooks", "useGameSession.ts"), "utf8");
 const css = readFileSync(join(__dirname, "..", "styles", "game-feel.css"), "utf8");
+const app = readFileSync(join(__dirname, "..", "App.tsx"), "utf8");
 
 describe("every confirmed-submit route reaches the celebration with the run", () => {
   it("each finishSubmitted call passes the run (hash, then the saved run)", () => {
@@ -17,7 +18,17 @@ describe("every confirmed-submit route reaches the celebration with the run", ()
   });
 
   it("the scoreSubmitted event carries the run, so the celebration never reads live game state", () => {
-    expect(hook).toMatch(/new CustomEvent\("scoreSubmitted", \{ detail: \{ txHash: hash, timestamp: Date\.now\(\), \.\.\.run \} \}\)/);
+    expect(hook).toMatch(/new CustomEvent\("scoreSubmitted", \{ detail: \{ txHash: hash, timestamp: Date\.now\(\), route, \.\.\.run \} \}\)/);
+  });
+
+  it("every confirmed save names its route, so the Preview log shows which success path fired", () => {
+    expect(hook).toMatch(/finishSubmitted\(pending\.hash, savedRunOf\(pending\), "recovered-saved"\)/);
+    expect(hook).toMatch(/finishSubmitted\(hash, savedRunOf\(sent\), "receipt-saved"\)/);
+  });
+
+  it("a confirmed save cannot be undone by a lagging session read (done is not moved back to active)", () => {
+    expect(hook).toMatch(/phaseRef\.current === "idle" \|\| phaseRef\.current === "starting"\) \{/);
+    expect(hook).not.toMatch(/phaseRef\.current === "done" \|\| phaseRef\.current === "starting"/);
   });
 });
 
@@ -50,5 +61,9 @@ describe("Pip motion stays under 600 ms and turns off for reduced motion", () =>
     expect(reduced).toContain(".pip--idle");
     expect(reduced).toMatch(/animation:\s*none\s*!important/);
     expect(reduced).toMatch(/\.fx-sparks, \.fx-fly \{ display: none; \}/);
+  });
+
+  it("the game-over sheet stays on the celebration once a confirmed save exists", () => {
+    expect(app).toMatch(/const sheetStage = gameEnded\s*\?\s*\(celeb \? "done"/);
   });
 });

@@ -30,6 +30,8 @@ import { useUndoAvailability } from "./hooks/useUndoAvailability";
 import { usableUndoCredits } from "./lib/undoAvailability";
 import { useFeatureNotifications } from "./hooks/useFeatureNotifications";
 import { useFlowstateVotingContext } from "./contexts/FlowstateVotingContext";
+import { logSubmit } from "./lib/submitLog";
+import SubmitDebugPanel from "./components/SubmitDebugPanel";
 import { VerifyPromptModal, TelegramPromptModal } from "./components/PromptModals";
 import { useGamesStarted } from "./hooks/useGamesStarted";
 import { useChallenge, useChallengePlay, readActiveChallenge, writeActiveChallenge, type ActiveChallenge } from "./hooks/useChallenges";
@@ -233,7 +235,8 @@ export default function App() {
   useEffect(() => {
     // The run comes with the event (the submit path sends the saved run), so every success route celebrates the same score.
     const onSubmitted = (e: Event) => {
-      const d = (e as CustomEvent<{ txHash?: `0x${string}`; score?: number; highestTile?: number; moves?: number }>).detail;
+      const d = (e as CustomEvent<{ txHash?: `0x${string}`; score?: number; highestTile?: number; moves?: number; route?: string }>).detail;
+      logSubmit("app", `scoreSubmitted received route=${d?.route ?? "none"} txHash=${d?.txHash ? "yes" : "no"}`);
       if (d?.txHash) setLastSubmit({ txHash: d.txHash, score: d.score ?? scoreRef.current, highestTile: d.highestTile ?? 0, moves: d.moves ?? 0 });
     };
     window.addEventListener("scoreSubmitted", onSubmitted);
@@ -376,8 +379,13 @@ export default function App() {
   // After a confirmed submit: choose the tier line once (never repeating the last five), then remember it.
   const celebrated = useRef<string | null>(null);
   useEffect(() => {
-    if (!gameFeelV2 || !lastSubmit || phase !== "done" || celebrated.current === lastSubmit.txHash) return;
+    if (!gameFeelV2) return;
+    if (!lastSubmit || phase !== "done" || celebrated.current === lastSubmit.txHash) {
+      if (lastSubmit) logSubmit("app", `celebrate skipped: phase=${phase} alreadyCelebrated=${celebrated.current === lastSubmit.txHash}`);
+      return;
+    }
     celebrated.current = lastSubmit.txHash;
+    logSubmit("app", `celebrate: score=${lastSubmit.score} tile=${lastSubmit.highestTile} moves=${lastSubmit.moves}`);
     const recent = readRecent();
     const lastSubmitted = readLastSubmitted();
     const tier = tierFor(lastSubmit.score, bestBefore, lastSubmitted);
@@ -400,8 +408,9 @@ export default function App() {
   // The sheet can collapse to a pill after the game ends; a new game end reopens it.
   const [sheetCollapsed, setSheetCollapsed] = useState(false);
   useEffect(() => { setSheetCollapsed(false); }, [gameEnded]);
+  // A confirmed save is the celebration: once it exists, nothing in the phase can bring back Submit or an error.
   const sheetStage = gameEnded
-    ? (phase === "done" && !celeb ? "saving" : submitStage({ gameEnded: true, phase, error, isEmail: authType === "magic" }))
+    ? (celeb ? "done" : phase === "done" ? "saving" : submitStage({ gameEnded: true, phase, error, isEmail: authType === "magic" }))
     : null;
   const sheetHint = !isConnected
     ? "Connect your wallet to submit your score on-chain"
@@ -745,6 +754,7 @@ export default function App() {
                 {phase === "done" && lastSubmit && <ChallengeShareCard gameTx={lastSubmit.txHash} score={lastSubmit.score} />}
               </GameOverSheet>
             )}
+            <SubmitDebugPanel />
             {gameFeelV2 && journeyOpen && (
               <JourneyMap daily={dailyView} progress={feelProgress} onClose={() => setJourneyOpen(false)} onPlay={playFromJourney} />
             )}

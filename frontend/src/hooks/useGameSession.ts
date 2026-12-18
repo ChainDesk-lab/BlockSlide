@@ -49,6 +49,7 @@ import {
   type SubmitStageName,
 } from "../lib/submitRecovery";
 import { APP_VERSION, reportClientError } from "../lib/clientError";
+import { logSubmit } from "../lib/submitLog";
 
 // Gas limits used only if live estimation fails. The balance a node requires
 // is computed per transaction from these (or the estimate) × live fees — see
@@ -204,7 +205,8 @@ export function useGameSession() {
     if (onChainSession?.active) {
       // "starting" included: if the chain already shows the session live, the
       // start went through, whether or not the receipt watcher has fired.
-      if (phaseRef.current === "idle" || phaseRef.current === "done" || phaseRef.current === "starting") {
+      // "done" is not included: a confirmed save stays confirmed, even if a lagging read still shows a session.
+      if (phaseRef.current === "idle" || phaseRef.current === "starting") {
         if (phaseRef.current === "starting") pendingActionRef.current = null;
         setPhase("active");
       }
@@ -418,6 +420,7 @@ export function useGameSession() {
     });
     try {
       let p = await plan();
+      logSubmit("hook", `gas plan sufficient=${p.sufficient} balanceWei=${p.balance} requiredWei=${p.requiredWei}`);
       if (p.sufficient) return p;
 
       // Short: try the GoodDollar faucet first (useGasFaucet). It reports its
@@ -796,7 +799,8 @@ export function useGameSession() {
   );
 
   // The success path, shared by a normal submit and a submit that the chain shows was already saved.
-  const finishSubmitted = useCallback((hash: `0x${string}`, run: SavedRun) => {
+  const finishSubmitted = useCallback((hash: `0x${string}`, run: SavedRun, route: string) => {
+    logSubmit("hook", `finish route=${route} phase=done`);
     pendingActionRef.current = null;
     setSessionStuck(false);
     // Session is spent — drop the durable committed-seed copy.
@@ -813,7 +817,8 @@ export function useGameSession() {
     setPhase("done");
     showToast("Score submitted!", "success");
     // The run travels with the event, so the celebration never depends on live game state.
-    window.dispatchEvent(new CustomEvent("scoreSubmitted", { detail: { txHash: hash, timestamp: Date.now(), ...run } }));
+    window.dispatchEvent(new CustomEvent("scoreSubmitted", { detail: { txHash: hash, timestamp: Date.now(), route, ...run } }));
+    logSubmit("hook", "scoreSubmitted event dispatched");
   }, [address, refetchSession, showToast]);
 
   // ── submitScore ───────────────────────────────────────────────────────────
@@ -824,12 +829,14 @@ export function useGameSession() {
       // A submit that was already sent is settled from the chain before anything else: a saved score
       // shows as saved, and nothing is resent on top of a transaction that may still land.
       setIssue(null);
+      logSubmit("hook", "submit start");
       if (address) {
         const pending = loadPending("submit", address);
         if (pending) {
           const settled = await settle(recoveryClient(), address, pending, null, Date.now() - pending.sentAt);
+          logSubmit("hook", `pending settled verdict=${settled.verdict}`);
           if (settled.verdict === "saved") {
-            finishSubmitted(pending.hash, savedRunOf(pending));
+            finishSubmitted(pending.hash, savedRunOf(pending), "recovered-saved");
             return;
           }
           if (settled.verdict === "unconfirmed") {
@@ -1225,17 +1232,21 @@ export function useGameSession() {
         );
         const sent: PendingTx = { kind: "submit", hash, sentAt: Date.now(), fromBlock, score: args[0].toString(), highestTile: Number(highestTile), moves: moveCount };
         savePending(address, sent);
+        logSubmit("hook", "sent (wallet returned hash)");
 
         // Transaction sent — now show "Finalizing..." while waiting for receipt
         setPhase("finalizing");
         stage = "receipt";
         // Capped wait; then the chain decides. A missing answer is not a failure: the transaction may still land.
+        logSubmit("hook", "waiting for receipt (capped)");
         const known = await waitForReceiptCapped(publicClient, hash, CONFIRM_CAP_MS);
+        logSubmit("hook", `capped wait ended known=${known ?? "none"}; checking chain`);
         const settled = await settle(recoveryClient(), address, sent, known, 0);
+        logSubmit("hook", `receipt settled verdict=${settled.verdict} known=${known ?? "none"}`);
 
         if (settled.verdict === "saved") {
           txSucceeded = true;
-          finishSubmitted(hash, savedRunOf(sent));
+          finishSubmitted(hash, savedRunOf(sent), "receipt-saved");
           submissionInProgressRef.current = false;
           return;
         }

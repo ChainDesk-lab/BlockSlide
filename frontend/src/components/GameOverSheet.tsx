@@ -220,7 +220,7 @@ function donePart(p: GameOverSheetProps, shownScore: number): { body: ReactNode;
     </>
   );
   const body = (
-    <div className="gos__body gos__body--done">
+    <div className="gos__body gos__body--done" data-testid="celebration">
       {(c.tierBest || earned) && <TileConfetti />}
       {!earned && (c.tier ?? (c.tierBest ? "best" : "lower")) !== "lower" && <Sparkles count={c.tierBest ? 8 : 4} />}
       <div className="gos__head">
@@ -231,7 +231,7 @@ function donePart(p: GameOverSheetProps, shownScore: number): { body: ReactNode;
         </div>
       </div>
 
-      {!earned && <p className="gos__line"><span className="gos__line-icon"><LineIcon name={c.line.icon} size={18} /></span>{c.line.text}</p>}
+      {!earned && <p className="gos__line" data-testid="celebration-line"><span className="gos__line-icon"><LineIcon name={c.line.icon} size={18} /></span>{c.line.text}</p>}
 
       {p.streak && p.streak.days > 0 && (
         <span className={`gos__streak-badge ${p.streak.active ? "" : "gos__streak-badge--paused"}`}>
