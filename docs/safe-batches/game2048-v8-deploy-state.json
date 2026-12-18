@@ -1,0 +1,20 @@
+{
+  "deployments": [
+    {
+      "impl": "0x9a6a224bCDc260a7ACCA7152e5798CDbF4D8e270",
+      "tx": "0x0505fc441f412bc0f14b7cd8779432199db58c5574abb5af4a69ce33d5eb459a",
+      "block": "85661426",
+      "confirmedAt": "recorded from chain (first run; its post-deploy check read a lagging RPC and returned empty ubiRecipient; code present on re-check). Not the batch target."
+    },
+    {
+      "impl": "0x7a28DA31DedC9e3590E644a34BD7935Ed7a50c84",
+      "tx": "0xf1e4bf49956e33b96193255f098deccb5caff02c2e2d754a83f47ad290f066aa",
+      "block": "85661467",
+      "confirmedAt": "recorded from chain (second run; all post-deploy checks passed). The batch target."
+    }
+  ],
+  "artifactCodeHash": "0x91d7ef31165144aa50bcd23bb50e1c46b5ccd908b2060b017796e51d5bb8e613",
+  "deployer": "0xd6406B10d2de6114ecc1FC87885b6B9b939577Bb",
+  "nonceAtDryRun": 3,
+  "dryRunAt": "2026-12-18T02:53:27.077Z"
+}

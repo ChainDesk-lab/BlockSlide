@@ -54,6 +54,9 @@ contract Game2048 is Initializable, UUPSUpgradeable, OwnableUpgradeable, Reentra
     uint256 public constant REWARD_2048 = 100e18;
 
     uint256 public constant SESSION_TIMEOUT = 2 hours;
+    /// V8: claim window default and the bound. The claim loop runs at most MAX_CLAIM_WINDOW_DAYS times.
+    uint256 public constant DEFAULT_CLAIM_WINDOW_DAYS = 7;
+    uint256 public constant MAX_CLAIM_WINDOW_DAYS = 30;
     uint256 public constant BOOST_DURATION_V6  = 5 hours;  // Changed from 24 hours in V5
 
     uint8 private constant MILESTONE_256  = 1 << 0;
@@ -179,11 +182,25 @@ contract Game2048 is Initializable, UUPSUpgradeable, OwnableUpgradeable, Reentra
     /// UTC day => G$ paid to all players that day.
     mapping(uint256 => uint256) public dailyBudgetSpent;                          // slot 62 (next free: 63)
 
+    // ─── V8: daily reward is earned at submit and claimed separately — appended after V7 (slots 63+) ─────
+    // Append-only: nothing above this line moves. Do not reorder or insert here in later versions.
+
+    /// Days an earned reward stays claimable, counted from its UTC day (earned day d is claimable through d + window - 1).
+    uint256 public claimWindowDays;                                               // slot 63
+    /// player => UTC day => daily rewards earned (recorded at submit, not yet paid).
+    mapping(address => mapping(uint256 => uint256)) public dailyRewardsEarned;    // slot 64
+    /// player => UTC day => daily rewards claimed (paid out) for rewards earned that day.
+    mapping(address => mapping(uint256 => uint256)) public dailyRewardsClaimed;   // slot 65
+    /// player => UTC day => G$ earned that day (sum of the amounts reserved at submit).
+    mapping(address => mapping(uint256 => uint256)) public dailyRewardsEarnedAmount;   // slot 66
+    /// player => UTC day => G$ claimed that day.
+    mapping(address => mapping(uint256 => uint256)) public dailyRewardsClaimedAmount;  // slot 67
+
     /// Why a daily reward was not paid (DailyRewardSkipped). A skipped reward never reverts the score.
     enum SkipReason { BudgetExhausted, PoolBalanceLow, TransferFailed, IdentityUnavailable }
 
     /// Version of this implementation. Bumped with each upgrade; no storage.
-    uint256 public constant IMPLEMENTATION_VERSION = 7;
+    uint256 public constant IMPLEMENTATION_VERSION = 8;
 
     // ─── Events ───────────────────────────────────────────────────────────────
 
@@ -220,6 +237,12 @@ contract Game2048 is Initializable, UUPSUpgradeable, OwnableUpgradeable, Reentra
     event DailyRewardPaid(address indexed player, uint256 day, uint256 amount);
     /// A reward was due but not paid, and why. The score was still recorded.
     event DailyRewardSkipped(address indexed player, uint256 day, SkipReason reason);
+    /// V8: a daily reward was earned at submit and reserved against the day's budget. Nothing is transferred yet.
+    event DailyRewardEarned(address indexed player, uint256 day, uint256 amount);
+    /// V8: the player claimed `count` earned rewards for a total of `amount` G$.
+    event DailyRewardsClaimed(address indexed player, uint256 count, uint256 amount);
+    /// V8: the claim window changed.
+    event ClaimWindowSet(uint256 days_);
 
     // ─── Errors ───────────────────────────────────────────────────────────────
 
@@ -246,6 +269,10 @@ contract Game2048 is Initializable, UUPSUpgradeable, OwnableUpgradeable, Reentra
     error TreasuryNotSet();
     error InvalidTreasury();
     error InvalidDailyConfig();
+    error NothingToClaim();
+    error PoolBalanceLow();
+    error ClaimTransferFailed();
+    error InvalidClaimWindow();
 
     // ─── Init ─────────────────────────────────────────────────────────────────
 
@@ -270,6 +297,7 @@ contract Game2048 is Initializable, UUPSUpgradeable, OwnableUpgradeable, Reentra
         // V7 defaults for a fresh deployment. The treasury is set separately (purchases revert until it is).
         milestoneRewardsEnabled = true;
         _applyDailyDefaults();
+        claimWindowDays = DEFAULT_CLAIM_WINDOW_DAYS;
     }
 
     /// The V7 upgrade. Run by upgradeToAndCall in the same transaction as the upgrade, so no purchase
@@ -281,6 +309,48 @@ contract Game2048 is Initializable, UUPSUpgradeable, OwnableUpgradeable, Reentra
         milestoneRewardsEnabled = false;
         emit MilestoneRewardsSet(false);
         _applyDailyDefaults();
+    }
+
+    /// The V8 upgrade: daily rewards are earned at submit and claimed with claimDailyRewards(). Run by
+    /// upgradeToAndCall in the same transaction as the upgrade. onlyOwner, as initializeV7.
+    function initializeV8() external onlyOwner reinitializer(8) {
+        claimWindowDays = DEFAULT_CLAIM_WINDOW_DAYS;
+        emit ClaimWindowSet(DEFAULT_CLAIM_WINDOW_DAYS);
+    }
+
+    /// Owner sets how many UTC days an earned reward stays claimable (1 to MAX_CLAIM_WINDOW_DAYS).
+    function setClaimWindowDays(uint256 days_) external onlyOwner {
+        if (days_ == 0 || days_ > MAX_CLAIM_WINDOW_DAYS) revert InvalidClaimWindow();
+        claimWindowDays = days_;
+        emit ClaimWindowSet(days_);
+    }
+
+    /// Pays every earned, unclaimed daily reward still inside the claim window. Re-checks verification at
+    /// claim time. Marks the rewards claimed before the transfer (checks-effects-interactions).
+    function claimDailyRewards() external nonReentrant {
+        address player = msg.sender;
+        if (!identity.isWhitelisted(player)) revert NotVerifiedHuman();
+        uint256 today = block.timestamp / 1 days;
+        (uint256 count, uint256 amount, ) = _claimable(player, today);
+        if (count == 0) revert NothingToClaim();
+        if (_balanceOrZero() < amount) revert PoolBalanceLow();
+
+        _markClaimed(player, today);
+        emit DailyRewardsClaimed(player, count, amount);
+        if (!gDollar.transfer(player, amount)) revert ClaimTransferFailed();
+    }
+
+    /// What `player` can claim now: count and G$ of unclaimed rewards inside the window, and the expiry
+    /// (start of the UTC day after the window closes) of the oldest one. Zero when nothing is claimable.
+    function claimableDailyRewards(address player)
+        external
+        view
+        returns (uint256 count, uint256 amount, uint256 oldestExpiry)
+    {
+        uint256 today = block.timestamp / 1 days;
+        uint256 oldestDay;
+        (count, amount, oldestDay) = _claimable(player, today);
+        if (count > 0) oldestExpiry = (oldestDay + claimWindowDays) * 1 days;
     }
 
     // ─── Game ─────────────────────────────────────────────────────────────────
@@ -342,7 +412,7 @@ contract Game2048 is Initializable, UUPSUpgradeable, OwnableUpgradeable, Reentra
         _awardXp(msg.sender, score, comboMoves);
         _updateStreak(msg.sender);
         _payMilestoneRewards(highestTile);
-        _payDailyReward(msg.sender, score);
+        _recordDailyReward(msg.sender, score);
         _updateLeaderboard(msg.sender, score, highestTile);
     }
 
@@ -540,12 +610,15 @@ contract Game2048 is Initializable, UUPSUpgradeable, OwnableUpgradeable, Reentra
             enabled:          dailyRewardEnabled,
             gamesToday:       dailyQualifyingGames[player][day],
             gamesPerReward:   dailyGamesPerReward,
-            rewardsPaidToday: dailyRewardsPaid[player][day],
+            // Cap used today: rewards paid under V7 that day plus rewards earned since (V8). Same meaning on upgrade day.
+            rewardsPaidToday: dailyRewardsPaid[player][day] + dailyRewardsEarned[player][day],
             rewardsPerPlayer: dailyRewardsPerPlayer,
             rewardAmount:     dailyRewardAmount,
             minScore:         minScoreToCount,
             budgetLeftToday:  dailyRewardBudget > spent ? dailyRewardBudget - spent : 0,
-            poolBalance:      bal
+            poolBalance:      bal,
+            earnedToday:      dailyRewardsEarned[player][day],   // V8 only (earned at submit, since the upgrade)
+            claimedToday:     dailyRewardsClaimed[player][day]   // V8 only
         });
     }
 
@@ -554,12 +627,14 @@ contract Game2048 is Initializable, UUPSUpgradeable, OwnableUpgradeable, Reentra
         bool    enabled;
         uint256 gamesToday;
         uint256 gamesPerReward;
-        uint256 rewardsPaidToday;
+        uint256 rewardsPaidToday;   // cap used today: V7 paid + V8 earned (not "claimed")
         uint256 rewardsPerPlayer;
         uint256 rewardAmount;
         uint256 minScore;
         uint256 budgetLeftToday;
         uint256 poolBalance;
+        uint256 earnedToday;   // V8: rewards earned today (recorded at submit)
+        uint256 claimedToday;  // V8: rewards earned today that have been claimed
     }
 
     /// Update shop prices for existing items (shield, boosts) and new undo item.
@@ -700,11 +775,12 @@ contract Game2048 is Initializable, UUPSUpgradeable, OwnableUpgradeable, Reentra
         return abi.decode(ret, (uint256));
     }
 
-    /// Pays the daily reward for a completed game, if it qualifies. It never reverts: every failure is a
-    /// skip (DailyRewardSkipped, or nothing), so the score, XP and leaderboard are always recorded.
-    /// The verification check is a low-level staticcall, not a bare call: an identity that reverts, or has
-    /// no code, skips the reward instead of reverting submitScore. Unverified games are not counted.
-    function _payDailyReward(address player, uint256 score) internal {
+    /// Records a daily reward for a completed game, if it qualifies. V8: nothing is transferred here; the reward
+    /// is earned and reserved against the day's budget, and claimDailyRewards() pays it. It never reverts:
+    /// every failure is a skip (DailyRewardSkipped, or nothing), so the score, XP and leaderboard always record.
+    /// The verification check is a low-level staticcall: an identity that reverts or has no code skips the
+    /// reward instead of reverting submitScore. Unverified games are not counted.
+    function _recordDailyReward(address player, uint256 score) internal {
         if (!dailyRewardEnabled || score < minScoreToCount) return;
         uint256 day = block.timestamp / 1 days;
 
@@ -717,25 +793,47 @@ contract Game2048 is Initializable, UUPSUpgradeable, OwnableUpgradeable, Reentra
 
         uint256 games = ++dailyQualifyingGames[player][day];
         if (games % dailyGamesPerReward != 0) return;
-        if (dailyRewardsPaid[player][day] >= dailyRewardsPerPlayer) return; // per-player cap: silent
+        // Per-player cap for the day, counting rewards already paid under V7 that day (dailyRewardsPaid).
+        if (dailyRewardsPaid[player][day] + dailyRewardsEarned[player][day] >= dailyRewardsPerPlayer) return; // silent
 
         uint256 amount = dailyRewardAmount;
         if (dailyBudgetSpent[day] + amount > dailyRewardBudget) {
             emit DailyRewardSkipped(player, day, SkipReason.BudgetExhausted);
             return;
         }
-        if (_balanceOrZero() < amount) {
-            emit DailyRewardSkipped(player, day, SkipReason.PoolBalanceLow);
-            return;
-        }
-        (bool sent, bytes memory sret) = address(gDollar).call(abi.encodeCall(IERC20.transfer, (player, amount)));
-        if (!sent || (sret.length >= 32 && !abi.decode(sret, (bool)))) {
-            emit DailyRewardSkipped(player, day, SkipReason.TransferFailed);
-            return;
-        }
-        dailyRewardsPaid[player][day] += 1;
+        dailyRewardsEarned[player][day] += 1;
+        dailyRewardsEarnedAmount[player][day] += amount;
         dailyBudgetSpent[day] += amount;
-        emit DailyRewardPaid(player, day, amount);
+        emit DailyRewardEarned(player, day, amount);
+    }
+
+    /// Unclaimed earned rewards in the claim window ending today, summed over at most MAX_CLAIM_WINDOW_DAYS days.
+    /// `oldestDay` is the earliest day with anything unclaimed (meaningful only when count > 0).
+    function _claimable(address player, uint256 today)
+        internal
+        view
+        returns (uint256 count, uint256 amount, uint256 oldestDay)
+    {
+        uint256 window = claimWindowDays;
+        oldestDay = today;
+        for (uint256 i = 0; i < window && i <= today; i++) {
+            uint256 day = today - i;
+            uint256 n = dailyRewardsEarned[player][day] - dailyRewardsClaimed[player][day];
+            if (n == 0) continue;
+            count += n;
+            amount += dailyRewardsEarnedAmount[player][day] - dailyRewardsClaimedAmount[player][day];
+            oldestDay = day;
+        }
+    }
+
+    /// Marks every unclaimed reward in the window as claimed. Runs before the transfer.
+    function _markClaimed(address player, uint256 today) internal {
+        uint256 window = claimWindowDays;
+        for (uint256 i = 0; i < window && i <= today; i++) {
+            uint256 day = today - i;
+            dailyRewardsClaimed[player][day] = dailyRewardsEarned[player][day];
+            dailyRewardsClaimedAmount[player][day] = dailyRewardsEarnedAmount[player][day];
+        }
     }
 
     function _awardXp(address player, uint256 score, uint256 comboMoves) internal {
