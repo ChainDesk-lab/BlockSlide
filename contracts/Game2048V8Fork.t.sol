@@ -38,7 +38,9 @@ contract Game2048V8ForkTest is Test {
     function setUp() public {
         string memory url = vm.envOr("CELO_RPC_URL", string(""));
         if (bytes(url).length == 0) vm.skip(true);
-        vm.createSelectFork(url);
+        // Pinned to the block before the V8 upgrade (tx 0x257dcd9a…9334, block 85,662,572), so the proxy is still V7.
+        // Without the pin these tests run against the live V8 proxy and assume the wrong starting state.
+        vm.createSelectFork(url, 85_662_000);
         game = Game2048(PROXY);
         token = IGDollarV8(G_DOLLAR);
     }
