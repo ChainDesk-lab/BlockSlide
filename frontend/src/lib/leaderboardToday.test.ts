@@ -52,6 +52,20 @@ describe("aggregateToday", () => {
     expect(none[0].firstSeen).toBeNull();
   });
 
+  it("counts rewards claimed today per player from DailyRewardsClaimed (count, any earned day)", () => {
+    const claims = [log(20, 0, A, 2n), log(21, 0, A, 1n), log(22, 0, B, 1n)];
+    const out = aggregateToday([log(1, 0, A, 10n)], [], new Map(), claims);
+    const a = out.find((e) => e.address === A)!;
+    expect(a.claimed).toBe(3);
+    expect(out.find((e) => e.address === B)?.claimed).toBe(1);
+  });
+
+  it("a claim-only player still appears in today's list", () => {
+    const out = aggregateToday([], [], new Map(), [log(3, 0, C, 1n)]);
+    expect(out).toHaveLength(1);
+    expect(out[0]).toMatchObject({ address: C, games: 0, claimed: 1 });
+  });
+
   it("lowercases addresses so a checksummed player matches", () => {
     const out = aggregateToday([log(1, 0, A.toUpperCase().replace("0X", "0x"), 10n)], []);
     expect(out[0].address).toBe(A);

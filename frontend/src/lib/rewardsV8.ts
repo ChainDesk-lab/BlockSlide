@@ -58,6 +58,7 @@ export type ClaimView =
       expiryLabel: string | null;
     }
   | { kind: "all"; rewardsPerPlayer: number }
+  /** toUnlock: rewards still to come today (cap minus cap used). */
   | { kind: "claimed"; claimedToday: number; rewardsPerPlayer: number; toUnlock: number; cycle: { done: number; of: number }; gamesToNext: number; rewardG: number }
   | { kind: "nothing"; cycle: { done: number; of: number }; gamesToNext: number; rewardG: number; rewardsPerPlayer: number };
 
@@ -77,7 +78,7 @@ export function claimView(i: ClaimViewInput): ClaimView {
   const per = p ? Number(p.gamesPerReward) : 7;
   const rewardsPerPlayer = p ? Number(p.rewardsPerPlayer) : 4;
   const claimedToday = p ? Number(p.claimedToday) : 0;
-  const earnedToday = p ? Number(p.earnedToday) : 0;
+  const capUsed = p ? Number(p.rewardsPaidToday) : 0;
   const gamesToday = p ? Number(p.gamesToday) : 0;
   const cycle = cycleOf(gamesToday, per);
   const gamesToNext = cycle.done === per ? per : per - cycle.done;
@@ -94,16 +95,29 @@ export function claimView(i: ClaimViewInput): ClaimView {
     }
     return { kind: "waiting", count, amountG, label, expiryLabel };
   }
-  if (claimedToday >= rewardsPerPlayer && rewardsPerPlayer > 0 && earnedToday >= rewardsPerPlayer) {
+  // Cap used = V7 paid + V8 earned today (the contract's rewardsPaidToday). It is the same on the upgrade day.
+  if (capUsed >= rewardsPerPlayer && rewardsPerPlayer > 0) {
     return { kind: "all", rewardsPerPlayer };
   }
   if (claimedToday > 0) {
     return {
       kind: "claimed", claimedToday, rewardsPerPlayer,
-      toUnlock: Math.max(0, rewardsPerPlayer - earnedToday), cycle, gamesToNext, rewardG,
+      toUnlock: Math.max(0, rewardsPerPlayer - capUsed), cycle, gamesToNext, rewardG,
     };
   }
   return { kind: "nothing", cycle, gamesToNext, rewardG, rewardsPerPlayer };
+}
+
+/**
+ * What the claim card says when a claim fails. The chain error text is never shown.
+ * PoolBalanceLow: the reward is safe and waits for a top-up. NotVerifiedHuman: a verify prompt (`verify`).
+ */
+export function claimErrorCopy(message: string): { text: string; verify?: boolean } {
+  if (/reject|denied|cancel/i.test(message)) return { text: "No worries. Your reward is still waiting." };
+  if (/PoolBalanceLow/i.test(message)) return { text: "Your reward is safe. Claim again soon (pool is being topped up)." };
+  if (/NothingToClaim/i.test(message)) return { text: "Nothing to claim right now." };
+  if (/NotVerifiedHuman/i.test(message)) return { text: "Verify your identity to claim your rewards.", verify: true };
+  return { text: "Something went wrong claiming your reward. Nothing was lost. Try again." };
 }
 
 /** Sum of rewards the player has earned or claimed today, for a short line under a count. */

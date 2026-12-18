@@ -20,7 +20,7 @@ export interface TodayLog {
   block: bigint;
   logIndex: number;
   player: string;
-  /** XP amount for XpEarned logs; 0n for ScoreSubmitted logs. */
+  /** XpEarned: the XP amount. DailyRewardsClaimed: the number of rewards claimed. ScoreSubmitted: unused (0n). */
   amount: bigint;
 }
 
@@ -28,6 +28,8 @@ export interface TodayEntry {
   address: string;
   xp: string;
   games: number;
+  /** Rewards claimed today (DailyRewardsClaimed events in the day), any earned day. */
+  claimed: number;
   /** Unix seconds of the first on-chain play, or null when unknown. */
   firstSeen: number | null;
 }
@@ -47,23 +49,26 @@ export function aggregateToday(
   xpLogs: TodayLog[],
   scoreLogs: TodayLog[],
   firstSeen: Map<string, number> = new Map(),
+  claimLogs: TodayLog[] = [],
 ): TodayEntry[] {
-  const totals = new Map<string, { xp: bigint; games: number }>();
+  const totals = new Map<string, { xp: bigint; games: number; claimed: number }>();
   const row = (player: string) => {
     const key = player.toLowerCase();
     let r = totals.get(key);
-    if (!r) { r = { xp: 0n, games: 0 }; totals.set(key, r); }
+    if (!r) { r = { xp: 0n, games: 0, claimed: 0 }; totals.set(key, r); }
     return r;
   };
   for (const l of dedupeLogs(xpLogs)) row(l.player).xp += l.amount;
   for (const l of dedupeLogs(scoreLogs)) row(l.player).games += 1;
+  for (const l of dedupeLogs(claimLogs)) row(l.player).claimed += Number(l.amount);
   return [...totals.entries()]
-    .filter(([, r]) => r.games > 0 || r.xp > 0n)
+    .filter(([, r]) => r.games > 0 || r.xp > 0n || r.claimed > 0)
     .sort(([a, x], [b, y]) => (x.xp === y.xp ? (a < b ? -1 : a > b ? 1 : 0) : x.xp > y.xp ? -1 : 1))
     .map(([address, r]) => ({
       address,
       xp: r.xp.toString(),
       games: r.games,
+      claimed: r.claimed,
       firstSeen: firstSeen.get(address) ?? null,
     }));
 }

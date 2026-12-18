@@ -2,21 +2,14 @@ import { useState } from "react";
 import { encodeFunctionData, parseEventLogs, toHex, type Abi } from "viem";
 import { useWriteContract } from "wagmi";
 import { CONTRACT_DEPLOYED, GAME2048_ADDRESS } from "../lib/constants";
-import { DAILY_REWARD_V8_ABI } from "../lib/rewardsV8";
+import { DAILY_REWARD_V8_ABI, claimErrorCopy } from "../lib/rewardsV8";
 import { useContractPublicClient } from "./useContractData";
 import { useAuth } from "../auth/AuthContext";
 import { useSigner } from "./useSigner";
 
 export type ClaimStatus = "idle" | "signing" | "claiming" | "claimed" | "error";
 
-/** A friendly line for a failed claim. The chain error text is never shown to the player. */
-export function claimErrorCopy(message: string): string {
-  if (/reject|denied|cancel/i.test(message)) return "No worries. Your reward is still waiting.";
-  if (/PoolBalanceLow/i.test(message)) return "The reward pool is low right now. Your reward stays claimable.";
-  if (/NothingToClaim/i.test(message)) return "Nothing to claim right now.";
-  if (/NotVerifiedHuman/i.test(message)) return "Verify your identity to claim your rewards.";
-  return "Something went wrong claiming your reward. Nothing was lost. Try again.";
-}
+export { claimErrorCopy };
 
 /**
  * Claims every waiting daily reward with claimDailyRewards(). Email (Magic) accounts sign through the game
@@ -29,11 +22,13 @@ export function useClaimDailyRewards() {
   const { signer } = useSigner();
   const [status, setStatus] = useState<ClaimStatus>("idle");
   const [error, setError] = useState<string | null>(null);
+  const [verify, setVerify] = useState(false);
   const [claimed, setClaimed] = useState<{ count: number; amountG: number } | null>(null);
 
   const claim = async (address: `0x${string}`): Promise<void> => {
     if (!CONTRACT_DEPLOYED) return;
     setError(null);
+    setVerify(false);
     setClaimed(null);
     setStatus(authType === "magic" ? "claiming" : "signing");
     try {
@@ -66,9 +61,11 @@ export function useClaimDailyRewards() {
       window.dispatchEvent(new Event("dailyRewardsChanged"));
     } catch (e) {
       setStatus("error");
-      setError(claimErrorCopy((e as Error).message ?? ""));
+      const copy = claimErrorCopy((e as Error).message ?? "");
+      setError(copy.text);
+      setVerify(!!copy.verify);
     }
   };
 
-  return { claim, status, error, claimed, reset: () => { setStatus("idle"); setError(null); } };
+  return { claim, status, error, verify, claimed, reset: () => { setStatus("idle"); setError(null); setVerify(false); } };
 }

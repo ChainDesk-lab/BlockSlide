@@ -1,6 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { claimView, cycleOf, isNewPlayer, resetsIn, type DailyProgressV8Raw } from "./rewardsV8";
-import { claimErrorCopy } from "../hooks/useClaimDailyRewards";
+import { claimView, claimErrorCopy, cycleOf, isNewPlayer, resetsIn, type DailyProgressV8Raw } from "./rewardsV8";
 
 const WEI = 10n ** 18n;
 const progress = (p: Partial<DailyProgressV8Raw>): DailyProgressV8Raw => ({
@@ -34,7 +33,7 @@ describe("claimView: the five profile states", () => {
 
   it("all: every reward of the day is earned and claimed", () => {
     const v = claimView({
-      verified: true, progress: progress({ earnedToday: 4n, claimedToday: 4n, gamesToday: 28n }),
+      verified: true, progress: progress({ earnedToday: 4n, claimedToday: 4n, rewardsPaidToday: 4n, gamesToday: 28n }),
       claimable: none, nowSec: NOW,
     });
     expect(v).toEqual({ kind: "all", rewardsPerPlayer: 4 });
@@ -42,10 +41,26 @@ describe("claimView: the five profile states", () => {
 
   it("claimed: some claimed, the rest still to unlock", () => {
     const v = claimView({
-      verified: true, progress: progress({ earnedToday: 2n, claimedToday: 1n, gamesToday: 9n }),
+      verified: true, progress: progress({ earnedToday: 2n, claimedToday: 1n, rewardsPaidToday: 2n, gamesToday: 9n }),
       claimable: none, nowSec: NOW,
     });
     expect(v).toMatchObject({ kind: "claimed", claimedToday: 1, toUnlock: 2, gamesToNext: 5, rewardG: 25 });
+  });
+
+  it("upgrade day: 2 paid under V7 and 2 earned in V8 is the full cap, so it is 'all' once claimed", () => {
+    const v = claimView({
+      verified: true, progress: progress({ earnedToday: 2n, claimedToday: 2n, rewardsPaidToday: 4n, gamesToday: 28n }),
+      claimable: none, nowSec: NOW,
+    });
+    expect(v).toEqual({ kind: "all", rewardsPerPlayer: 4 });
+  });
+
+  it("upgrade day: V7 paid counts toward the cap, so the rewards left are fewer", () => {
+    const v = claimView({
+      verified: true, progress: progress({ earnedToday: 1n, claimedToday: 1n, rewardsPaidToday: 3n, gamesToday: 21n }),
+      claimable: none, nowSec: NOW,
+    });
+    expect(v).toMatchObject({ kind: "claimed", toUnlock: 1 });
   });
 
   it("nothing: no reward yet today, shows progress to the next one", () => {
@@ -77,13 +92,22 @@ describe("resetsIn and isNewPlayer", () => {
 
 describe("claimErrorCopy", () => {
   it("a wallet rejection says the reward is still waiting", () => {
-    expect(claimErrorCopy("User rejected the request")).toBe("No worries. Your reward is still waiting.");
+    expect(claimErrorCopy("User rejected the request").text).toBe("No worries. Your reward is still waiting.");
   });
-  it("a low pool and nothing-to-claim each get a plain line", () => {
-    expect(claimErrorCopy("reverted: PoolBalanceLow")).toContain("pool is low");
-    expect(claimErrorCopy("NothingToClaim()")).toBe("Nothing to claim right now.");
+  it("pool low: the reward is safe and claimable again soon, not a raw error", () => {
+    const c = claimErrorCopy("execution reverted: PoolBalanceLow");
+    expect(c.text).toBe("Your reward is safe. Claim again soon (pool is being topped up).");
+    expect(c.verify).toBeUndefined();
   });
-  it("an unknown error never blames the player", () => {
-    expect(claimErrorCopy("boom")).toContain("Nothing was lost");
+  it("not verified: a verify prompt", () => {
+    expect(claimErrorCopy("reverted: NotVerifiedHuman")).toEqual({ text: "Verify your identity to claim your rewards.", verify: true });
+  });
+  it("nothing to claim gets a plain line", () => {
+    expect(claimErrorCopy("NothingToClaim()").text).toBe("Nothing to claim right now.");
+  });
+  it("an unknown error never blames the player and never shows the chain text", () => {
+    const c = claimErrorCopy("boom 0xdeadbeef");
+    expect(c.text).toContain("Nothing was lost");
+    expect(c.text).not.toContain("boom");
   });
 });

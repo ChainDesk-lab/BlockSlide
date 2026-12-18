@@ -56,8 +56,8 @@ async function fetchToday(address: string | null | undefined): Promise<TodayResp
 
 const short = (a: string) => `${a.slice(0, 6)}…${a.slice(-4)}`;
 
+/** Live Today list: fetches /api/leaderboard/today and renders LeaderboardTodayView. */
 export default function LeaderboardToday({ address }: { address: string | null | undefined }) {
-  // Re-render every 30 s so the reset countdown stays current.
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
     const t = setInterval(() => setNow(Date.now()), 30_000);
@@ -75,7 +75,11 @@ export default function LeaderboardToday({ address }: { address: string | null |
   if (isLoading) return <p className="leaderboard__empty">Loading today…</p>;
   if (isError && !data) return <p className="leaderboard__empty">Today's leaderboard is unavailable right now. Please try again in a few minutes.</p>;
   if (!data) return null;
+  return <LeaderboardTodayView data={data} address={address} now={now} />;
+}
 
+/** Pure view of today's leaderboard: pinned row for the signed-in player, the list, and the reset countdown. */
+export function LeaderboardTodayView({ data, address, now }: { data: TodayResponse; address: string | null | undefined; now: number }) {
   const nowSec = Math.floor(now / 1000);
   const mine = data.you;
   const reset = resetsIn(now);
@@ -92,6 +96,7 @@ export default function LeaderboardToday({ address }: { address: string | null |
               <span className="lbt__who">You{isNewPlayer(mine.firstSeen, nowSec) && <span className="lbt__new">New</span>}</span>
               <span className="lbt__xp">{Number(mine.xp).toLocaleString()} XP</span>
               <span className="lbt__games">{mine.games} {mine.games === 1 ? "game" : "games"}</span>
+              <span className="lbt__claimed">{mine.claimed} claimed</span>
             </>
           ) : (
             <span className="lbt__who">You haven’t played today yet</span>
@@ -113,11 +118,12 @@ export default function LeaderboardToday({ address }: { address: string | null |
               <li key={e.address} className={`lbt__row${isMe ? " lbt__row--me" : ""}`}>
                 <span className="lbt__rank">{i + 1}</span>
                 <span className="lbt__who">
-                  {short(e.address)}
+                  <span className="lbt__addr">{short(e.address)}</span>
                   {isNewPlayer(e.firstSeen, nowSec) && <span className="lbt__new">New</span>}
                 </span>
                 <span className="lbt__xp">{Number(e.xp).toLocaleString()} XP</span>
                 <span className="lbt__games">{e.games} {e.games === 1 ? "game" : "games"}</span>
+                <span className="lbt__claimed">{e.claimed} claimed</span>
               </li>
             );
           })}

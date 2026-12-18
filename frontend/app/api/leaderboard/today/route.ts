@@ -25,6 +25,7 @@ const TOP = 100;
 
 const XP_EVENT = parseAbiItem("event XpEarned(address indexed player, uint256 amount, uint256 total)");
 const SCORE_EVENT = parseAbiItem("event ScoreSubmitted(address indexed player, uint256 score, uint32 highestTile)");
+const CLAIM_EVENT = parseAbiItem("event DailyRewardsClaimed(address indexed player, uint256 count, uint256 amount)");
 
 const SUBGRAPH_URL = process.env.NEXT_PUBLIC_SUBGRAPH_URL ?? process.env.SUBGRAPH_URL ?? "";
 
@@ -35,20 +36,23 @@ function client(): PublicClient {
   return createPublicClient({ chain: celo, transport: http("https://forno.celo.org") }) as PublicClient;
 }
 
-type RawLog = { blockNumber: bigint | null; logIndex: number | null; args: { player?: `0x${string}`; amount?: bigint } };
-const toLogs = (logs: readonly RawLog[]): TodayLog[] => logs.map((l) => ({
+type RawLog = { blockNumber: bigint | null; logIndex: number | null; args: { player?: `0x${string}`; amount?: bigint; count?: bigint } };
+const toLogs = (logs: readonly RawLog[], field: "amount" | "count" = "amount"): TodayLog[] => logs.map((l) => ({
   block: l.blockNumber ?? 0n,
   logIndex: l.logIndex ?? 0,
   player: String(l.args.player ?? "").toLowerCase(),
-  amount: l.args.amount !== undefined ? BigInt(l.args.amount) : 0n,
+  amount: l.args[field] !== undefined ? BigInt(l.args[field] as bigint) : 0n,
 }));
 
-async function readLogs(pc: PublicClient, from: bigint, to: bigint): Promise<{ xp: TodayLog[]; score: TodayLog[] }> {
-  const [xpRaw, scoreRaw] = await Promise.all([
+type Logs = { xp: TodayLog[]; score: TodayLog[]; claim: TodayLog[] };
+
+async function readLogs(pc: PublicClient, from: bigint, to: bigint): Promise<Logs> {
+  const [xpRaw, scoreRaw, claimRaw] = await Promise.all([
     pc.getLogs({ address: GAME2048_ADDRESS, event: XP_EVENT, fromBlock: from, toBlock: to }),
     pc.getLogs({ address: GAME2048_ADDRESS, event: SCORE_EVENT, fromBlock: from, toBlock: to }),
+    pc.getLogs({ address: GAME2048_ADDRESS, event: CLAIM_EVENT, fromBlock: from, toBlock: to }),
   ]);
-  return { xp: toLogs(xpRaw), score: toLogs(scoreRaw) };
+  return { xp: toLogs(xpRaw), score: toLogs(scoreRaw), claim: toLogs(claimRaw, "count") };
 }
 
 /** Reads one chunk REPEATS times and merges the results. */
@@ -57,6 +61,7 @@ async function readChunk(pc: PublicClient, from: bigint, to: bigint) {
   return {
     xp: dedupeLogs(reads.flatMap((r) => r.xp)),
     score: dedupeLogs(reads.flatMap((r) => r.score)),
+    claim: dedupeLogs(reads.flatMap((r) => r.claim)),
   };
 }
 
@@ -92,6 +97,7 @@ async function build(now: number): Promise<{ ranked: TodayEntry[]; body: Omit<To
 
   const xp: TodayLog[] = [];
   const score: TodayLog[] = [];
+  const claim: TodayLog[] = [];
   let next = fromBlock;
   let complete = true;
   while (next <= toHead) {
@@ -103,10 +109,10 @@ async function build(now: number): Promise<{ ranked: TodayEntry[]; body: Omit<To
       next = to + 1n;
     }
     const parts = await Promise.all(batch.map(([a, b]) => readChunk(pc, a, b)));
-    for (const p of parts) { xp.push(...p.xp); score.push(...p.score); }
+    for (const p of parts) { xp.push(...p.xp); score.push(...p.score); claim.push(...p.claim); }
   }
 
-  const ranked = aggregateToday(xp, score);
+  const ranked = aggregateToday(xp, score, new Map(), claim);
   const top = ranked.slice(0, TOP);
   const seen = await firstSeenFor(top.map((e) => e.address));
   const entries = top.map((e) => ({ ...e, firstSeen: seen.get(e.address) ?? null }));
