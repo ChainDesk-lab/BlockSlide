@@ -45,6 +45,8 @@ import { christmasDay, pipDayFor } from "./lib/dailyReward";
 import { useDailyProgress, useStreak, useSubmitReward } from "./hooks/useDailyRewards";
 import ScoreGain from "./components/ScoreGain";
 import ChristmasPip from "./components/ChristmasPip";
+import PipPopup, { type PipPop } from "./components/PipPopup";
+import { pipMessage, type PipMessage } from "./lib/pipMessages";
 
 type View = "home" | "game" | "leaderboard" | "shop";
 
@@ -353,6 +355,38 @@ export default function App() {
   const showChristmas = gameFeelV2 && christmasDay(new Date(), pipDate);
   const christmasDayKey = pipDayFor(new Date(), pipDate);
 
+  // Pip's bubble after every finished game, and again when this submit pays the daily reward.
+  const [pipPop, setPipPop] = useState<PipPop | null>(null);
+  const popCounter = useRef(0);
+  const gamesAtEnd = useRef<number | null>(null);
+  const showPip = (m: PipMessage) => setPipPop({ ...m, id: ++popCounter.current });
+  useEffect(() => {
+    if (!gameFeelV2 || !feelResult || !state) return;
+    gamesAtEnd.current = dailyView?.gamesToday ?? null;
+    if (!dailyView) { showPip({ mood: "focus", text: "Nice one!" }); return; }
+    showPip(pipMessage({
+      score: state.score, minScore: dailyView.minScore, verified: isVerifiedForSubmission, submitted: false,
+      paidG: null, gamesToday: dailyView.gamesToday, gamesPerReward: dailyView.gamesPerReward, rewardG: dailyView.rewardG,
+      rewardsLeft: dailyView.rewardsLeft, rewardsPerPlayer: dailyView.rewardsPerPlayer, newBest: feelResult.newBest,
+      won: state.won, highestTile: state.highestTile,
+    }));
+    // Runs once per finished game (feelResult is replaced each time a game ends).
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [feelResult]);
+  const paidG = submitReward.status === "paid" ? submitReward.rewardG : null;
+  useEffect(() => {
+    if (!gameFeelV2 || paidG === null || !dailyView || !state) return;
+    // The chain may not have refreshed yet: count this game on top of the count taken at game end.
+    const gamesAfter = (gamesAtEnd.current ?? dailyView.gamesToday - 1) + 1;
+    showPip(pipMessage({
+      score: state.score, minScore: dailyView.minScore, verified: isVerifiedForSubmission, submitted: true,
+      paidG, gamesToday: gamesAfter, gamesPerReward: dailyView.gamesPerReward, rewardG: dailyView.rewardG,
+      rewardsLeft: dailyView.rewardsLeft, rewardsPerPlayer: dailyView.rewardsPerPlayer, newBest: feelResult?.newBest ?? false,
+      won: state.won, highestTile: state.highestTile,
+    }));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [paidG]);
+
   // ── Session count & Feature notifications ──────────────────────────────────
   const [sessionCount, setSessionCount] = useState(0);
   useEffect(() => {
@@ -524,6 +558,7 @@ export default function App() {
         )}
 
         {gameFeelV2 && <ChristmasPip show={showChristmas} day={christmasDayKey} />}
+        {gameFeelV2 && <PipPopup pop={pipPop} />}
 
         {/* ── Play screen ───────────────────────────────────────────────── */}
         {view === "game" && (
