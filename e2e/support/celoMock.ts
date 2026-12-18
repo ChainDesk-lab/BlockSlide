@@ -60,13 +60,16 @@ export type ChainCalls = {
   holdReceipts: boolean;
   /** After a submit, this many getSession reads still report the session active (a lagging RPC node). */
   staleActiveReads: number;
+  /** The player's on-chain session, as getSession reports it. Tests set it to reproduce a reload. */
+  session: { active: boolean; startTime: bigint; seedHash: Hex };
+  /** The player's on-chain best score (bestScore). */
+  bestScore: bigint;
 };
 
 /** Installs the fake wallet and the RPC mock on the page. Returns the record of what the app sent. */
 export async function installCeloMock(context: BrowserContext): Promise<ChainCalls> {
-  const calls: ChainCalls = { sent: [], holdReceipts: false, staleActiveReads: 0 };
+  const calls: ChainCalls = { sent: [], holdReceipts: false, staleActiveReads: 0, session: { active: false, startTime: 0n, seedHash: ZERO_WORD as Hex }, bestScore: 0n };
   let staleLeft = 0;
-  let session = { active: false, startTime: 0n, seedHash: ZERO_WORD as Hex };
   const receipts = new Map<Hex, { status: "0x1"; logs: unknown[]; blockNumber: Hex }>();
   let counter = 0;
 
@@ -132,14 +135,15 @@ export async function installCeloMock(context: BrowserContext): Promise<ChainCal
         if (data.startsWith(IS_WHITELISTED)) return encodeAbiParameters([{ type: "bool" }], [true]);
         try {
           const { functionName } = decodeFunctionData({ abi: GAME2048_ABI, data });
+          if (functionName === "bestScore") return encodeFunctionResult({ abi: GAME2048_ABI, functionName, result: calls.bestScore });
           if (functionName === "getSession") {
             const stale = staleLeft > 0;
             if (stale) staleLeft -= 1;
-            const shown = stale ? { ...session, active: true, startTime: BigInt(Math.floor(Date.now() / 1000)) } : session;
+            const shown = stale ? { ...calls.session, active: true, startTime: BigInt(Math.floor(Date.now() / 1000)) } : calls.session;
             return encodeFunctionResult({ abi: GAME2048_ABI, functionName, result: shown });
           }
           if (functionName === "sessions") {
-            return encodeFunctionResult({ abi: GAME2048_ABI, functionName, result: [session.active, session.startTime, session.seedHash] });
+            return encodeFunctionResult({ abi: GAME2048_ABI, functionName, result: [calls.session.active, calls.session.startTime, calls.session.seedHash] });
           }
           const fallback = defaultGameResult(functionName);
           if (fallback) return fallback;
@@ -160,12 +164,12 @@ export async function installCeloMock(context: BrowserContext): Promise<ChainCal
       const { functionName, args } = decodeFunctionData({ abi: GAME2048_ABI, data: tx.data });
       fn = functionName;
       if (functionName === "startSession") {
-        session = { active: true, startTime: BigInt(Math.floor(Date.now() / 1000)), seedHash: args[0] as Hex };
+        calls.session = { active: true, startTime: BigInt(Math.floor(Date.now() / 1000)), seedHash: args[0] as Hex };
         logs = [{ address: GAME, blockNumber: blockHex(), transactionHash: hash, logIndex: "0x0", data: "0x", removed: false,
           topics: encodeEventTopics({ abi: [STARTED_EVENT], eventName: "SessionStarted", args: { player: PLAYER } }) }];
       } else if (functionName === "submitScore" || functionName === "submitScoreWithUndos") {
         const score = args[0] as bigint; const tile = Number(args[1]);
-        session = { active: false, startTime: 0n, seedHash: ZERO_WORD };
+        calls.session = { active: false, startTime: 0n, seedHash: ZERO_WORD };
         staleLeft = calls.staleActiveReads;
         calls.sent.push({ fn, score, tile, hash });
         logs = [{ address: GAME, blockNumber: blockHex(), transactionHash: hash, logIndex: "0x0", removed: false,

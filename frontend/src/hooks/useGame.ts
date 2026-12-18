@@ -11,6 +11,11 @@ import { UNDO_ENABLED } from "../lib/constants";
 
 const STORAGE_KEY = "game_state";
 
+/** Drops the stored copy of this wallet's game without touching the board (used once a save is confirmed). */
+export function forgetPersistedGame(address: string): void {
+  removeUserStorage(address, STORAGE_KEY);
+}
+
 interface PersistedGame {
   seed: string;
   state: GameState;
@@ -44,6 +49,8 @@ export function useGame(
   // Direction of the most recent move — the animation layer needs it to know
   // which way tiles slid. Not part of GameState (that stays untouched).
   const [lastDirection, setLastDirection] = useState<Direction | null>(null);
+  // True when the finished game on the board was restored from storage on load, not played in this visit.
+  const [restoredRun, setRestoredRun] = useState(false);
 
   // Keep keyboard/touch handlers from firing while the player is on another
   // screen (Leaderboard/Shop). A ref avoids re-subscribing the listeners.
@@ -83,6 +90,7 @@ export function useGame(
       };
       stateRef.current = restored;
       setState(restored);
+      setRestoredRun(!!(restored.over || restored.won));
       setSnapshot(null);
       setUndosUsed(saved.undosUsed ?? 0);
     } catch {
@@ -110,6 +118,7 @@ export function useGame(
     setSnapshot(null);
     setUndosUsed(0);
     setLastDirection(null);
+    setRestoredRun(false);
     console.log(`[useGame] Game initialized with seed, phase should update to 'active' now`);
     return s;
   }, []);
@@ -122,6 +131,7 @@ export function useGame(
     setUndosUsed(0);
     rngRef.current = null;
     setLastDirection(null);
+    setRestoredRun(false);
     if (address) removeUserStorage(address, STORAGE_KEY);
   }, [address]);
 
@@ -245,5 +255,5 @@ export function useGame(
     return ended;
   }, []);
 
-  return { state, seed, startNewGame, clearGame, handleMove, isInitialized, lastDirection, canUndo, undoLastMove, undosUsed, endGame };
+  return { state, seed, startNewGame, clearGame, handleMove, isInitialized, lastDirection, canUndo, undoLastMove, undosUsed, endGame, restoredRun };
 }
