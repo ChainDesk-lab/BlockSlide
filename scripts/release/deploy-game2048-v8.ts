@@ -18,7 +18,7 @@
  *   - The build uses the optimizer (enabled, 200 runs), as the production profile does. Verification on
  *     Celoscan only matches with the same settings.
  *   - After deployment: the implementation has code, ubiRecipient() is the UBIScheme,
- *     IMPLEMENTATION_VERSION() is 7, and its initializers are disabled (version slot = type(uint64).max).
+ *     IMPLEMENTATION_VERSION() is 8, and its initializers are disabled (version slot = type(uint64).max).
  *   - The batch is one call: upgradeToAndCall(impl, initializeV8()). The calldata is re-encoded with
  *     viem, not string-replaced, because the zero address sits inside it.
  *
