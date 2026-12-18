@@ -5,7 +5,7 @@
 import { useEffect, useState } from "react";
 import GameOverSheet from "../../src/components/GameOverSheet";
 import ChristmasPip from "../../src/components/ChristmasPip";
-import { ALL_DONE_LINES, TIER_LINES, progressCopy, type SubmitStage } from "../../src/lib/celebration";
+import { ALL_DONE_LINES, TIER_LINES, progressCopy, renderLine, type Line, type SubmitStage } from "../../src/lib/celebration";
 
 const STATES = [
   "ready", "ready-unverified", "email-saving", "wallet-confirm", "wallet-saving", "rejected", "error",
@@ -48,12 +48,15 @@ function fixture(s: State) {
   };
   const celebration = (() => {
     if (stageFor[s] !== "done") return null;
-    if (s === "best-more") return { line: TIER_LINES.best[0], tierBest: true, progress: progress({ ...base, gamesToday: 4, verified: true, score: 5240, earnedG: null }) };
-    if (s === "better-one") return { line: TIER_LINES.better[1], tierBest: false, progress: progress({ ...base, gamesToday: 6, score: 2600, earnedG: null }) };
-    if (s === "lower-under") return { line: TIER_LINES.lower[0], tierBest: false, progress: progress({ ...base, gamesToday: 2, score: 310, earnedG: null }) };
-    if (isEarned(s)) return { line: TIER_LINES.best[1], tierBest: true, progress: progress({ ...base, gamesToday: 7, earnedG: 25 }) };
+    // Lines are filled in with the fixture run, as the app does (the templates keep their placeholders).
+    const run = { score: common.score, tile: common.highestTile, moves: 388, delta: 0 };
+    const filled = (l: Line, r = run) => ({ ...l, text: renderLine(l.text, r) });
+    if (s === "best-more") return { line: filled(TIER_LINES.best[0]), tier: "best" as const, tierBest: true, progress: progress({ ...base, gamesToday: 4, verified: true, score: 5240, earnedG: null }) };
+    if (s === "better-one") return { line: filled(TIER_LINES.better[1], { ...run, score: 2600, tile: 256, delta: 1240 }), tier: "better" as const, tierBest: false, progress: progress({ ...base, gamesToday: 6, score: 2600, earnedG: null }) };
+    if (s === "lower-under") return { line: filled(TIER_LINES.lower[0], { ...run, score: 310, tile: 128, moves: 61 }), tier: "lower" as const, tierBest: false, progress: progress({ ...base, gamesToday: 2, score: 310, earnedG: null }) };
+    if (isEarned(s)) return { line: filled(TIER_LINES.best[1]), tier: "best" as const, tierBest: true, progress: progress({ ...base, gamesToday: 7, earnedG: 25 }) };
     if (s === "all-done") return { line: ALL_DONE_LINES[1], tierBest: false, progress: progress({ ...base, rewardsLeft: 0, gamesToday: 14 }) };
-    return { line: TIER_LINES.lower[2], tierBest: false, progress: progress({ ...base, verified: false, gamesToday: 0 }) };
+    return { line: filled(TIER_LINES.lower[2]), tier: "lower" as const, tierBest: false, progress: progress({ ...base, verified: false, gamesToday: 0 }) };
   })();
   return { stage: stageFor[s], ...common, celebration };
 }
