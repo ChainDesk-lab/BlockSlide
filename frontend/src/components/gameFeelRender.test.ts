@@ -1,0 +1,138 @@
+import { describe, expect, it } from "vitest";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import GameOverSheet, { type GameOverSheetProps } from "./GameOverSheet";
+import JourneyMap from "./JourneyMap";
+import ChristmasPip from "./ChristmasPip";
+import { EMPTY_PROGRESS } from "../lib/gameFeel";
+import { toDailyView, type DailyView } from "../lib/dailyReward";
+import { TIER_LINES, progressCopy } from "../lib/celebration";
+
+const daily: DailyView = toDailyView({
+  day: 20804n, enabled: true, gamesToday: 4n, gamesPerReward: 7n, rewardsPaidToday: 1n, rewardsPerPlayer: 4n,
+  rewardAmount: 25n * 10n ** 18n, minScore: 500n, budgetLeftToday: 2500n * 10n ** 18n, poolBalance: 20000n * 10n ** 18n,
+});
+
+const base: GameOverSheetProps = {
+  stage: "ready", score: 4820, highestTile: 512, newBest: false, isEmail: false, hint: null, error: null,
+  celebration: null, streak: null, onSubmit: () => {}, onPlayAgain: () => {}, onJourney: () => {},
+  onClose: () => {}, onClaim: () => {},
+};
+const render = (p: Partial<GameOverSheetProps> = {}) => renderToStaticMarkup(createElement(GameOverSheet, { ...base, ...p }));
+
+const celebrationFor = (text: string, kind: "earned" | "more", earnedG: number | null = null) => ({
+  line: TIER_LINES.best.find((l) => l.text === text) ?? TIER_LINES.best[0],
+  progress: progressCopy({
+    verified: true, score: 900, minScore: 500, rewardG: 25, rewardsPerPlayer: 4, rewardsLeft: 4,
+    gamesToday: kind === "earned" ? 7 : 4, gamesPerReward: 7, earnedG, known: true,
+  }, 1, []),
+  tierBest: true,
+});
+
+describe("GameOverSheet: game over", () => {
+  it("shows the score, best tile, submit and play-again-without-saving", () => {
+    const html = render();
+    expect(html).toContain("4,820");
+    expect(html).toContain("Best tile 512");
+    expect(html).toContain("Submit score");
+    expect(html).toContain("Play again without saving");
+    expect(html).not.toContain("New best");
+  });
+
+  it("New best badge with the flame icon when the score beats the on-chain best", () => {
+    const html = render({ newBest: true });
+    expect(html).toContain("New best");
+    expect(html).toContain("<svg");
+  });
+});
+
+describe("GameOverSheet: submit paths", () => {
+  it("email account: saving copy, no wallet step", () => {
+    const html = render({ stage: "saving", isEmail: true });
+    expect(html).toContain("Saving your game on Celo...");
+    expect(html).not.toContain("Confirm in your wallet");
+  });
+
+  it("wallet account: confirm in wallet first, then saving", () => {
+    expect(render({ stage: "confirm-wallet" })).toContain("Confirm in your wallet");
+    expect(render({ stage: "saving", isEmail: false })).toContain("Saving on Celo...");
+  });
+
+  it("wallet rejected: soft copy and a way to try again", () => {
+    const html = render({ stage: "rejected" });
+    expect(html).toContain("No worries. Tap Submit to try again.");
+    expect(html).toContain("Submit score");
+  });
+
+  it("any other failure: friendly line, Retry, and the run is kept", () => {
+    const html = render({ stage: "error", error: "execution reverted" });
+    expect(html).toContain("Something went wrong saving your game. Your run is still here.");
+    expect(html).toContain("Retry");
+    expect(html).not.toContain("execution reverted");
+  });
+
+  it("the verification hint shows in the ready stage", () => {
+    expect(render({ hint: "Verify your identity to submit your score on-chain" })).toContain("Verify your identity");
+  });
+});
+
+describe("GameOverSheet: celebration", () => {
+  it("shows the tier line, the reward, the segment bar and the two buttons", () => {
+    const html = render({ stage: "done", celebration: celebrationFor(TIER_LINES.best[0].text, "more") });
+    expect(html).toContain(TIER_LINES.best[0].text.replace("'", "&#x27;"));
+    expect(html).toMatch(/3 more games[^<]*25 G\$/);
+    expect(html).toContain("seg-bar");
+    expect(html).toContain("Play again");
+    expect(html).toContain("See your journey");
+  });
+
+  it("an earned reward shows the unlock copy and the claim button", () => {
+    const html = render({ stage: "done", celebration: celebrationFor(TIER_LINES.best[0].text, "earned", 25) });
+    expect(html).toContain("Reward unlocked! 25 G$ is ready to claim");
+    expect(html).toContain("Claim on your profile");
+    expect(html).toContain("fx-burst");
+  });
+
+  it("the sheet has a close button with an accessible name", () => {
+    const html = render();
+    expect(html).toContain("gos__close");
+    expect(html).toContain('aria-label="Close"');
+  });
+
+  it("streak shows when there is one, with paused wording when lapsed", () => {
+    const c = celebrationFor(TIER_LINES.best[0].text, "more");
+    expect(render({ stage: "done", celebration: c, streak: { days: 3, active: true } })).toContain("3-day streak");
+    expect(render({ stage: "done", celebration: c, streak: { days: 3, active: false } })).toContain("(paused)");
+  });
+});
+
+describe("JourneyMap", () => {
+  it("draws seven track stops with the reward at the end", () => {
+    const html = renderToStaticMarkup(createElement(JourneyMap, { daily, progress: EMPTY_PROGRESS, onClose: () => {}, onPlay: () => {} }));
+    expect(html).toContain("4 of 7 games");
+    expect(html).toContain("Game 1");
+    expect(html).toContain("25 G$");
+    expect(html).toContain("Up to 4 rewards a day");
+    expect(html).toContain("Game 5 of 7");
+    expect(html).toContain("Your bests on this device");
+  });
+
+  it("shows a loading state before the chain read arrives", () => {
+    const html = renderToStaticMarkup(createElement(JourneyMap, { daily: null, progress: EMPTY_PROGRESS, onClose: () => {}, onPlay: () => {} }));
+    expect(html).toContain("Reading your daily progress");
+  });
+});
+
+describe("ChristmasPip", () => {
+  it("renders the Christmas artwork and a title with no emoji, only when shown", () => {
+    expect(renderToStaticMarkup(createElement(ChristmasPip, { show: false, day: "2026-12-25" }))).toBe("");
+    const html = renderToStaticMarkup(createElement(ChristmasPip, { show: true, day: "2026-12-25" }));
+    expect(html).toContain("/pip/pip-christmas.svg");
+    expect(html).toContain("Merry Christmas from Pip!");
+    expect(html).toContain("<svg");
+    expect(html).toContain("Keep playing");
+    expect(html).toContain("Thank you for playing BlockSlide today.");
+    expect(html).not.toContain("Later");
+    expect(html).not.toContain("Close");
+  });
+});

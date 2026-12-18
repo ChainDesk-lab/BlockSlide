@@ -5,6 +5,7 @@ import { useAuth } from "../auth/AuthContext";
 import { useUsername } from "../hooks/useUsername";
 import Avatar from "./Avatar";
 import { freshnessNotice, type StaleReason } from "../lib/leaderboardFreshness";
+import LeaderboardToday, { ScopeToggle, useSavedScope } from "./LeaderboardToday";
 
 export const PAGE_SIZE = 50;
 
@@ -50,6 +51,8 @@ export default function Leaderboard() {
   const [editingAddress, setEditingAddress] = useState<string | null>(null);
   const [editValue, setEditValue] = useState("");
   const [currentPage, setCurrentPage] = useState(0);
+  // Today (UTC day, resets 1:00 AM Lagos) or Overall. The choice is remembered on this device.
+  const [scope, chooseScope] = useSavedScope();
 
   // After a score submit, bypass the server-side cache once so the new XP shows
   // immediately instead of after the 15s cache window.
@@ -134,9 +137,20 @@ export default function Leaderboard() {
   // (not verified, or status not yet known) shows no badge at all.
   const isGoodDollarVerified = (v: boolean | null | undefined): boolean => v === true;
 
+  if (scope === "today") {
+    return (
+      <div className="leaderboard">
+        <h2 className="leaderboard__title">Leaderboard</h2>
+        <ScopeToggle scope={scope} onChange={chooseScope} />
+        <LeaderboardToday address={address} />
+      </div>
+    );
+  }
+
   return (
     <div className="leaderboard">
       <h2 className="leaderboard__title">Leaderboard</h2>
+      <ScopeToggle scope={scope} onChange={chooseScope} />
 
       {isLoading && <p className="leaderboard__empty">Loading…</p>}
 

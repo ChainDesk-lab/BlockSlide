@@ -1,0 +1,109 @@
+"use client";
+
+// Preview-only fixtures for the profile card (five states, claim success, pool low) and the Today board.
+import { useEffect, useState } from "react";
+import { DailyRewardsCardView, type ClaimState } from "../../../src/components/DailyRewardsCardView";
+import { LeaderboardTodayView } from "../../../src/components/LeaderboardToday";
+import { claimErrorCopy, claimView, type DailyProgressV8Raw } from "../../../src/lib/rewardsV8";
+import type { TodayResponse } from "../../../src/lib/leaderboardToday";
+
+const STATES = ["card-unverified", "card-waiting", "card-pool-low", "card-verify", "card-claimed", "card-success", "card-all", "card-nothing", "board-today"] as const;
+type State = (typeof STATES)[number];
+
+const NOW_MS = Date.UTC(2026, 11, 18, 14, 0);
+const NOW = NOW_MS / 1000;
+const WEI = 10n ** 18n;
+const ME = "0x2222222222222222222222222222222222222222" as const;
+
+const progress = (p: Partial<DailyProgressV8Raw>): DailyProgressV8Raw => ({
+  day: 0n, enabled: true, gamesToday: 0n, gamesPerReward: 7n, rewardsPaidToday: 0n, rewardsPerPlayer: 4n,
+  rewardAmount: 25n * WEI, minScore: 500n, budgetLeftToday: 0n, poolBalance: 0n, earnedToday: 0n, claimedToday: 0n, ...p,
+});
+const none = { count: 0n, amount: 0n, oldestExpiry: 0n };
+const twoWaiting = { count: 2n, amount: 50n * WEI, oldestExpiry: BigInt(NOW + 6 * 86400) };
+const idle: ClaimState = { status: "idle", error: null, verify: false, claimed: null };
+
+const TODAY: TodayResponse = {
+  dayStart: "2026-12-18T00:00:00.000Z", resetsAt: "2026-12-19T00:00:00.000Z", complete: true, headBlock: 85_658_623,
+  totalPlayers: 5, generatedAt: NOW_MS,
+  entries: [
+    { address: "0x1111111111111111111111111111111111111111", xp: "2400", games: 14, claimed: 4, firstSeen: null },
+    { address: "0x3333333333333333333333333333333333333333", xp: "1180", games: 7, claimed: 2, firstSeen: NOW - 2 * 86400 },
+    { address: ME, xp: "640", games: 4, claimed: 1, firstSeen: NOW - 3 * 86400 },
+    { address: "0x4444444444444444444444444444444444444444", xp: "210", games: 2, claimed: 0, firstSeen: NOW - 86400 },
+    { address: "0x5555555555555555555555555555555555555555", xp: "90", games: 1, claimed: 0, firstSeen: null },
+  ],
+  you: { address: ME, xp: "640", games: 4, claimed: 1, firstSeen: NOW - 3 * 86400, rank: 3 },
+};
+
+export default function CardPreviewClient() {
+  const [state, setState] = useState<State>("card-waiting");
+  // Read ?state= after mount so the server and first client render match.
+  useEffect(() => {
+    const s = new URLSearchParams(window.location.search).get("state");
+    if ((STATES as readonly string[]).includes(s ?? "")) setState(s as State);
+  }, []);
+
+  const cardFixture = () => {
+    const nowSec = NOW;
+    switch (state) {
+      case "card-unverified":
+        return { view: claimView({ verified: false, progress: null, claimable: null, nowSec }), claim: idle };
+      case "card-waiting":
+        return { view: claimView({ verified: true, progress: progress({ earnedToday: 2n, rewardsPaidToday: 2n, gamesToday: 14n }), claimable: twoWaiting, nowSec }), claim: idle };
+      case "card-pool-low": {
+        const c = claimErrorCopy("execution reverted: PoolBalanceLow");
+        return {
+          view: claimView({ verified: true, progress: progress({ earnedToday: 2n, rewardsPaidToday: 2n, gamesToday: 14n }), claimable: twoWaiting, nowSec }),
+          claim: { status: "error" as const, error: c.text, verify: false, claimed: null },
+        };
+      }
+      case "card-verify": {
+        const c = claimErrorCopy("reverted: NotVerifiedHuman");
+        return {
+          view: claimView({ verified: true, progress: progress({ earnedToday: 2n, rewardsPaidToday: 2n, gamesToday: 14n }), claimable: twoWaiting, nowSec }),
+          claim: { status: "error" as const, error: c.text, verify: !!c.verify, claimed: null },
+        };
+      }
+      case "card-claimed":
+        return { view: claimView({ verified: true, progress: progress({ earnedToday: 2n, claimedToday: 1n, rewardsPaidToday: 2n, gamesToday: 9n }), claimable: none, nowSec }), claim: idle };
+      case "card-success":
+        return {
+          view: claimView({ verified: true, progress: progress({ earnedToday: 2n, claimedToday: 2n, rewardsPaidToday: 2n, gamesToday: 14n }), claimable: none, nowSec }),
+          claim: { status: "claimed" as const, error: null, verify: false, claimed: { count: 2, amountG: 50 } },
+        };
+      case "card-all":
+        return { view: claimView({ verified: true, progress: progress({ earnedToday: 4n, claimedToday: 4n, rewardsPaidToday: 4n, gamesToday: 28n }), claimable: none, nowSec }), claim: idle };
+      case "card-nothing":
+        return { view: claimView({ verified: true, progress: progress({ gamesToday: 3n }), claimable: none, nowSec }), claim: idle };
+      default:
+        return null;
+    }
+  };
+
+  const fixture = cardFixture();
+  return (
+    <main className="feel-preview">
+      <nav className="feel-preview__nav" aria-label="States">
+        {STATES.map((s) => <a key={s} href={`?state=${s}`} aria-current={s === state ? "page" : undefined}>{s}</a>)}
+      </nav>
+      {fixture ? (
+        <div style={{ maxWidth: 390, margin: "0 auto" }}>
+          <DailyRewardsCardView
+            view={fixture.view}
+            claim={fixture.claim}
+            isEmail={false}
+            canClaim
+            now={NOW_MS}
+            onClaim={() => {}}
+            onVerify={() => {}}
+          />
+        </div>
+      ) : (
+        <div style={{ maxWidth: 390, margin: "0 auto" }}>
+          <LeaderboardTodayView data={TODAY} address={ME} now={NOW_MS} />
+        </div>
+      )}
+    </main>
+  );
+}

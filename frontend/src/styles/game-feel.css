@@ -1,0 +1,278 @@
+
+/* ─── Game feel v2 (NEXT_PUBLIC_GAME_FEEL_V2) ───────────────────────────── */
+.feel-journey-link { display: flex; justify-content: flex-end; margin: -4px 0 8px; }
+/* Journey map */
+.journey {
+  position: fixed; inset: 0; z-index: 1000; display: flex; align-items: flex-end; justify-content: center;
+  background: rgba(8, 7, 20, 0.7); backdrop-filter: blur(6px);
+}
+.journey__sheet {
+  width: 100%; max-width: 480px; max-height: 92dvh; overflow-y: auto; padding: 18px 18px 22px;
+  border-radius: 22px 22px 0 0; background: var(--card, #1c1b2e); color: var(--text); border: 1px solid var(--border);
+  display: flex; flex-direction: column; gap: 14px;
+}
+.journey__head { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; }
+.journey__eyebrow { margin: 0; font-size: 0.7rem; letter-spacing: 0.16em; text-transform: uppercase; color: var(--brand, #8f76ff); font-weight: 700; }
+.journey__title { margin: 4px 0 0; font-size: 1.5rem; font-weight: 900; letter-spacing: -0.02em; }
+.journey__close { flex: none; }
+.journey__stops { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.journey__stop {
+  display: grid; grid-template-columns: 28px 1fr auto; align-items: center; gap: 10px;
+  padding: 10px 12px; border-radius: 12px; border: 1px solid var(--border);
+}
+.journey__stop--done { border-color: rgba(106, 77, 244, 0.5); }
+.journey__stop--next { border-color: #ffe066; box-shadow: 0 0 0 1px #ffe066 inset; }
+.journey__dot {
+  width: 24px; height: 24px; border-radius: 50%; display: grid; place-items: center; font-size: 0.8rem; font-weight: 800;
+  background: rgba(255, 255, 255, 0.08); color: #fff;
+}
+.journey__stop--done .journey__dot { background: var(--brand, #6a4df4); }
+.journey__stop-label { font-weight: 700; }
+.journey__stop-state { font-size: 0.75rem; color: var(--text-muted); }
+.journey__stop--next .journey__stop-state { color: #ffe066; font-weight: 800; }
+.journey__next {
+  display: flex; flex-wrap: wrap; gap: 12px; align-items: center;
+  padding: 14px; border-radius: 16px; border: 1px solid var(--border); background: var(--surface, rgba(255, 255, 255, 0.04));
+}
+.journey__next-text { flex: 1 1 160px; min-width: 0; }
+.journey__next .btn { flex: 1 1 100%; }
+.journey__next-label { margin: 2px 0 0; font-size: 1.1rem; font-weight: 800; }
+.journey__next-sub { margin: 2px 0 0; font-size: 0.8rem; color: var(--text-muted); }
+.journey__done, .journey__note { margin: 0; font-size: 0.85rem; color: var(--text-muted); }
+
+@media (max-width: 380px) {
+  .results-v2 { padding: 12px; }
+  .results-v2__stat-value { font-size: 1rem; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .results-v2__pip, .results-v2__bubble { animation: none !important; }
+}
+
+/* Journey map: today's reward track */
+.journey__track { list-style: none; margin: 4px 0 0; padding: 0; display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px 6px; }
+.journey__node { display: flex; flex-direction: column; align-items: center; gap: 4px; }
+.journey__node-dot {
+  width: 36px; height: 36px; border-radius: 50%; display: grid; place-items: center;
+  font-size: 0.8rem; font-weight: 800; background: rgba(255, 255, 255, 0.08); border: 1px solid var(--border);
+}
+.journey__node--done .journey__node-dot { background: var(--brand, #6a4df4); border-color: transparent; color: #fff; }
+.journey__node--next .journey__node-dot { border-color: #ffe066; box-shadow: 0 0 0 2px rgba(255, 224, 102, 0.35); }
+.journey__node--reward .journey__node-dot { background: #ffe066; color: #1b1737; border-color: transparent; }
+.journey__node-label { font-size: 0.72rem; color: var(--text-muted); text-align: center; }
+.journey__daily-line { margin: 4px 0 0; font-weight: 700; font-variant-numeric: tabular-nums; }
+.journey__daily-note { margin: 0; font-size: 0.8rem; color: var(--text-muted); }
+.journey__device { border-top: 1px solid var(--border); padding-top: 10px; }
+.journey__device summary { cursor: pointer; font-weight: 700; font-size: 0.9rem; }
+.journey__device .journey__stops { margin-top: 8px; }
+
+/* Score gain float */
+.score-gain-layer { position: absolute; top: 6px; right: 10px; pointer-events: none; z-index: 5; }
+.score-gain {
+  display: inline-block; font-weight: 900; font-size: 1.1rem; color: #ffe066;
+  text-shadow: 0 2px 8px rgba(0, 0, 0, 0.5); animation: score-gain-rise 0.85s ease-out forwards;
+}
+@keyframes score-gain-rise {
+  from { transform: translateY(6px); opacity: 0; }
+  20% { opacity: 1; }
+  to { transform: translateY(-34px); opacity: 0; }
+}
+
+/* Christmas Pip popup */
+.xmas-pip { position: fixed; left: 50%; top: 76px; transform: translateX(-50%); z-index: 1100; width: min(92vw, 360px); }
+.xmas-pip__card {
+  display: grid; grid-template-columns: 96px 1fr; gap: 10px; align-items: center; padding: 14px;
+  border-radius: 18px; background: var(--card, #1c1b2e); border: 1px solid #ffe066; box-shadow: var(--shadow-lg, 0 12px 40px rgba(0,0,0,.5));
+}
+.xmas-pip__text { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.xmas-pip__title { margin: 0; font-weight: 900; font-size: 1rem; color: var(--text); }
+.xmas-pip__sub { margin: 0; font-size: 0.8rem; color: var(--text-muted); line-height: 1.4; }
+.xmas-pip__actions { grid-column: 1 / -1; display: flex; justify-content: flex-end; gap: 8px; }
+@media (prefers-reduced-motion: reduce) {
+  .score-gain { animation: none; opacity: 0; }
+}
+
+
+/* ─── Game-over sheet (slides up over the board; fits 390 x 700) ─────────── */
+.gos {
+  position: fixed; left: 50%; bottom: 0; transform: translateX(-50%); z-index: 1040;
+  width: min(100vw, 440px); max-height: 70dvh; overflow: hidden;
+  border-radius: 24px 24px 0 0; background: var(--card, #1c1b2e); color: var(--text);
+  border: 1px solid var(--border); border-bottom: 0; box-shadow: 0 -12px 40px rgba(0, 0, 0, 0.5);
+  animation: gos-up 0.32s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+@keyframes gos-up { from { transform: translate(-50%, 100%); } to { transform: translate(-50%, 0); } }
+.gos__body { display: flex; flex-direction: column; gap: 12px; padding: 16px 18px calc(16px + env(safe-area-inset-bottom)); position: relative; }
+.gos__head { display: flex; align-items: center; gap: 12px; }
+.gos__pip { flex: none; }
+.gos__titles { display: flex; flex-direction: column; min-width: 0; }
+.gos__eyebrow { margin: 0; font-size: 0.72rem; letter-spacing: 0.16em; text-transform: uppercase; color: var(--text-muted); font-weight: 700; }
+.gos__score {
+  margin: 0; font-size: clamp(2.2rem, 11vw, 2.8rem); font-weight: 900; letter-spacing: -0.03em; line-height: 1;
+  font-variant-numeric: tabular-nums;
+}
+.gos__score--small { font-size: 1.8rem; }
+.gos__sub { margin: 2px 0 0; font-size: 0.82rem; color: var(--text-muted); }
+.gos__badge {
+  margin-left: auto; display: inline-flex; align-items: center; gap: 6px; padding: 6px 10px; border-radius: 999px;
+  font-size: 0.78rem; font-weight: 800; color: #1b1737;
+  background: linear-gradient(135deg, #fde95f 0%, #ffb547 60%, #ff8a4c 100%);
+  box-shadow: 0 6px 18px rgba(253, 233, 95, 0.35); animation: gos-pop 0.42s cubic-bezier(0.34, 1.56, 0.64, 1) both;
+}
+@keyframes gos-pop { from { transform: scale(0.6); opacity: 0; } to { transform: scale(1); opacity: 1; } }
+.gos__hint { margin: 0; display: flex; align-items: center; gap: 8px; font-size: 0.85rem; color: var(--text-muted); }
+.gos__primary { min-height: 52px; font-size: 1.05rem; }
+.gos__secondary {
+  appearance: none; border: 0; background: none; color: var(--text-muted); font: inherit; font-size: 0.9rem;
+  padding: 8px; cursor: pointer; text-decoration: underline; text-underline-offset: 3px;
+}
+.gos__actions { display: flex; flex-direction: column; gap: 6px; }
+.gos__status { display: flex; align-items: center; gap: 12px; padding: 10px 4px; }
+.gos__status-icon {
+  width: 44px; height: 44px; border-radius: 14px; display: grid; place-items: center; flex: none;
+  background: linear-gradient(135deg, #6a4df4, #c8b8ff); color: #fff;
+}
+.gos__status--spin .gos__status-icon svg { animation: gos-spin 1.1s linear infinite; }
+@keyframes gos-spin { to { transform: rotate(360deg); } }
+.gos__status-title { margin: 0; font-weight: 800; font-size: 1.05rem; }
+.gos__status-title--small { font-size: 0.95rem; font-weight: 700; }
+.gos__line { margin: 0; display: flex; align-items: center; gap: 8px; font-weight: 800; font-size: 1rem; }
+.gos__line-icon { color: #ffe066; display: inline-flex; }
+.gos__streak { margin: 0; font-size: 0.82rem; color: var(--text-muted); display: inline-flex; align-items: center; gap: 6px; }
+.gos__reward {
+  position: relative; display: flex; align-items: center; gap: 12px; padding: 12px 14px; border-radius: 16px;
+  background: linear-gradient(120deg, rgba(106, 77, 244, 0.28), rgba(200, 184, 255, 0.16) 55%, rgba(253, 233, 95, 0.22));
+  border: 1px solid rgba(253, 233, 95, 0.45); overflow: hidden;
+}
+.gos__reward-icon {
+  width: 40px; height: 40px; border-radius: 12px; display: grid; place-items: center; flex: none;
+  background: linear-gradient(135deg, #fde95f, #ffb547); color: #1b1737;
+}
+.gos__reward-text { display: flex; flex-direction: column; min-width: 0; }
+.gos__reward-main { margin: 0; font-weight: 800; font-size: 0.98rem; }
+.gos__reward-big {
+  margin: 0; font-size: 1.9rem; font-weight: 900; letter-spacing: -0.02em; line-height: 1;
+  color: var(--gos-gold-ink);
+  animation: gos-pop 0.42s cubic-bezier(0.34, 1.56, 0.64, 1) both;
+}
+.gos__reward--all, .gos__reward--unverified, .gos__reward--under, .gos__reward--unknown {
+  background: rgba(255, 255, 255, 0.04); border-color: var(--border);
+}
+
+/* Sheet colours: light sheet by default, dark sheet in dark mode. Gold text passes AA on the light sheet. */
+.gos { --gos-track: #e4dcff; --gos-gold-ink: #7a4b00; }
+@media (prefers-color-scheme: dark) { :root:not(.light-mode) .gos { --gos-track: rgba(255, 255, 255, 0.16); --gos-gold-ink: #fde95f; } }
+html.dark-mode .gos { --gos-track: rgba(255, 255, 255, 0.16); --gos-gold-ink: #fde95f; }
+
+/* 7-segment progress bar; the last segment is the reward (coin colour). All seven always show. */
+.seg-bar { display: grid; grid-template-columns: repeat(7, 1fr); gap: 6px; }
+.seg-bar__seg {
+  height: 10px; border-radius: 6px; background: var(--gos-track);
+}
+.seg-bar__seg--on {
+  background: linear-gradient(90deg, #6a4df4, #c8b8ff); box-shadow: 0 0 10px rgba(106, 77, 244, 0.45);
+  animation: seg-fill 0.3s ease-out both; animation-delay: var(--delay, 0ms);
+}
+.seg-bar__seg--reward { background: linear-gradient(90deg, #fde95f, #ffb547); box-shadow: 0 0 8px rgba(253, 233, 95, 0.5); }
+.seg-bar__seg--reward:not(.seg-bar__seg--on) { opacity: 0.5; box-shadow: none; }
+@keyframes seg-fill { from { transform: scaleX(0.2); opacity: 0.2; } to { transform: scaleX(1); opacity: 1; } }
+
+/* Coin burst (+G$ paid) */
+.fx-burst { position: absolute; left: 36px; top: 50%; pointer-events: none; z-index: 2; }
+.fx-coin {
+  position: absolute; left: -7px; top: -7px; color: #fde95f; display: inline-flex;
+  animation: fx-coin 0.55s cubic-bezier(0.2, 0.8, 0.3, 1) both; animation-delay: var(--delay, 0ms);
+}
+@keyframes fx-coin {
+  0% { transform: translate(0, 0) scale(0.4); opacity: 0; }
+  20% { opacity: 1; }
+  100% { transform: translate(var(--dx), var(--dy)) scale(1); opacity: 0; }
+}
+
+/* Tile confetti (new best, Christmas) in the board's tile colours */
+.fx-confetti { position: absolute; left: 50%; top: 40%; pointer-events: none; z-index: 2; }
+.fx-tile {
+  position: absolute; left: -5px; top: -5px; width: 10px; height: 10px; border-radius: 3px;
+  animation: fx-tile 0.55s ease-out both; animation-delay: var(--delay, 0ms);
+}
+@keyframes fx-tile {
+  0% { transform: translate(0, 0) rotate(0deg) scale(0.4); opacity: 0; }
+  15% { opacity: 1; }
+  100% { transform: translate(var(--dx), var(--dy)) rotate(var(--rot)) scale(1); opacity: 0; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .gos, .gos__badge, .gos__reward-big, .gos__status--spin .gos__status-icon svg,
+  .seg-bar__seg--on, .fx-coin, .fx-tile, .xmas-pip, .score-gain { animation: none !important; }
+  .fx-coin, .fx-tile { display: none; }
+  .score-gain { display: none; }
+}
+
+/* Preview page (app/feel-preview): state links and a dark stage behind the sheet */
+.feel-preview { min-height: 100dvh; padding: 12px; background: radial-gradient(circle at 50% 0%, #2a1f5c, #0e0a24 70%); color: var(--text, #fff); }
+.feel-preview__nav { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 12px; }
+.feel-preview__nav a { font-size: 0.75rem; padding: 4px 8px; border-radius: 999px; border: 1px solid rgba(255, 255, 255, 0.2); color: #fff; text-decoration: none; }
+.feel-preview__nav a[aria-current="page"] { background: #6a4df4; border-color: #6a4df4; }
+
+/* Sheet close (X): top-right of the sheet, 44px hit target. Closing collapses to the pill. */
+.gos__close {
+  position: absolute; top: 8px; right: 8px; z-index: 1; width: 44px; height: 44px;
+  display: inline-flex; align-items: center; justify-content: center; border: 0; border-radius: 999px;
+  background: transparent; color: var(--text-muted); cursor: pointer;
+}
+.gos__close:focus-visible { outline: 2px solid var(--gos-gold-ink); outline-offset: 2px; }
+
+/* Collapsed sheet: a floating pill at the bottom. Tap to reopen. */
+.gos-pill {
+  /* Sits above the bottom tab bar on phones (--bnav-h is set there; 0 on desktop). */
+  position: fixed; left: 50%; bottom: calc(var(--bnav-h, 0px) + 12px); transform: translateX(-50%); z-index: 1040;
+  min-height: 44px; display: inline-flex; align-items: center; gap: 10px; padding: 8px 16px; border-radius: 999px; white-space: nowrap;
+  background: var(--card, #1c1b2e); color: var(--text); border: 1px solid var(--border);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45); font-size: 0.9rem; font-weight: 700; cursor: pointer;
+  animation: gos-pill-in 0.25s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+.gos-pill:focus-visible { outline: 2px solid var(--gos-gold-ink); outline-offset: 2px; }
+.gos-pill__unsaved { font-size: 0.75rem; color: var(--gos-gold-ink); letter-spacing: 0.02em; }
+@keyframes gos-pill-in { from { opacity: 0; transform: translate(-50%, 12px); } to { opacity: 1; transform: translate(-50%, 0); } }
+
+/* Profile daily rewards card: five states (locked, unlocked, claiming, claimed, error). */
+.dr-card {
+  display: flex; flex-direction: column; gap: 12px; padding: 16px; border-radius: 18px;
+  background: var(--card, #1c1b2e); color: var(--text); border: 1px solid var(--border);
+}
+.dr-card__head { display: flex; align-items: center; gap: 12px; }
+.dr-card__pip { flex: none; }
+.dr-card__titles { display: flex; flex-direction: column; min-width: 0; }
+.dr-card__eyebrow { margin: 0; font-size: 0.72rem; letter-spacing: 0.16em; text-transform: uppercase; color: var(--text-muted); font-weight: 700; }
+.dr-card__title { margin: 0; font-size: 1.05rem; font-weight: 800; }
+.dr-card__amount { font-variant-numeric: tabular-nums; font-weight: 800; color: var(--gos-gold-ink); }
+.dr-card__meta { margin: 0; font-size: 0.85rem; color: var(--text-muted); }
+.dr-card__status { margin: 0; font-size: 0.85rem; color: var(--text-muted); }
+.dr-card__status--error { color: #ff8a8a; }
+.dr-card__success { display: flex; align-items: center; gap: 8px; }
+.dr-card__success-text { margin: 0; font-weight: 700; }
+.dr-card__primary { min-height: 44px; text-decoration: none; display: flex; align-items: center; justify-content: center; }
+
+@media (prefers-reduced-motion: reduce) {
+  .gos-pill { animation: none !important; }
+}
+
+/* Leaderboard: Today / Overall switch, Today list, pinned row, New badge. */
+.lb-scope { display: inline-flex; gap: 4px; padding: 4px; margin: 0 0 12px; border-radius: 999px; background: rgba(127, 110, 200, 0.14); }
+.lb-scope__btn { min-height: 44px; min-width: 96px; padding: 0 16px; border: 0; border-radius: 999px; background: transparent; color: var(--text-muted); font-weight: 700; cursor: pointer; }
+.lb-scope__btn--on { background: var(--card, #1c1b2e); color: var(--text); box-shadow: 0 1px 4px rgba(0, 0, 0, 0.3); }
+.lb-scope__btn:focus-visible { outline: 2px solid var(--gos-gold-ink); outline-offset: 2px; }
+.lbt { display: flex; flex-direction: column; gap: 8px; }
+.lbt__reset { margin: 0; font-size: 0.85rem; color: var(--text-muted); font-variant-numeric: tabular-nums; }
+.lbt__pinned { position: sticky; top: 0; z-index: 1; display: grid; grid-template-columns: 36px minmax(0, 1fr) auto auto auto; align-items: center; gap: 8px; padding: 10px 12px; border-radius: 12px; background: var(--card, #1c1b2e); border: 1px solid var(--gos-gold-ink); }
+.lbt__list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+.lbt__row { display: grid; grid-template-columns: 36px minmax(0, 1fr) auto auto auto; align-items: center; gap: 8px; padding: 10px 12px; border-radius: 12px; background: rgba(127, 110, 200, 0.08); }
+.lbt__row--me { outline: 1px solid var(--gos-gold-ink); }
+.lbt__rank { font-weight: 800; font-variant-numeric: tabular-nums; }
+.lbt__who { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.lbt__addr { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.lbt__xp { font-weight: 800; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.lbt__games { font-size: 0.8rem; color: var(--text-muted); font-variant-numeric: tabular-nums; }
+.lbt__new { flex: none; font-size: 0.68rem; font-weight: 800; letter-spacing: 0.06em; text-transform: uppercase; padding: 2px 6px; border-radius: 999px; background: #fde95f; color: #1a1205; }
+.lbt__note { margin: 0; font-size: 0.8rem; color: var(--text-muted); }
+.lbt__claimed { font-size: 0.8rem; color: var(--text-muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
