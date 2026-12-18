@@ -610,14 +610,15 @@ contract Game2048 is Initializable, UUPSUpgradeable, OwnableUpgradeable, Reentra
             enabled:          dailyRewardEnabled,
             gamesToday:       dailyQualifyingGames[player][day],
             gamesPerReward:   dailyGamesPerReward,
-            rewardsPaidToday: dailyRewardsClaimed[player][day],
+            // Cap used today: rewards paid under V7 that day plus rewards earned since (V8). Same meaning on upgrade day.
+            rewardsPaidToday: dailyRewardsPaid[player][day] + dailyRewardsEarned[player][day],
             rewardsPerPlayer: dailyRewardsPerPlayer,
             rewardAmount:     dailyRewardAmount,
             minScore:         minScoreToCount,
             budgetLeftToday:  dailyRewardBudget > spent ? dailyRewardBudget - spent : 0,
             poolBalance:      bal,
-            earnedToday:      dailyRewardsEarned[player][day],
-            claimedToday:     dailyRewardsClaimed[player][day]
+            earnedToday:      dailyRewardsEarned[player][day],   // V8 only (earned at submit, since the upgrade)
+            claimedToday:     dailyRewardsClaimed[player][day]   // V8 only
         });
     }
 
@@ -626,7 +627,7 @@ contract Game2048 is Initializable, UUPSUpgradeable, OwnableUpgradeable, Reentra
         bool    enabled;
         uint256 gamesToday;
         uint256 gamesPerReward;
-        uint256 rewardsPaidToday;
+        uint256 rewardsPaidToday;   // cap used today: V7 paid + V8 earned (not "claimed")
         uint256 rewardsPerPlayer;
         uint256 rewardAmount;
         uint256 minScore;
@@ -792,7 +793,8 @@ contract Game2048 is Initializable, UUPSUpgradeable, OwnableUpgradeable, Reentra
 
         uint256 games = ++dailyQualifyingGames[player][day];
         if (games % dailyGamesPerReward != 0) return;
-        if (dailyRewardsEarned[player][day] >= dailyRewardsPerPlayer) return; // per-player cap: silent
+        // Per-player cap for the day, counting rewards already paid under V7 that day (dailyRewardsPaid).
+        if (dailyRewardsPaid[player][day] + dailyRewardsEarned[player][day] >= dailyRewardsPerPlayer) return; // silent
 
         uint256 amount = dailyRewardAmount;
         if (dailyBudgetSpent[day] + amount > dailyRewardBudget) {

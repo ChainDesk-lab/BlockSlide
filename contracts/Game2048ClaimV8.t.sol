@@ -97,6 +97,18 @@ contract Game2048ClaimV8Test is Test {
     /// Earn `rewards` rewards for `p` today (7 games each).
     function _earn(address p, uint256 rewards) internal { _games(p, 7 * rewards); }
 
+    /// Simulates V7 payments that day: sets V7's dailyRewardsPaid[p][day] (slot 61) and today's V7 budget spent (slot 62).
+    function _setV7Paid(address p, uint256 day, uint256 paid_, uint256 budgetSpent) internal {
+        bytes32 inner = keccak256(abi.encode(p, uint256(61)));
+        vm.store(address(game), keccak256(abi.encode(day, inner)), bytes32(paid_));
+        vm.store(address(game), keccak256(abi.encode(day, uint256(62))), bytes32(budgetSpent));
+    }
+
+    /// Sets the per-player daily cap (the default is 2 in setUp; the upgrade-day tests use 4).
+    function _setCap(uint256 perPlayer) internal {
+        game.setDailyRewardConfig(true, DAILY, 7, perPlayer, 2_500e18, 500);
+    }
+
     function _claim(address p) internal {
         vm.prank(p);
         game.claimDailyRewards();
@@ -314,11 +326,61 @@ contract Game2048ClaimV8Test is Test {
         Game2048.DailyProgress memory p = game.dailyProgress(alice);
         assertEq(p.earnedToday, 2);
         assertEq(p.claimedToday, 0);
-        assertEq(p.rewardsPaidToday, 0, "paid today is claimed today");
+        assertEq(p.rewardsPaidToday, 2, "cap used: earned today counts toward the cap");
         _claim(alice);
         p = game.dailyProgress(alice);
         assertEq(p.claimedToday, 2);
         assertEq(p.rewardsPaidToday, 2);
+    }
+
+    // ─── Upgrade day: V7 payments count toward the daily cap ─────────────────
+
+    function test_Cap_UpgradeDay_CountsRewardsPaidUnderV7() public {
+        _setCap(4);
+        uint256 d = _day();
+        _setV7Paid(alice, d, 2, 50e18); // two rewards paid under V7 earlier today
+        _earn(alice, 4);                // 28 more qualifying games: the cap leaves room for 2
+        assertEq(game.dailyRewardsEarned(alice, d), 2, "only 2 more earned that day");
+        assertEq(game.dailyRewardsPaid(alice, d), 2, "V7 counter is read, not changed");
+        (uint256 c, uint256 amt, ) = game.claimableDailyRewards(alice);
+        assertEq(c, 2, "only the 2 V8 rewards are claimable");
+        assertEq(amt, 2 * DAILY);
+    }
+
+    function test_Cap_UpgradeDay_FullCapFromV7_EarnsNothingMore() public {
+        _setCap(4);
+        uint256 d = _day();
+        _setV7Paid(alice, d, 4, 100e18);
+        _earn(alice, 2);
+        assertEq(game.dailyRewardsEarned(alice, d), 0);
+        (uint256 c, , ) = game.claimableDailyRewards(alice);
+        assertEq(c, 0);
+    }
+
+    function test_Cap_NextDay_ResetsAndCountsOnlyThatDay() public {
+        _setCap(4);
+        uint256 d = _day();
+        _setV7Paid(alice, d, 2, 50e18);
+        _earn(alice, 4);
+        vm.warp(block.timestamp + 1 days);
+        _earn(alice, 4);
+        assertEq(game.dailyRewardsEarned(alice, _day()), 4, "the new day gets the full cap");
+        assertEq(game.dailyRewardsEarned(alice, d), 2, "yesterday keeps its own count");
+    }
+
+    function test_DailyProgress_RewardsPaidToday_IsCapUsed() public {
+        _setCap(4);
+        uint256 d = _day();
+        _setV7Paid(alice, d, 2, 50e18);
+        _earn(alice, 1);
+        Game2048.DailyProgress memory p = game.dailyProgress(alice);
+        assertEq(p.rewardsPaidToday, 3, "cap used = V7 paid 2 + V8 earned 1");
+        assertEq(p.earnedToday, 1, "V8 earned only");
+        assertEq(p.claimedToday, 0, "nothing claimed in V8 yet");
+        _claim(alice);
+        p = game.dailyProgress(alice);
+        assertEq(p.rewardsPaidToday, 3, "claiming does not change the cap used");
+        assertEq(p.claimedToday, 1);
     }
 
     function test_Claim_KeepsUnrelatedPlayersUntouched() public {

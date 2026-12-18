@@ -118,11 +118,23 @@ contract Game2048V8ForkTest is Test {
         assertEq(game.ubiRecipient(), UBI);
         assertEq(game.treasury(), SAFE);
 
-        // The V8 state starts empty and the window is the default.
+        // The V8 state starts empty and the window is the default. V7 payments are settled, not re-recorded.
         assertEq(game.claimWindowDays(), 7);
         (uint256 c, uint256 amt, ) = game.claimableDailyRewards(DENJI);
         assertEq(c, 0, "no V8 earns on the live proxy at upgrade");
         assertEq(amt, 0);
+        for (uint256 i; i < game.DEFAULT_CLAIM_WINDOW_DAYS(); i++) {
+            uint256 d = day - i;
+            assertEq(game.dailyRewardsEarned(DENJI, d), 0, "V8 earned starts empty");
+            assertEq(game.dailyRewardsClaimed(DENJI, d), 0, "V8 claimed starts empty");
+            assertEq(game.dailyRewardsEarnedAmount(DENJI, d), 0);
+            assertEq(game.dailyRewardsClaimedAmount(DENJI, d), 0);
+        }
+        // The cap already used today is the V7 payments that day (nothing earned yet in V8).
+        Game2048.DailyProgress memory pr = game.dailyProgress(DENJI);
+        assertEq(pr.rewardsPaidToday, game.dailyRewardsPaid(DENJI, day), "cap used today = V7 paid");
+        assertEq(pr.earnedToday, 0);
+        assertEq(pr.claimedToday, 0);
     }
 
     function test_Fork_InitializerCannotRunTwice() public {
