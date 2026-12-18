@@ -16,6 +16,10 @@ export interface GameOverSheetProps {
   isEmail: boolean;
   /** Shown under the score in the ready stage: connect or verify hints. Null when nothing is needed. */
   hint: string | null;
+  /** Verified to submit: the ready stage shows the daily progress preview. Unverified players see the verify note. */
+  verified: boolean;
+  /** Today's progress before this game (cycleGames of gamesPerReward) and the reward size. Null while loading. */
+  daily: { done: number; of: number; rewardG: number } | null;
   /** Raw error text from the submit (shown small, after a friendly line). */
   error: string | null;
   /** Celebration after a confirmed submit. */
@@ -86,7 +90,7 @@ function activePart(p: GameOverSheetProps): { body: ReactNode; actions: ReactNod
         )}
       </div>
 
-      {p.stage === "ready" && p.hint && <p className="gos__hint"><LineIcon name="shield" size={14} /> {p.hint}</p>}
+      {p.stage === "ready" && <ReadyNote p={p} />}
 
       {p.stage === "confirm-wallet" && (
         <Status icon="wallet" title="Confirm in your wallet" sub="Your score is ready to save." spin={false} />
@@ -109,6 +113,27 @@ function activePart(p: GameOverSheetProps): { body: ReactNode; actions: ReactNod
     </div>
   );
   return { body, actions };
+}
+
+/** Ready stage, between the score and Submit: the daily progress preview (verified), or the verify note (unverified). */
+function ReadyNote({ p }: { p: GameOverSheetProps }) {
+  const hint = p.hint && <p className="gos__hint"><LineIcon name="shield" size={14} /> {p.hint}</p>;
+  if (!p.verified) {
+    return hint || <p className="gos__hint"><LineIcon name="shield" size={14} /> Verify your identity to start earning {p.daily?.rewardG ?? 25} G$ rewards</p>;
+  }
+  return (
+    <>
+      {p.daily && (
+        <div className="gos__daily">
+          <SegmentBar filled={p.daily.done} total={p.daily.of} />
+          <p className="gos__daily-text">
+            {p.daily.done}/{p.daily.of} today. Submit to count toward your {p.daily.rewardG} G$
+          </p>
+        </div>
+      )}
+      {hint}
+    </>
+  );
 }
 
 function Status({ icon, title, sub, spin, small }: { icon: "wallet" | "chain" | "refresh"; title: string; sub?: string; spin: boolean; small?: boolean }) {

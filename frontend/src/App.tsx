@@ -716,6 +716,8 @@ export default function App() {
                 newBest={!!feelResult?.newBest}
                 isEmail={authType === "magic"}
                 hint={sheetHint}
+                verified={isVerifiedForSubmission}
+                daily={dailyView ? { done: dailyView.cycleGames, of: dailyView.gamesPerReward, rewardG: dailyView.rewardG } : null}
                 error={error}
                 streak={streakInfo}
                 celebration={celeb && celebProgress ? { line: celeb.line, progress: celebProgress, tierBest: celeb.tierBest } : null}

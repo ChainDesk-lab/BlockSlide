@@ -14,7 +14,7 @@ import ThemeToggle from "./ThemeToggle";
 import BottomNav, { type PageId } from "./BottomNav";
 import { isAdminWallet } from "../config/admins";
 import { SoundOnIcon, SoundOffIcon, VerifiedIcon } from "./icons";
-import { DIAGNOSTICS_STORAGE_KEY, diagnosticsEnabled, diagnosticsPreference } from "../lib/diagnostics";
+import { diagnosticsEnabled } from "../lib/diagnostics";
 
 interface AppShellProps {
   children: ReactNode;
@@ -180,19 +180,9 @@ function DiagnosticFooter() {
   // first client render identical to the server render and avoid a
   // hydration mismatch, then swap in the real values right after.
   const [mounted, setMounted] = useState(false);
-  // Development always; production only on request (?debug=1, remembered on this device).
-  const [enabled, setEnabled] = useState(false);
-  useEffect(() => {
-    setMounted(true);
-    let stored: string | null = null;
-    try {
-      const pref = diagnosticsPreference(window.location.search);
-      if (pref === "1") localStorage.setItem(DIAGNOSTICS_STORAGE_KEY, "1");
-      if (pref === "0") localStorage.removeItem(DIAGNOSTICS_STORAGE_KEY);
-      stored = localStorage.getItem(DIAGNOSTICS_STORAGE_KEY);
-    } catch { /* no storage: fall back to the URL and build mode */ }
-    setEnabled(diagnosticsEnabled(process.env.NODE_ENV, window.location.search, stored));
-  }, []);
+  // Development only. Production never renders this readout (see diagnosticsEnabled).
+  const enabled = diagnosticsEnabled(process.env.NODE_ENV);
+  useEffect(() => { setMounted(true); }, []);
 
   // Get the currently active connector name
   const activeConnector = connections.find(c => c.accounts.length > 0);

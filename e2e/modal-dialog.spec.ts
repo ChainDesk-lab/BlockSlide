@@ -143,3 +143,44 @@ test.describe("Christmas popup", () => {
     await expect(dialog(page)).toHaveCount(0);
   });
 });
+
+test.describe("game-over content", () => {
+  test("the reward heading is at most two lines at 360px", async ({ page }) => {
+    await page.setViewportSize({ width: 360, height: 640 });
+    await go(page, "earned");
+    const lines = await page.evaluate(() => {
+      const el = document.querySelector(".gos__reward-big") as HTMLElement;
+      const lh = parseFloat(getComputedStyle(el).lineHeight);
+      return Math.round(el.getBoundingClientRect().height / lh);
+    });
+    expect(lines).toBeLessThanOrEqual(2);
+  });
+
+  test("ready: the daily preview sits right under the score, no dead gap before Submit", async ({ page }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await go(page, "ready");
+    await expect(page.locator(".gos__daily-text")).toHaveText("4/7 today. Submit to count toward your 25 G$");
+    const gap = await page.evaluate(() => {
+      const head = document.querySelector(".gos__head")!.getBoundingClientRect();
+      const daily = document.querySelector(".gos__daily")!.getBoundingClientRect();
+      return Math.round(daily.top - head.bottom);
+    });
+    expect(gap).toBeLessThanOrEqual(24);
+  });
+
+  test("unverified ready: the verify note replaces the daily preview", async ({ page }) => {
+    await go(page, "ready-unverified");
+    await expect(page.locator(".gos__daily")).toHaveCount(0);
+    await expect(page.locator(".gos__hint")).toContainText("Verify your identity");
+  });
+
+  test("the submit stages never change height (no layout jump)", async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    const heights: number[] = [];
+    for (const state of ["ready", "wallet-confirm", "wallet-saving", "rejected", "error", "earned", "best-more"]) {
+      await go(page, state);
+      heights.push(await page.evaluate(() => Math.round(document.querySelector(".modal")!.getBoundingClientRect().height)));
+    }
+    expect(new Set(heights).size, JSON.stringify(heights)).toBe(1);
+  });
+});
