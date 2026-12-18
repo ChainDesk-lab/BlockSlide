@@ -55,11 +55,12 @@ describe("dailyChipState", () => {
 
 describe("DailyChipView", () => {
   const html = (state: DailyChipState) =>
-    renderToStaticMarkup(createElement(DailyChipView, { state, address: ADDR }));
+    renderToStaticMarkup(createElement(DailyChipView, { state, address: ADDR, onOpenJourney: () => {} }));
 
-  it("progress: '3/7 today' with a 7-segment bar, 3 filled", () => {
+  it("progress: '3/7 today' with a 7-segment bar, 3 filled, as a button that opens the journey", () => {
     const out = html({ kind: "progress", done: 3, of: 7 });
     expect(out).toContain("3/7 today");
+    expect(out).toMatch(/<button type="button" class="dchip"/);
     expect(out.match(/seg-bar__seg /g)?.length).toBe(7);
     expect(out.match(/seg-bar__seg--on/g)?.length).toBe(3);
     expect(out).toContain('aria-label="3 of 7 games toward today');
@@ -71,11 +72,15 @@ describe("DailyChipView", () => {
     expect(out).toContain(`href="${dailyCardHref(ADDR)}"`);
     expect(out).toContain(`/profile/${ADDR}#daily-rewards`);
     expect(out).toContain("dchip--claim");
+    expect(out).toMatch(/<a [^>]*class="dchip dchip--claim"/);
+    expect(out).not.toContain("<button");
   });
 
-  it("done: says done for today with a full bar", () => {
+  it("done: says done for today with a full bar, and still opens the journey", () => {
     const out = html({ kind: "done", of: 4 });
     expect(out).toContain("Done for today");
+    expect(out).toMatch(/<button type="button" class="dchip dchip--done"/);
+    expect(out).toContain("Open your journey");
     expect(out.match(/seg-bar__seg--on/g)?.length).toBe(4);
   });
 

@@ -284,6 +284,8 @@ html.dark-mode .gos { --gos-track: rgba(255, 255, 255, 0.16); --gos-gold-ink: #f
   background: var(--card, #1c1b2e); color: var(--text); border: 1px solid var(--border);
   font-size: 14px; text-decoration: none;
 }
+.dchip { font: inherit; cursor: pointer; text-align: left; }
+.dchip:focus-visible { outline: 2px solid var(--gos-gold-ink, #fde95f); outline-offset: 2px; }
 .dchip__label { white-space: nowrap; font-weight: 600; }
 .dchip .seg-bar { flex: 1 1 auto; min-width: 72px; gap: 4px; }
 .dchip--claim {

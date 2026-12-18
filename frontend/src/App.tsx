@@ -607,7 +607,7 @@ export default function App() {
                 />
               )}
               <RunStatsBar state={state} elapsedMs={elapsedMs} />
-              {gameFeelV2 && feelAddress && <DailyChip address={feelAddress} verified={isVerifiedForSubmission} />}
+              {gameFeelV2 && feelAddress && <DailyChip address={feelAddress} verified={isVerifiedForSubmission} onOpenJourney={() => setJourneyOpen(true)} />}
               {gameFeelV2 && (
                 <div className="feel-journey-link">
                   <button type="button" className="btn btn--xs" onClick={() => setJourneyOpen(true)}>Your journey</button>

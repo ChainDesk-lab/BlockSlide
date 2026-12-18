@@ -7,9 +7,10 @@ import { LeaderboardTodayView } from "../../../src/components/LeaderboardToday";
 import { claimErrorCopy, claimView, type DailyProgressV8Raw } from "../../../src/lib/rewardsV8";
 import { dailyChipState } from "../../../src/lib/dailyChip";
 import { DailyChipView } from "../../../src/components/DailyChip";
+import { useScrollToAnchorWhenReady } from "../../../src/lib/anchorScroll";
 import type { TodayResponse } from "../../../src/lib/leaderboardToday";
 
-const STATES = ["card-unverified", "card-waiting", "card-pool-low", "card-verify", "card-claimed", "card-success", "card-all", "card-nothing", "board-today", "chip-progress", "chip-claim", "chip-done"] as const;
+const STATES = ["card-unverified", "card-waiting", "card-pool-low", "card-verify", "card-claimed", "card-success", "card-all", "card-nothing", "board-today", "chip-progress", "chip-claim", "chip-done", "card-slow"] as const;
 type State = (typeof STATES)[number];
 
 const NOW_MS = Date.UTC(2026, 11, 18, 14, 0);
@@ -53,8 +54,34 @@ function chipFixture(state: State) {
   }
 }
 
+/** Slow-load fixture: a 1400px spacer above the card, and the card's data arrives after 3 s. Tests the #daily-rewards landing. */
+function SlowCard({ ready }: { ready: boolean }) {
+  useScrollToAnchorWhenReady("daily-rewards", ready);
+  return (
+    <div style={{ maxWidth: 390, margin: "0 auto" }}>
+      <div style={{ height: 1400 }} aria-hidden="true" />
+      {ready ? (
+        <DailyRewardsCardView
+          view={claimView({ verified: true, progress: progress({ earnedToday: 2n, rewardsPaidToday: 2n, gamesToday: 14n }), claimable: twoWaiting, nowSec: NOW })}
+          claim={idle} isEmail={false} canClaim now={NOW_MS} onClaim={() => {}} onVerify={() => {}}
+        />
+      ) : (
+        <div id="daily-rewards" className="dr-card" style={{ minHeight: 220 }}>Loading your rewards…</div>
+      )}
+      <div style={{ height: 1200 }} aria-hidden="true" />
+    </div>
+  );
+}
+
 export default function CardPreviewClient() {
   const [state, setState] = useState<State>("card-waiting");
+  const [slowReady, setSlowReady] = useState(false);
+  useEffect(() => {
+    if (state !== "card-slow") return;
+    setSlowReady(false);
+    const t = setTimeout(() => setSlowReady(true), 3000);
+    return () => clearTimeout(t);
+  }, [state]);
   // Read ?state= after mount so the server and first client render match.
   useEffect(() => {
     const s = new URLSearchParams(window.location.search).get("state");
@@ -105,9 +132,10 @@ export default function CardPreviewClient() {
       <nav className="feel-preview__nav" aria-label="States">
         {STATES.map((s) => <a key={s} href={`?state=${s}`} aria-current={s === state ? "page" : undefined}>{s}</a>)}
       </nav>
+      {state === "card-slow" && <SlowCard ready={slowReady} />}
       {chip && (
         <div style={{ maxWidth: 390, margin: "0 auto 16px" }}>
-          <DailyChipView state={chip} address={ME} />
+          <DailyChipView state={chip} address={ME} onOpenJourney={() => {}} />
         </div>
       )}
       {fixture ? (
