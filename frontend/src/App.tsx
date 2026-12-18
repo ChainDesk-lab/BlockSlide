@@ -22,8 +22,8 @@ import Notice from "./components/Notice";
 import { BoltIcon, TrophyIcon } from "./components/icons";
 import { useGame } from "./hooks/useGame";
 import { useNowSeconds } from "./hooks/useNowSeconds";
-import { endedForSave, expiryView } from "./lib/sessionExpiry";
-import { SessionExpiryBanner, SessionLeftChip } from "./components/SessionExpiryBanner";
+import { endedForSave, expiryView, testAgeOverrideSecs } from "./lib/sessionExpiry";
+import { SessionExpiryBanner, SessionExpiredNotice, SessionLeftChip } from "./components/SessionExpiryBanner";
 import { useGameSession } from "./hooks/useGameSession";
 import { useIdentity } from "./hooks/useIdentity";
 import { useUsername } from "./hooks/useUsername";
@@ -112,7 +112,13 @@ export default function App() {
   };
   const boardWrapperRef = useRef<HTMLDivElement>(null);
   const { state, seed, startNewGame, clearGame, isInitialized, lastDirection, canUndo, undoLastMove, undosUsed, endGame } = useGame(address, view === "game", boardWrapperRef);
-  const nowSecs = useNowSeconds();
+  const liveNowSecs = useNowSeconds();
+  // Test-only: ?sessionAgeMin=N treats the session as N minutes old (Preview and dev builds only; see testOverride.mjs).
+  const [ageOverrideSecs, setAgeOverrideSecs] = useState<number | null>(null);
+  useEffect(() => {
+    setAgeOverrideSecs(testAgeOverrideSecs(window.location.search, process.env.NEXT_PUBLIC_SESSION_TEST_OVERRIDE));
+  }, []);
+  const nowSecs = liveNowSecs;
 
   // A phone held sideways has no room for the header and the board together (the header stops
   // being sticky there, see index.css), so bring the whole board into view. Must match the CSS query.
@@ -320,9 +326,10 @@ export default function App() {
 
   const gameEnded = state && (state.over || state.won);
   // Session time left, from the chain's start time. Only while a run is live and its session is open.
-  const expiry = state && !state.over && !state.won && onChainSession?.active
-    ? expiryView(Number(onChainSession.startTime), nowSecs)
+  const expiry = onChainSession?.active
+    ? expiryView(Number(onChainSession.startTime), ageOverrideSecs !== null ? Number(onChainSession.startTime) + ageOverrideSecs : nowSecs)
     : null;
+  const runLive = !!state && !state.over && !state.won;
   const stuckActive = phase === "active" && !state;
   const elapsedMs = useRunTimer(state, seed);
   const controlPhase =
@@ -632,10 +639,11 @@ export default function App() {
                 />
               )}
               <RunStatsBar state={state} elapsedMs={elapsedMs} />
-              {expiry?.showHeader && <SessionLeftChip secondsLeft={expiry.secondsLeft} />}
-              {expiry?.showBanner && !expiry.expired && (
+              {runLive && expiry?.showHeader && <SessionLeftChip secondsLeft={expiry.secondsLeft} />}
+              {runLive && expiry?.showBanner && !expiry.expired && (
                 <SessionExpiryBanner secondsLeft={expiry.secondsLeft} onSave={saveNow} busy={isPending} />
               )}
+              {expiry?.expired && <SessionExpiredNotice onNewGame={newOrdinaryGame} />}
               {gameFeelV2 && feelAddress && <DailyChip address={feelAddress} verified={isVerifiedForSubmission} onOpenJourney={() => setJourneyOpen(true)} />}
               {gameFeelV2 && (
                 <div className="feel-journey-link">

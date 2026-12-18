@@ -18,6 +18,20 @@ export function SessionExpiryBanner({ secondsLeft, onSave, busy }: { secondsLeft
   );
 }
 
+/** The 2-hour session is over: this run can't be saved. Offers a new game. */
+export function SessionExpiredNotice({ onNewGame }: { onNewGame: () => void }) {
+  return (
+    <div className="expiry-banner expiry-banner--expired" role="alert">
+      <p className="expiry-banner__text">
+        This game&apos;s session expired. Games must be saved within 2 hours, so this run can&apos;t be saved.
+      </p>
+      <button type="button" className="btn btn--primary btn--sm" onClick={onNewGame}>
+        Start a new game
+      </button>
+    </div>
+  );
+}
+
 /** Session time left, shown in the game header from 1h30 on. */
 export function SessionLeftChip({ secondsLeft }: { secondsLeft: number }) {
   return (

@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { createElement, isValidElement, type ReactElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { SessionExpiryBanner, SessionLeftChip } from "./SessionExpiryBanner";
+import { SessionExpiryBanner, SessionExpiredNotice, SessionLeftChip } from "./SessionExpiryBanner";
 
 // Finds the first element in a React tree with a given prop (no DOM or renderer needed).
 function findButton(node: unknown): ReactElement<{ onClick?: () => void; disabled?: boolean }> | null {
@@ -48,5 +48,20 @@ describe("SessionLeftChip", () => {
   it("shows the session time left", () => {
     const html = renderToStaticMarkup(createElement(SessionLeftChip, { secondsLeft: 2 * 60 * 60 - 95 * 60 }));
     expect(html).toContain("Session 25:00 left");
+  });
+});
+
+describe("SessionExpiredNotice", () => {
+  it("says the session expired and offers Start a new game", () => {
+    const html = renderToStaticMarkup(createElement(SessionExpiredNotice, { onNewGame: () => {} }));
+    expect(html).toContain("session expired");
+    expect(html).toContain("Start a new game");
+    expect(html).toContain('role="alert"');
+  });
+  it("Start a new game calls onNewGame", () => {
+    const onNewGame = vi.fn();
+    const button = findButton(SessionExpiredNotice({ onNewGame }))!;
+    button.props.onClick?.();
+    expect(onNewGame).toHaveBeenCalledTimes(1);
   });
 });
