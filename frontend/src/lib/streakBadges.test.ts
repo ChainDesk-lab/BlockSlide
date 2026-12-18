@@ -56,3 +56,17 @@ describe("streak badges: the prompt's tier", () => {
     expect(claimedTiers([{ tier: 3, held: true }, { tier: 7, held: false }, { tier: 14, held: true }])).toEqual(new Set([3, 14]));
   });
 });
+
+describe("streak badges: metadata the contract's uri() points to", () => {
+  it("every tier has a metadata file named <tier>.json with its art", async () => {
+    const { readFileSync } = await import("node:fs");
+    const { join } = await import("node:path");
+    const dir = join(process.cwd(), "public/badges/streak");
+    for (const tier of STREAK_TIERS) {
+      const meta = JSON.parse(readFileSync(join(dir, `${tier}.json`), "utf8"));
+      expect(meta.name).toContain(`${tier}-Day Streak`);
+      expect(meta.image).toBe(`https://blockslide.app/badges/streak/${tier}.svg`);
+      expect(readFileSync(join(dir, `${tier}.svg`), "utf8")).toContain(`<text`);
+    }
+  });
+});
