@@ -232,5 +232,18 @@ export function useGame(
 
   const canUndo = canUndoFrom(state, undoSnapshot);
 
-  return { state, seed, startNewGame, clearGame, handleMove, isInitialized, lastDirection, canUndo, undoLastMove, undosUsed };
+  /**
+   * End the run now (the Save now action). Returns the ended state so the caller can submit it; the board
+   * stays on screen with the game-over overlay.
+   */
+  const endGame = useCallback((): GameState | null => {
+    const prev = stateRef.current;
+    if (!prev) return null;
+    const ended = prev.over ? prev : { ...prev, over: true };
+    stateRef.current = ended;
+    setState(ended);
+    return ended;
+  }, []);
+
+  return { state, seed, startNewGame, clearGame, handleMove, isInitialized, lastDirection, canUndo, undoLastMove, undosUsed, endGame };
 }

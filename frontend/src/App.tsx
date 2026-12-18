@@ -21,6 +21,9 @@ import FeatureNotification from "./components/FeatureNotification";
 import Notice from "./components/Notice";
 import { BoltIcon, TrophyIcon } from "./components/icons";
 import { useGame } from "./hooks/useGame";
+import { useNowSeconds } from "./hooks/useNowSeconds";
+import { endedForSave, expiryView, testAgeOverrideSecs } from "./lib/sessionExpiry";
+import { SessionExpiryBanner, SessionExpiredNotice, SessionLeftChip } from "./components/SessionExpiryBanner";
 import { useGameSession } from "./hooks/useGameSession";
 import { useIdentity } from "./hooks/useIdentity";
 import { useUsername } from "./hooks/useUsername";
@@ -108,7 +111,14 @@ export default function App() {
     setShowHowToPlay(false);
   };
   const boardWrapperRef = useRef<HTMLDivElement>(null);
-  const { state, seed, startNewGame, clearGame, isInitialized, lastDirection, canUndo, undoLastMove, undosUsed } = useGame(address, view === "game", boardWrapperRef);
+  const { state, seed, startNewGame, clearGame, isInitialized, lastDirection, canUndo, undoLastMove, undosUsed, endGame } = useGame(address, view === "game", boardWrapperRef);
+  const liveNowSecs = useNowSeconds();
+  // Test-only: ?sessionAgeMin=N treats the session as N minutes old (Preview and dev builds only; see testOverride.mjs).
+  const [ageOverrideSecs, setAgeOverrideSecs] = useState<number | null>(null);
+  useEffect(() => {
+    setAgeOverrideSecs(testAgeOverrideSecs(window.location.search, process.env.NEXT_PUBLIC_SESSION_TEST_OVERRIDE));
+  }, []);
+  const nowSecs = liveNowSecs;
 
   // A phone held sideways has no room for the header and the board together (the header stops
   // being sticky there, see index.css), so bring the whole board into view. Must match the CSS query.
@@ -290,6 +300,14 @@ export default function App() {
     }, challengeSeed ? { seed: challengeSeed } : undefined);
   };
 
+  // Save now (expiry banner): end the run and submit what's on the board. The hook still checks the session on-chain.
+  const saveNow = () => {
+    if (!state || state.over || state.won) return;
+    const ended = endedForSave(state);
+    endGame();
+    submitScore(ended!, (seed as `0x${string}` | null) ?? null, undosUsed, undo.available);
+  };
+
   const handleSubmit = () => {
     if (!state) return; // no finished game to submit: the button isn't shown then
     console.log(`[App] handleSubmit with seed=${seed ? seed.slice(0, 10) + "..." : "missing"}`);
@@ -307,6 +325,11 @@ export default function App() {
   }, [sessionExpired, reset, issue]);
 
   const gameEnded = state && (state.over || state.won);
+  // Session time left, from the chain's start time. Only while a run is live and its session is open.
+  const expiry = onChainSession?.active
+    ? expiryView(Number(onChainSession.startTime), ageOverrideSecs !== null ? Number(onChainSession.startTime) + ageOverrideSecs : nowSecs)
+    : null;
+  const runLive = !!state && !state.over && !state.won;
   const stuckActive = phase === "active" && !state;
   const elapsedMs = useRunTimer(state, seed);
   const controlPhase =
@@ -616,6 +639,11 @@ export default function App() {
                 />
               )}
               <RunStatsBar state={state} elapsedMs={elapsedMs} />
+              {runLive && expiry?.showHeader && <SessionLeftChip secondsLeft={expiry.secondsLeft} />}
+              {runLive && expiry?.showBanner && !expiry.expired && (
+                <SessionExpiryBanner secondsLeft={expiry.secondsLeft} onSave={saveNow} busy={isPending} />
+              )}
+              {expiry?.expired && <SessionExpiredNotice onNewGame={newOrdinaryGame} />}
               {gameFeelV2 && feelAddress && <DailyChip address={feelAddress} verified={isVerifiedForSubmission} onOpenJourney={() => setJourneyOpen(true)} />}
               {gameFeelV2 && (
                 <div className="feel-journey-link">
