@@ -30,13 +30,17 @@ contract Game2048UbiTest is Test {
         address indexed recipient
     );
 
+    address treasury = makeAddr("treasury");
+
     function _deploy(address tok, address recipient) internal returns (Game2048) {
         Game2048 impl = new Game2048(recipient);
         ERC1967Proxy proxy = new ERC1967Proxy(
             address(impl),
             abi.encodeCall(Game2048.initialize, (tok, address(id)))
         );
-        return Game2048(address(proxy));
+        Game2048 g = Game2048(address(proxy));
+        g.setTreasury(treasury); // this test contract is the owner
+        return g;
     }
 
     function setUp() public {
@@ -48,16 +52,17 @@ contract Game2048UbiTest is Test {
         token.approve(address(game), type(uint256).max);
     }
 
-    /// Buyer pays exactly `price`; UBI gets floor(5%); treasury keeps the rest.
+    /// Buyer pays exactly `price`; UBI gets floor(5%); the treasury gets the rest. The contract holds nothing.
     function _assertSplit(uint256 aliceBefore, uint256 ubiBefore, uint256 treasuryBefore, uint256 price) internal view {
         uint256 contribution = (price * 500) / 10_000;
         assertEq(token.balanceOf(alice), aliceBefore - price, "buyer pays exactly the price");
         assertEq(token.balanceOf(ubi), ubiBefore + contribution, "UBI receives 5%");
-        assertEq(token.balanceOf(address(game)), treasuryBefore + price - contribution, "treasury keeps the rest");
+        assertEq(token.balanceOf(treasury), treasuryBefore + price - contribution, "treasury receives the rest");
+        assertEq(token.balanceOf(address(game)), 0, "the contract keeps none of a purchase");
     }
 
     function _balances() internal view returns (uint256, uint256, uint256) {
-        return (token.balanceOf(alice), token.balanceOf(ubi), token.balanceOf(address(game)));
+        return (token.balanceOf(alice), token.balanceOf(ubi), token.balanceOf(treasury));
     }
 
     // ─── Configuration ────────────────────────────────────────────────────────
@@ -148,7 +153,7 @@ contract Game2048UbiTest is Test {
             game.buyStreakShield();
             assertEq(token.balanceOf(ubi) - u, want[i], "contribution");
             assertEq(a - token.balanceOf(alice), prices[i], "buyer charged exactly the price");
-            assertEq(token.balanceOf(address(game)) - t, prices[i] - want[i], "treasury share");
+            assertEq(token.balanceOf(treasury) - t, prices[i] - want[i], "treasury share");
         }
     }
 
@@ -259,7 +264,8 @@ contract Game2048UbiTest is Test {
 
     function test_PaymentReturnsFalse_RevertsInsteadOfGivingAFreeItem() public {
         (Game2048 g, MockMisbehavingERC20 bad) = _misbehavingGame();
-        bad.setMisbehaviour(address(g), MockMisbehavingERC20.Mode.ReturnFalse);
+        // The 95% goes to the treasury (V7), so the misbehaving token targets that transfer.
+        bad.setMisbehaviour(treasury, MockMisbehavingERC20.Mode.ReturnFalse);
         vm.prank(alice);
         vm.expectRevert(abi.encodeWithSelector(SafeERC20.SafeERC20FailedOperation.selector, address(bad)));
         g.buyStreakShield();

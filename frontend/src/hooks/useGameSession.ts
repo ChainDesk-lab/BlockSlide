@@ -23,6 +23,7 @@ import { useAuth } from "../auth/AuthContext";
 import { useContractAddress } from "./useContractData";
 import { getUserStorage, setUserStorage, removeUserStorage } from "../lib/unifiedStorage";
 import { storeSeedInIndexedDB, recoverSeedFromIndexedDB, clearSeedFromIndexedDB } from "../lib/seedStorage";
+import { undoClaimBlocker } from "../lib/undoAvailability";
 import { useSigner } from "./useSigner";
 import { useGasFaucet } from "./useGasFaucet";
 
@@ -742,7 +743,14 @@ export function useGameSession() {
   // submitScoreOnce does the work; submitScore (below) guards it so a double
   // tap can't start a second submission while the first is still preparing.
   const submitScoreOnce = useCallback(
-    async (gameState: GameState, seed: `0x${string}` | null, undosUsed: number = 0) => {
+    async (gameState: GameState, seed: `0x${string}` | null, undosUsed: number = 0, undoAtSubmitAvailable: boolean = false) => {
+      // Undos taken in this game can be settled only by the undo-at-submit contract function. If it isn't available,
+      // refuse rather than submit a plain score that would give the undos back for free.
+      const undoBlocker = undoClaimBlocker(undosUsed, undoAtSubmitAvailable);
+      if (undoBlocker) {
+        setError(undoBlocker);
+        return;
+      }
       // A finished game with no seed in memory used to return here without a word: Submit did nothing.
       // The seed is kept with the game (useGame), so this means it was lost; say so, and let the seed
       // recovery path below (storage, IndexedDB, server) decide, by treating the missing seed as a mismatch.
@@ -1208,8 +1216,8 @@ export function useGameSession() {
   const submitInFlightRef = useRef(false);
   const [submitBusy, setSubmitBusy] = useState(false);
   const submitScore = useCallback(
-    async (gameState: GameState, seed: `0x${string}` | null, undosUsed: number = 0) => {
-      await runExclusive(submitInFlightRef, () => submitScoreOnce(gameState, seed, undosUsed), setSubmitBusy);
+    async (gameState: GameState, seed: `0x${string}` | null, undosUsed: number = 0, undoAtSubmitAvailable: boolean = false) => {
+      await runExclusive(submitInFlightRef, () => submitScoreOnce(gameState, seed, undosUsed, undoAtSubmitAvailable), setSubmitBusy);
     },
     [submitScoreOnce],
   );

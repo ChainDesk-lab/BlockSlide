@@ -211,8 +211,8 @@ describe("undo at submit (after the contract upgrade)", () => {
 
   it("sends the game's undo count with the score only when the contract supports it", () => {
     const app = readFileSync(join(SRC, "App.tsx"), "utf8");
-    // Undos are sent only when Undo is available: switched on AND the contract supports undo-at-submit.
-    expect(app).toContain("submitScore(state, (seed as `0x${string}` | null) ?? null, undo.available ? undosUsed : 0);");
+    // The undo count is always sent with its availability flag; the hook refuses undos it cannot settle (fail-closed).
+    expect(app).toContain("submitScore(state, (seed as `0x${string}` | null) ?? null, undosUsed, undo.available);");
     const session = readFileSync(join(SRC, "hooks/useGameSession.ts"), "utf8");
     expect(session).toMatch(/const withUndos = undosUsed > 0;/);
     expect(session).toMatch(/functionName: "submitScoreWithUndos", args: undoArgs/);
