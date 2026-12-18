@@ -21,6 +21,9 @@ import FeatureNotification from "./components/FeatureNotification";
 import Notice from "./components/Notice";
 import { BoltIcon, TrophyIcon } from "./components/icons";
 import { useGame } from "./hooks/useGame";
+import { useNowSeconds } from "./hooks/useNowSeconds";
+import { endedForSave, expiryView } from "./lib/sessionExpiry";
+import { SessionExpiryBanner, SessionLeftChip } from "./components/SessionExpiryBanner";
 import { useGameSession } from "./hooks/useGameSession";
 import { useIdentity } from "./hooks/useIdentity";
 import { useUsername } from "./hooks/useUsername";
@@ -108,7 +111,8 @@ export default function App() {
     setShowHowToPlay(false);
   };
   const boardWrapperRef = useRef<HTMLDivElement>(null);
-  const { state, seed, startNewGame, clearGame, isInitialized, lastDirection, canUndo, undoLastMove, undosUsed } = useGame(address, view === "game", boardWrapperRef);
+  const { state, seed, startNewGame, clearGame, isInitialized, lastDirection, canUndo, undoLastMove, undosUsed, endGame } = useGame(address, view === "game", boardWrapperRef);
+  const nowSecs = useNowSeconds();
 
   // A phone held sideways has no room for the header and the board together (the header stops
   // being sticky there, see index.css), so bring the whole board into view. Must match the CSS query.
@@ -290,6 +294,14 @@ export default function App() {
     }, challengeSeed ? { seed: challengeSeed } : undefined);
   };
 
+  // Save now (expiry banner): end the run and submit what's on the board. The hook still checks the session on-chain.
+  const saveNow = () => {
+    if (!state || state.over || state.won) return;
+    const ended = endedForSave(state);
+    endGame();
+    submitScore(ended!, (seed as `0x${string}` | null) ?? null, undosUsed, undo.available);
+  };
+
   const handleSubmit = () => {
     if (!state) return; // no finished game to submit: the button isn't shown then
     console.log(`[App] handleSubmit with seed=${seed ? seed.slice(0, 10) + "..." : "missing"}`);
@@ -307,6 +319,10 @@ export default function App() {
   }, [sessionExpired, reset, issue]);
 
   const gameEnded = state && (state.over || state.won);
+  // Session time left, from the chain's start time. Only while a run is live and its session is open.
+  const expiry = state && !state.over && !state.won && onChainSession?.active
+    ? expiryView(Number(onChainSession.startTime), nowSecs)
+    : null;
   const stuckActive = phase === "active" && !state;
   const elapsedMs = useRunTimer(state, seed);
   const controlPhase =
@@ -616,6 +632,10 @@ export default function App() {
                 />
               )}
               <RunStatsBar state={state} elapsedMs={elapsedMs} />
+              {expiry?.showHeader && <SessionLeftChip secondsLeft={expiry.secondsLeft} />}
+              {expiry?.showBanner && !expiry.expired && (
+                <SessionExpiryBanner secondsLeft={expiry.secondsLeft} onSave={saveNow} busy={isPending} />
+              )}
               {gameFeelV2 && feelAddress && <DailyChip address={feelAddress} verified={isVerifiedForSubmission} onOpenJourney={() => setJourneyOpen(true)} />}
               {gameFeelV2 && (
                 <div className="feel-journey-link">
