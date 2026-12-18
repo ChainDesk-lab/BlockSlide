@@ -44,3 +44,8 @@ export const GOODDOLLAR_FAUCET_ADDRESS = getAddress("0x4F93Fa058b03953C851eFaA2e
 // deployed and checked (docs/runbooks/BADGES_GO_LIVE_RUNBOOK.md); while null the profile's Badges section is
 // hidden and nothing reads or sends to it. Set it in its own reviewed change after the deploy checks pass.
 export const BADGES_ADDRESS: `0x${string}` | null = null;
+
+// Daily-streak badges (contracts/BlockSlideStreakBadges.sol, docs/runbooks/STREAK_BADGES_GO_LIVE_RUNBOOK.md): null until
+// deployed and checked. While null the streak prompt and the profile's streak badges are hidden and nothing reads or
+// sends to the contract. Set it in its own reviewed change after the deploy checks pass.
+export const STREAK_BADGES_ADDRESS: `0x${string}` | null = null;

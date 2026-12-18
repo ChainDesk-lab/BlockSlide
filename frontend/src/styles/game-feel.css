@@ -335,3 +335,36 @@ html.dark-mode .gos { --gos-track: rgba(255, 255, 255, 0.16); --gos-gold-ink: #f
 .gos__claim-status { margin: 0; display: flex; align-items: center; gap: 8px; font-size: 0.9rem; color: var(--text-muted); }
 .gos__claim-status--error { color: var(--gos-error); }
 .gos__primary:disabled { opacity: 0.7; cursor: progress; }
+
+/* Daily-streak badges: the game-over prompt and the profile card (src/components/StreakBadgePrompt.tsx, StreakBadgesCard.tsx). */
+.streak-prompt {
+  display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 8px 12px; align-items: center;
+  margin-top: 12px; padding: 12px; border-radius: 14px;
+  background: rgba(106, 77, 244, 0.1); border: 1px solid rgba(106, 77, 244, 0.35);
+}
+.streak-prompt__title { margin: 0; font-weight: 800; }
+.streak-prompt__note { margin: 2px 0 0; font-size: 0.8rem; opacity: 0.75; }
+.streak-prompt__error { margin: 4px 0 0; font-size: 0.8rem; color: var(--gos-error); }
+.streak-prompt__claim { grid-column: 1 / -1; width: 100%; }
+
+.streak-badges { margin: 16px 0; }
+.streak-badges__title { margin: 0 0 8px; font-size: 1rem; font-weight: 800; }
+.streak-badges__grid { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.streak-badges__tile {
+  display: grid; justify-items: center; gap: 6px; padding: 12px 8px; border-radius: 14px;
+  text-align: center; font-weight: 700; font-size: 0.85rem; background: rgba(255, 255, 255, 0.06);
+}
+.streak-badges__tile--locked { opacity: 0.45; filter: grayscale(1); }
+.streak-badges__state { font-size: 0.75rem; font-weight: 600; opacity: 0.85; }
+.streak-badges__note { margin: 8px 0 0; font-size: 0.75rem; opacity: 0.7; }
+.streak-badges { margin: 16px 0; padding: 14px; border-radius: 16px; background: #1c1b2e; color: #f5f3ff; }
+.streak-badges__title { color: #fde95f; }
+.streak-badges__tile { background: rgba(255, 255, 255, 0.07); color: #f5f3ff; }
+.streak-badges__tile .btn { min-width: 0; width: 100%; }
+
+/* The unsaved-game guard (src/components/UnsavedGameGuard.tsx). */
+.unsaved-guard .modal__body { padding: 18px 20px 4px; }
+.unsaved-guard .modal__footer { display: grid; gap: 8px; padding: 12px 20px 18px; }
+.unsaved-guard__title { margin: 0 0 8px; padding: 18px 20px 0; font-size: 1.15rem; font-weight: 800; }
+.unsaved-guard__body { margin: 0; font-size: 0.95rem; line-height: 1.45; }
+.unsaved-guard__discard { width: 100%; padding: 10px; border: 0; background: none; color: inherit; font-weight: 700; text-decoration: underline; cursor: pointer; }
