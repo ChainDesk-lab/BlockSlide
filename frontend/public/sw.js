@@ -1,37 +1,26 @@
 /**
- * DISABLED: Service worker removed to prevent stale cache issues during development.
+ * Service worker, kept minimal on purpose: no fetch handler, so every request goes to the network.
  *
- * The SW was caching HTML on first load, causing users to see old sign-in UI
- * until a hard refresh. With this disabled, all requests go directly to the
- * Next.js dev server which serves fresh content.
- *
- * For production PWA support, re-enable with proper cache-busting strategy.
+ * Updates never swap the app out from under a player. A new worker installs and waits; the page shows
+ * "New version available" and only sends SKIP_WAITING when the player taps Reload. (Earlier versions called
+ * skipWaiting on install and navigated every open tab, which could reload a player in the middle of a game.)
  */
 
-// Unregister this service worker and delete all caches on every update
-self.addEventListener('install', (event) => {
-  console.log('[SW] Service worker disabled - skipping install');
-  self.skipWaiting();
+self.addEventListener('install', () => {
+  // Deliberately no skipWaiting() here: the new version waits for the player's Reload.
+});
+
+self.addEventListener('message', (event) => {
+  if (event.data && event.data.type === 'SKIP_WAITING') self.skipWaiting();
 });
 
 self.addEventListener('activate', (event) => {
-  console.log('[SW] Service worker disabled - unregistering and clearing all caches');
   event.waitUntil(
     (async () => {
-      // Delete ALL caches to reset to clean state
-      const cacheNames = await caches.keys();
-      console.log(`[SW] Deleting ${cacheNames.length} old caches`);
-      await Promise.all(cacheNames.map((name) => caches.delete(name)));
-
-      // Claim all clients and prompt reload
+      // Remove caches from older versions of this worker; there is no runtime cache to keep.
+      const names = await caches.keys();
+      await Promise.all(names.map((name) => caches.delete(name)));
       await clients.claim();
-      const allClients = await clients.matchAll({ type: 'window' });
-      allClients.forEach((client) => {
-        client.navigate(client.url);
-      });
     })()
   );
 });
-
-// NO FETCH HANDLER — All requests bypass this SW and go directly to network
-// This ensures fresh content is always served during development

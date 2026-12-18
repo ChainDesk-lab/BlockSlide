@@ -3,6 +3,10 @@ import { securityHeaders } from "./securityHeaders.mjs";
 /** @type {import('next').NextConfig} */
 const nextConfig = {
   reactStrictMode: true,
+  // Build version, sent with client error reports so a failure can be matched to a deploy.
+  env: {
+    NEXT_PUBLIC_APP_VERSION: (process.env.VERCEL_GIT_COMMIT_SHA || "dev").slice(0, 7),
+  },
   // No ESLint config ships with this project; don't fail the build on it.
   eslint: { ignoreDuringBuilds: true },
   // Allow popups for auth flows that need them. `same-origin-allow-popups`

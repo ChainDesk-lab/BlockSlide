@@ -23,6 +23,8 @@ export interface GameOverSheetProps {
   daily: { done: number; of: number; rewardG: number } | null;
   /** Raw error text from the submit (shown small, after a friendly line). */
   error: string | null;
+  /** The submit's failure as the sheet shows it: an optional title, a support code, and whether it may still land. */
+  issue?: { title: string | null; code: string; pending: boolean } | null;
   /** Celebration after a confirmed submit. */
   celebration: { line: Line; progress: ProgressCopy; tierBest: boolean } | null;
   onSubmit: () => void;
@@ -31,7 +33,7 @@ export interface GameOverSheetProps {
   /** Collapse the sheet to the floating pill. The score and the Submit action stay available from the pill. */
   onClose: () => void;
   /** The reward is earned but not yet paid: the claim runs from this dialog. */
-  claim: { status: ClaimStatus; error: string | null; verify: boolean; claimed: { count: number; amountG: number } | null };
+  claim: { status: ClaimStatus; error: string | null; code?: string | null; verify: boolean; claimed: { count: number; amountG: number } | null };
   /** "Claim 25 G$" (the waiting amount). */
   claimLabel: string;
   onClaimNow: () => void;
@@ -76,7 +78,7 @@ function activePart(p: GameOverSheetProps): { body: ReactNode; actions: ReactNod
   ) : p.stage === "error" ? (
     <>
       <button type="button" className="btn btn--primary btn--block gos__primary" data-autofocus onClick={p.onSubmit}>
-        <LineIcon name="refresh" size={16} /> Retry
+        {p.issue?.pending ? "Check again" : <><LineIcon name="refresh" size={16} /> Retry</>}
       </button>
     </>
   ) : null;
@@ -113,7 +115,12 @@ function activePart(p: GameOverSheetProps): { body: ReactNode; actions: ReactNod
         <Status icon="refresh" title="No worries. Tap Submit to try again." sub="Your run is saved on this device until you submit." spin={false} />
       )}
 
-      {p.stage === "error" && <Status icon="refresh" title={FRIENDLY_ERROR} spin={false} small />}
+      {p.stage === "error" && (
+        <>
+          <Status icon={p.issue?.pending ? "chain" : "refresh"} title={p.issue?.title ?? FRIENDLY_ERROR} spin={false} small />
+          {p.issue && <p className="gos__code">Error code {p.issue.code}</p>}
+        </>
+      )}
     </div>
   );
   return { body, actions };
@@ -161,10 +168,16 @@ function ClaimStatusLine({ claim }: { claim: GameOverSheetProps["claim"] }) {
       </p>
     );
   }
+  if (claim.status === "claimed") return <p className="gos__claimed" role="status">Reward claimed</p>;
   if (claim.status === "signing") return <p className="gos__claim-status" role="status"><LineIcon name="wallet" size={16} /> Confirm in your wallet</p>;
   if (claim.status === "claiming") return <p className="gos__claim-status" role="status"><LineIcon name="chain" size={16} /> Claiming…</p>;
   if (claim.status === "error" && claim.error) {
-    return <p className="gos__claim-status gos__claim-status--error" role="alert"><LineIcon name="refresh" size={16} /> {claim.error}</p>;
+    return (
+      <p className="gos__claim-status gos__claim-status--error" role="alert">
+        <LineIcon name="refresh" size={16} /> {claim.error}
+        {claim.code && <span className="gos__code"> Error code {claim.code}</span>}
+      </p>
+    );
   }
   return null;
 }

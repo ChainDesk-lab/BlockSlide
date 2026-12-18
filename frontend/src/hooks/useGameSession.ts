@@ -26,16 +26,27 @@ import { storeSeedInIndexedDB, recoverSeedFromIndexedDB, clearSeedFromIndexedDB 
 import { undoClaimBlocker } from "../lib/undoAvailability";
 import { useSigner } from "./useSigner";
 import { useGasFaucet } from "./useGasFaucet";
+import {
+  CONFIRM_CAP_MS,
+  STILL_CONFIRMING_TITLE,
+  clearPending,
+  errorCodeFor,
+  loadPending,
+  recoveryClient,
+  revertNameOf,
+  savePending,
+  settle,
+  waitForReceiptCapped,
+  type PendingTx,
+  type SubmitStageName,
+} from "../lib/submitRecovery";
+import { APP_VERSION, reportClientError } from "../lib/clientError";
 
 // Gas limits used only if live estimation fails. The balance a node requires
 // is computed per transaction from these (or the estimate) × live fees — see
 // lib/gasPlan.ts. There is no fixed "enough gas" threshold any more.
 const START_SESSION_FALLBACK_GAS = 200_000n;
 const SUBMIT_SCORE_FALLBACK_GAS = 500_000n;
-
-// How long to keep waiting for a submitted score's receipt after the first
-// 2-minute wait times out, before telling the player it couldn't be confirmed.
-const SLOW_RECEIPT_EXTRA_MS = 10 * 60_000;
 
 // Durable, session-scoped copy of the committed seed. Kept separate from the
 // game-state seed (blockslide_game_*) so a board reset, remount, or "play
@@ -107,6 +118,9 @@ export function useGameSession() {
   // instead of guessing.
   const lastStartSeedRef = useRef<`0x${string}` | undefined>(undefined);
   const [error, setError] = useState<string | null>(null);
+  // What the sheet shows for a failed or unconfirmed submit: an optional title (null = the friendly line)
+  // and a short code for support. pending = the transaction may still land; the player checks again.
+  const [issue, setIssue] = useState<{ title: string | null; code: string; pending: boolean } | null>(null);
   // True when an active session can't be submitted because its seed is
   // unrecoverable on this device — the only escape is waiting for it to expire.
   const [sessionStuck, setSessionStuck] = useState(false);
@@ -739,11 +753,52 @@ export function useGameSession() {
     [address, isConnected, contractDeployed, isWrongChain, onChainSession, signer, signerError, publicClient, refetchSession, tryResumeActiveSession, signAndBroadcast, triggerNoGas, showToast, ensureGas, authType, chainId],
   );
 
+  // The success path, shared by a normal submit and a submit that the chain shows was already saved.
+  const finishSubmitted = useCallback((hash: `0x${string}`) => {
+    pendingActionRef.current = null;
+    setSessionStuck(false);
+    // Session is spent — drop the durable committed-seed copy.
+    try {
+      if (address) removeUserStorage(address, SESSION_SEED_KEY);
+    } catch { /* ignore */ }
+    if (address) {
+      clearSeedFromIndexedDB(address).catch(() => { /* ignore cleanup errors */ });
+      clearPending("submit", address);
+    }
+    setIssue(null);
+    // Refetch in background: we already know the session is over, so don't block the UI on it.
+    refetchSession().catch(() => { /* ignore refetch errors */ });
+    setPhase("done");
+    showToast("Score submitted!", "success");
+    window.dispatchEvent(new CustomEvent("scoreSubmitted", { detail: { txHash: hash, timestamp: Date.now() } }));
+  }, [address, refetchSession, showToast]);
+
   // ── submitScore ───────────────────────────────────────────────────────────
   // submitScoreOnce does the work; submitScore (below) guards it so a double
   // tap can't start a second submission while the first is still preparing.
   const submitScoreOnce = useCallback(
     async (gameState: GameState, seed: `0x${string}` | null, undosUsed: number = 0, undoAtSubmitAvailable: boolean = false) => {
+      // A submit that was already sent is settled from the chain before anything else: a saved score
+      // shows as saved, and nothing is resent on top of a transaction that may still land.
+      setIssue(null);
+      if (address) {
+        const pending = loadPending("submit", address);
+        if (pending) {
+          const settled = await settle(recoveryClient(), address, pending, null, Date.now() - pending.sentAt);
+          if (settled.verdict === "saved") {
+            finishSubmitted(pending.hash);
+            return;
+          }
+          if (settled.verdict === "unconfirmed") {
+            setPhase("active");
+            setError(STILL_CONFIRMING_TITLE);
+            setIssue({ title: STILL_CONFIRMING_TITLE, code: "RCP-PENDING", pending: true });
+            return;
+          }
+          // Reverted, or dropped with the chain showing no score: the earlier attempt is over.
+          clearPending("submit", address);
+        }
+      }
       // Undos taken in this game can be settled only by the undo-at-submit contract function. If it isn't available,
       // refuse rather than submit a plain score that would give the undos back for free.
       const undoBlocker = undoClaimBlocker(undosUsed, undoAtSubmitAvailable);
@@ -1080,6 +1135,7 @@ export function useGameSession() {
             : null;
         if (revert) {
           const name = (revert as { data?: { errorName?: string } }).data?.errorName;
+          setIssue({ title: null, code: errorCodeFor("simulate", simErr), pending: false });
           setError(name === "InsufficientUndoCredits"
             ? `This game used ${undosUsed} undo${undosUsed === 1 ? "" : "s"}, but your wallet doesn't hold that many credits. Buy more in the shop, then submit again.`
             : parseContractError(simErr as Error));
@@ -1109,78 +1165,54 @@ export function useGameSession() {
         return;
       }
 
+      let stage: SubmitStageName = "send";
       let txSucceeded = false;
       try {
+        if (!publicClient) throw new Error("Network unavailable");
+        // Recorded before the send, so a lost response can still be settled from the chain.
+        const fromBlock = await publicClient.getBlockNumber().then((n) => (n - 5n).toString()).catch(() => null);
         const hash = await signAndBroadcast(
           signer,
           submitData,
           submitPlan,
           false, // don't wait for receipt yet; show sending state first
         );
+        const sent: PendingTx = { kind: "submit", hash, sentAt: Date.now(), fromBlock, score: args[0].toString(), highestTile: Number(highestTile) };
+        savePending(address, sent);
 
         // Transaction sent — now show "Finalizing..." while waiting for receipt
         setPhase("finalizing");
+        stage = "receipt";
+        // Capped wait; then the chain decides. A missing answer is not a failure: the transaction may still land.
+        const known = await waitForReceiptCapped(publicClient, hash, CONFIRM_CAP_MS);
+        const settled = await settle(recoveryClient(), address, sent, known, 0);
 
-        // Wait for receipt to confirm transaction is mined
-        if (!publicClient) throw new Error("Network unavailable");
-        let receipt;
-        try {
-          receipt = await publicClient.waitForTransactionReceipt({ hash, timeout: 120_000 });
-        } catch (receiptErr) {
-          if (classifyTxError(receiptErr) !== "receipt_timeout") {
-            throw new Error(`Transaction ${hash} failed to confirm: ${(receiptErr as Error).message}`);
-          }
-          // Not mined yet is not a failure: the transaction may still land.
-          // Keep the submit locked and keep waiting rather than inviting a
-          // resubmission that would revert.
-          setError(`Still confirming your score (tx ${hash.slice(0, 10)}…). Please don't submit again.`);
-          try {
-            receipt = await publicClient.waitForTransactionReceipt({ hash, timeout: SLOW_RECEIPT_EXTRA_MS });
-          } catch {
-            throw new PlayerFacingError(
-              `Transaction ${hash} hasn't confirmed after 12 minutes. Check it on Celoscan before submitting again.`,
-            );
-          }
+        if (settled.verdict === "saved") {
+          txSucceeded = true;
+          finishSubmitted(hash);
+          submissionInProgressRef.current = false;
+          return;
         }
-        if (receipt.status === "reverted") {
-          throw new PlayerFacingError("Score submission reverted on-chain. Your session is still open — try submitting again.");
+        if (settled.verdict === "reverted") {
+          clearPending("submit", address);
+          const reason = settled.reason ?? "REVERTED";
+          setIssue({ title: null, code: `RCP-${reason.replace(/[^A-Za-z0-9_]/g, "").toUpperCase().slice(0, 24)}`, pending: false });
+          setError("Score submission reverted on-chain. Your session is still open — try submitting again.");
+          reportClientError({ code: `RCP-${reason.replace(/[^A-Za-z0-9_]/g, "").toUpperCase().slice(0, 24)}`, stage: "receipt", errorName: "Reverted", revertReason: settled.reason, walletType: authType === "magic" ? "magic" : "wallet", appVersion: APP_VERSION });
+          setPhase("active");
+          pendingActionRef.current = null;
+          submissionInProgressRef.current = false;
+          return;
         }
-
-        // Transaction succeeded on-chain — mark this so catch block knows not to revert phase
-        txSucceeded = true;
-
+        // Unconfirmed: keep the record, show the cap message, and let the player check again.
+        setPhase("active");
+        setError(STILL_CONFIRMING_TITLE);
+        setIssue({ title: STILL_CONFIRMING_TITLE, code: "RCP-PENDING", pending: true });
         pendingActionRef.current = null;
-        setSessionStuck(false);
-        // Session is spent — drop the durable committed-seed copy.
-        try {
-          if (address) removeUserStorage(address, SESSION_SEED_KEY);
-        } catch { /* ignore */ }
-        // Also clear IndexedDB backup
-        if (address) {
-          clearSeedFromIndexedDB(address).catch(() => {
-            /* ignore cleanup errors */
-          });
-        }
-
-        // Don't wait for cache to update — we KNOW the session is now inactive
-        // because we just ended it on-chain. Setting phase to "done" immediately
-        // lets startSession's active-session guard work correctly (it checks
-        // onChainSession?.active from cache, but won't block because we're not
-        // calling startSession until after phase="done").
-        // Refetch in background so other consumers see the fresh state eventually,
-        // but don't block on it.
-        refetchSession().catch(() => {
-          /* ignore refetch errors — async background refresh */
-        });
-
-        setPhase("done");
-        showToast("Score submitted!", "success");
-        window.dispatchEvent(
-          new CustomEvent("scoreSubmitted", { detail: { txHash: hash, timestamp: Date.now() } }),
-        );
         submissionInProgressRef.current = false;
       } catch (e) {
         const error = e as Error;
+        const code = errorCodeFor(stage, error);
         console.error(`[Game Session Submit] Score submission failed for ${address}:`, {
           message: error.message,
           code: (error as any).code,
@@ -1194,12 +1226,14 @@ export function useGameSession() {
         const errMsg = parseContractError(error);
 
         setError(errMsg);
+        setIssue({ title: null, code, pending: false });
+        if (classifyTxError(error) !== "user_rejected") {
+          reportClientError({ code, stage, errorName: error.name || "Error", revertReason: revertNameOf(error), walletType: authType === "magic" ? "magic" : "wallet", appVersion: APP_VERSION });
+        }
         // ALWAYS show the error toast (removed the rejection filter so users see all errors)
         showToast(errMsg, "error");
         // Only reset phase to "active" if the transaction actually failed.
-        // If txSucceeded=true, a downstream step (seed cleanup, refetch, dispatch)
-        // threw, but the transaction is mined and session is spent on-chain.
-        // Don't revert the phase back to "active" in that case.
+        // If txSucceeded=true, a downstream step threw after the score was saved; don't revert the phase.
         if (!txSucceeded) {
           setPhase("active");
         }
@@ -1207,7 +1241,7 @@ export function useGameSession() {
         submissionInProgressRef.current = false;
       }
     },
-    [address, isConnected, contractDeployed, signer, signerError, publicClient, onChainSession, refetchSession, signAndBroadcast, triggerNoGas, showToast, ensureGas, authType, chainId, isWrongChain],
+    [address, isConnected, contractDeployed, signer, signerError, publicClient, onChainSession, refetchSession, signAndBroadcast, triggerNoGas, showToast, ensureGas, authType, chainId, isWrongChain, finishSubmitted],
   );
 
   // One submission at a time, from the first tap: the gas check, seed recovery
@@ -1226,6 +1260,7 @@ export function useGameSession() {
     setPhase("idle");
     pendingActionRef.current = null;
     setError(null);
+    setIssue(null);
     setSessionStuck(false);
     resetWrite();
   }, [resetWrite]);
@@ -1250,6 +1285,7 @@ export function useGameSession() {
     isWrongChain,
     txHash,
     error,
+    issue,
     startSession,
     submitScore,
     reset,
