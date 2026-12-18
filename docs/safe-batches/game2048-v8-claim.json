@@ -1,0 +1,21 @@
+{
+  "version": "1.0",
+  "chainId": "42220",
+  "createdAt": 1797558694635,
+  "meta": {
+    "name": "PLACEHOLDER: BlockSlide Game2048 V8 upgrade (claim daily rewards)",
+    "description": "PLACEHOLDER, DO NOT SIGN. The implementation is 0x000...0 until the V8 build is deployed and verified. scripts/release/deploy-game2048-v8.ts (DEPLOY=1) replaces it with upgradeToAndCall(<deployed V8 implementation>, initializeV8()) on the Game2048 proxy 0xD551317265B9c4D1D453d399D8b8fa0b98D8ceB6. Safe 0x53C12c3F238F41a57282579aC659A1741375C773. Value 0. Nothing is transferred by the call; the claim window is set to 7 days.",
+    "txBuilderVersion": "1.19.0",
+    "createdFromSafeAddress": "0x53C12c3F238F41a57282579aC659A1741375C773",
+    "createdFromOwnerAddress": ""
+  },
+  "transactions": [
+    {
+      "to": "0xD551317265B9c4D1D453d399D8b8fa0b98D8ceB6",
+      "value": "0",
+      "data": "0x4f1ef286000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000400000000000000000000000000000000000000000000000000000000000000004b5e35f1d00000000000000000000000000000000000000000000000000000000",
+      "contractMethod": null,
+      "contractInputsValues": null
+    }
+  ]
+}

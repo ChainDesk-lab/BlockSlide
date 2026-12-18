@@ -15,7 +15,7 @@ contract RevertingIdentity {
     }
 }
 
-/// V7: the daily game reward, the milestone switch, and the shop treasury.
+/// V7/V8: the daily game reward (earned at submit in V8), the milestone switch, and the shop treasury.
 contract Game2048DailyRewardTest is Test {
     Game2048 game;
     MockERC20 token;
@@ -32,6 +32,7 @@ contract Game2048DailyRewardTest is Test {
     uint256 constant DAILY = 25e18;
 
     event DailyRewardPaid(address indexed player, uint256 day, uint256 amount);
+    event DailyRewardEarned(address indexed player, uint256 day, uint256 amount);
     event DailyRewardSkipped(address indexed player, uint256 day, Game2048.SkipReason reason);
 
     function setUp() public {
@@ -88,7 +89,8 @@ contract Game2048DailyRewardTest is Test {
         assertEq(game.minScoreToCount(), 500);
         assertTrue(game.milestoneRewardsEnabled());
         assertEq(game.treasury(), treasury);
-        assertEq(game.IMPLEMENTATION_VERSION(), 7);
+        assertEq(game.claimWindowDays(), 7);
+        assertEq(game.IMPLEMENTATION_VERSION(), 8);
     }
 
     function test_Config_OnlyOwner() public {
@@ -110,21 +112,21 @@ contract Game2048DailyRewardTest is Test {
 
     function test_SeventhQualifyingGamePays_SixthDoesNot() public {
         _playN(alice, 6);
-        assertEq(token.balanceOf(alice), 0, "no reward before the 7th game");
+        assertEq(game.dailyRewardsEarned(alice, _day()), 0, "no reward before the 7th game");
         assertEq(game.dailyQualifyingGames(alice, _day()), 6);
 
         _start(alice);
         vm.expectEmit(true, false, false, true, address(game));
-        emit DailyRewardPaid(alice, _day(), DAILY);
+        emit DailyRewardEarned(alice, _day(), DAILY);
         _submit(alice, 1000);
-        assertEq(token.balanceOf(alice), DAILY, "the 7th game pays 25 G$");
-        assertEq(game.dailyRewardsPaid(alice, _day()), 1);
+        assertEq(token.balanceOf(alice), 0, "V8: the 7th game earns; nothing is transferred at submit");
+        assertEq(game.dailyRewardsEarned(alice, _day()), 1);
     }
 
     function test_FourteenthPays_TwentyFirstIsCappedAtTwoPerDay() public {
         _playN(alice, 21);
-        assertEq(token.balanceOf(alice), 2 * DAILY, "two rewards: the 7th and 14th games");
-        assertEq(game.dailyRewardsPaid(alice, _day()), 2);
+        assertEq(token.balanceOf(alice), 0, "V8: earned, not paid at submit");
+        assertEq(game.dailyRewardsEarned(alice, _day()), 2, "two rewards earned: the 7th and 14th games");
         assertEq(game.dailyQualifyingGames(alice, _day()), 21, "every qualifying game is still counted");
         assertEq(game.dailyBudgetSpent(_day()), 2 * DAILY);
     }
@@ -154,14 +156,14 @@ contract Game2048DailyRewardTest is Test {
         assertEq(game.dailyQualifyingGames(alice, d2), 1, "the first second counts for the new day");
     }
 
-    function test_SevenGamesADay_PayEachDay() public {
+    function test_SevenGamesADay_EarnEachDay() public {
         _playN(alice, 7);
         uint256 d1 = _day();
         vm.warp(block.timestamp + 1 days);
         _playN(alice, 7);
-        assertEq(token.balanceOf(alice), 2 * DAILY);
-        assertEq(game.dailyRewardsPaid(alice, d1), 1);
-        assertEq(game.dailyRewardsPaid(alice, _day()), 1);
+        assertEq(token.balanceOf(alice), 0);
+        assertEq(game.dailyRewardsEarned(alice, d1), 1);
+        assertEq(game.dailyRewardsEarned(alice, _day()), 1);
     }
 
     // ─── Global daily budget ─────────────────────────────────────────────────
@@ -169,32 +171,33 @@ contract Game2048DailyRewardTest is Test {
     function test_GlobalBudget_SkipsWithAnEvent_ThenResetsNextDay() public {
         game.setDailyRewardConfig(true, 25e18, 7, 2, 25e18, 500); // budget for one reward a day
         _playN(alice, 7);
-        assertEq(token.balanceOf(alice), DAILY);
+        assertEq(game.dailyRewardsEarned(alice, _day()), 1, "the first reward fits the budget");
 
         _playN(bob, 6);
         _start(bob);
         vm.expectEmit(true, false, false, true, address(game));
         emit DailyRewardSkipped(bob, _day(), Game2048.SkipReason.BudgetExhausted);
         _submit(bob, 1000);
-        assertEq(token.balanceOf(bob), 0, "no payout over the budget");
+        assertEq(game.dailyRewardsEarned(bob, _day()), 0, "no reward over the budget");
         assertEq(game.bestScore(bob), 1000, "the game is still recorded");
         assertGt(game.xp(bob), 0, "XP is still awarded");
 
         vm.warp(block.timestamp + 1 days);
         _playN(bob, 7);
-        assertEq(token.balanceOf(bob), DAILY, "the budget resets at the day boundary");
+        assertEq(game.dailyRewardsEarned(bob, _day()), 1, "the budget resets at the day boundary");
     }
 
     // ─── Pool balance ────────────────────────────────────────────────────────
 
-    function test_PoolBalanceTooLow_SkipsWithoutReverting() public {
-        game.withdrawTreasury(token.balanceOf(address(game))); // empty the buffer (owner)
+    function test_PoolBalanceTooLow_EarnsWithoutReverting_ClaimWaits() public {
+        // V8: the pool is checked at claim, not at submit. An empty pool does not stop the score or the earn.
+        game.withdrawTreasury(token.balanceOf(address(game)));
         _playN(alice, 6);
         _start(alice);
         vm.expectEmit(true, false, false, true, address(game));
-        emit DailyRewardSkipped(alice, _day(), Game2048.SkipReason.PoolBalanceLow);
+        emit DailyRewardEarned(alice, _day(), DAILY);
         _submit(alice, 1000);
-        assertEq(token.balanceOf(alice), 0);
+        assertEq(game.dailyRewardsEarned(alice, _day()), 1);
         assertEq(game.bestScore(alice), 1000, "the score is recorded even with no pool");
         assertEq(game.streakCount(alice), 1, "the streak still updates");
     }
@@ -211,7 +214,8 @@ contract Game2048DailyRewardTest is Test {
     function test_MinScore_AtThresholdCounts() public {
         for (uint256 i; i < 7; i++) _playScore(alice, 500);
         assertEq(game.dailyQualifyingGames(alice, _day()), 7);
-        assertEq(token.balanceOf(alice), DAILY);
+        assertEq(game.dailyRewardsEarned(alice, _day()), 1);
+        assertEq(token.balanceOf(alice), 0, "V8: earned at submit, paid by claim");
     }
 
     // ─── Verification ────────────────────────────────────────────────────────
