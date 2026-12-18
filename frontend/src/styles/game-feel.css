@@ -276,3 +276,21 @@ html.dark-mode .gos { --gos-track: rgba(255, 255, 255, 0.16); --gos-gold-ink: #f
 .lbt__new { flex: none; font-size: 0.68rem; font-weight: 800; letter-spacing: 0.06em; text-transform: uppercase; padding: 2px 6px; border-radius: 999px; background: #fde95f; color: #1a1205; }
 .lbt__note { margin: 0; font-size: 0.8rem; color: var(--text-muted); }
 .lbt__claimed { font-size: 0.8rem; color: var(--text-muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
+
+/* Play-screen daily progress chip: same surface and gold reward colors as the profile card and 7-segment bar. */
+.dchip {
+  display: flex; align-items: center; gap: 10px; width: 100%; box-sizing: border-box;
+  padding: 8px 14px; border-radius: 999px; min-height: 40px;
+  background: var(--card, #1c1b2e); color: var(--text); border: 1px solid var(--border);
+  font-size: 14px; text-decoration: none;
+}
+.dchip { font: inherit; cursor: pointer; text-align: left; }
+.dchip:focus-visible { outline: 2px solid var(--gos-gold-ink, #fde95f); outline-offset: 2px; }
+.dchip__label { white-space: nowrap; font-weight: 600; }
+.dchip .seg-bar { flex: 1 1 auto; min-width: 72px; gap: 4px; }
+.dchip--claim {
+  justify-content: center; border-color: transparent; color: #1a1a1a; font-weight: 700;
+  background: linear-gradient(90deg, #fde95f, #ffb547); box-shadow: 0 0 12px rgba(253, 233, 95, 0.35);
+}
+.dchip--claim .dchip__chevron { font-size: 18px; line-height: 1; }
+.dchip--done .seg-bar { flex: 1 1 auto; }

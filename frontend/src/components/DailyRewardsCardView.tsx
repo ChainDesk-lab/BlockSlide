@@ -29,7 +29,7 @@ export interface DailyRewardsCardViewProps {
 export function DailyRewardsCardView({ view, claim, isEmail, canClaim, now, onClaim, onVerify }: DailyRewardsCardViewProps) {
   const busy = claim.status === "signing" || claim.status === "claiming";
   return (
-    <section className={`dr-card dr-card--${view.kind}`} aria-label="Daily rewards">
+    <section id="daily-rewards" className={`dr-card dr-card--${view.kind}`} aria-label="Daily rewards">
       <div className="dr-card__head">
         <Pip mood={moodFor(view.kind)} size={72} className="dr-card__pip" />
         <div className="dr-card__titles">

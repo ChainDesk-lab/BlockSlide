@@ -6,6 +6,7 @@ import { useGoodDollarIdentity } from "../hooks/useGoodDollarIdentity";
 import { useAuth } from "../auth/AuthContext";
 import { claimView } from "../lib/rewardsV8";
 import { DailyRewardsCardView } from "./DailyRewardsCardView";
+import { useScrollToAnchorWhenReady } from "../lib/anchorScroll";
 
 export type { ClaimState, DailyRewardsCardViewProps } from "./DailyRewardsCardView";
 export { DailyRewardsCardView } from "./DailyRewardsCardView";
@@ -16,7 +17,9 @@ interface Props {
 }
 
 export default function DailyRewardsCard({ address, verified }: Props) {
-  const { raw } = useDailyProgress(address);
+  const { raw, error } = useDailyProgress(address);
+  // A link to #daily-rewards lands here once the chain data is in (or the read has failed).
+  useScrollToAnchorWhenReady("daily-rewards", raw !== null || error || !address);
   const { claimable } = useClaimable(address);
   const claimer = useClaimDailyRewards();
   const { startVerification } = useGoodDollarIdentity();
