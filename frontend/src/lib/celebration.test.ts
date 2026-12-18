@@ -92,7 +92,7 @@ describe("no repeats", () => {
 describe("progressCopy", () => {
   const base: ProgressInput = {
     verified: true, score: 1200, minScore: 500, rewardG: 25, rewardsPerPlayer: 4, rewardsLeft: 4,
-    gamesToday: 4, gamesPerReward: 7, paidG: null, known: true,
+    gamesToday: 4, gamesPerReward: 7, earnedG: null, known: true,
   };
   const copy = (o: Partial<ProgressInput>) => progressCopy({ ...base, ...o }, 0, []);
 
@@ -109,9 +109,9 @@ describe("progressCopy", () => {
     expect(["Just 1 more game for 25 G$!", "1 more game and the 25 G$ is yours!"]).toContain(c.text);
   });
 
-  it("paid: big +25 G$ with next reward in 7 games, the bar full", () => {
-    const c = copy({ paidG: 25, gamesToday: 7 });
-    expect(c).toMatchObject({ kind: "paid", icon: "coin", text: "+25 G$", sub: "Next reward in 7 games", filled: 7 });
+  it("earned: reward unlocked copy, claimed on the profile, the bar full", () => {
+    const c = copy({ earnedG: 25, gamesToday: 7 });
+    expect(c).toMatchObject({ kind: "earned", icon: "coin", text: "Reward unlocked! 25 G$ is ready to claim", filled: 7 });
   });
 
   it("under 500: the threshold line", () => {

@@ -15,6 +15,7 @@ import { SOLVE_TIME_STAT, countStat, inviteNote, rankStat } from "../../../src/l
 import { useInviteCounts, useMyInvitees, useRequestPayout, type InviteCounts } from "../../../src/hooks/useReferrals";
 import ReferralRewards from "../../../src/components/ReferralRewards";
 import { BadgesCard } from "../../../src/components/BadgesCard";
+import DailyRewardsCard from "../../../src/components/DailyRewardsCard";
 import { useBadges } from "../../../src/hooks/useBadges";
 import { useGLedger, useLiveGBalance } from "../../../src/hooks/useGLedger";
 import { formatG, playerCards } from "../../../src/lib/ledger/display";
@@ -235,6 +236,10 @@ export default function ProfileView({ identifier }: { identifier: string }) {
           note={invites.data ? invitedNote(invites.data) : undefined}
         />
       </div>
+
+      {isOwnProfile && (
+        <DailyRewardsCard address={profileAddress as `0x${string}`} verified={!!isVerified} />
+      )}
 
       <ProfileBadges address={profileAddress} isOwn={!!isOwnProfile} />
 

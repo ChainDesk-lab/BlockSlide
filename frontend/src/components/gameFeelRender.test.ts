@@ -16,14 +16,15 @@ const daily: DailyView = toDailyView({
 const base: GameOverSheetProps = {
   stage: "ready", score: 4820, highestTile: 512, newBest: false, isEmail: false, hint: null, error: null,
   celebration: null, streak: null, onSubmit: () => {}, onPlayAgain: () => {}, onJourney: () => {},
+  onClose: () => {}, onClaim: () => {},
 };
 const render = (p: Partial<GameOverSheetProps> = {}) => renderToStaticMarkup(createElement(GameOverSheet, { ...base, ...p }));
 
-const celebrationFor = (text: string, kind: "paid" | "more", paidG: number | null = null) => ({
+const celebrationFor = (text: string, kind: "earned" | "more", earnedG: number | null = null) => ({
   line: TIER_LINES.best.find((l) => l.text === text) ?? TIER_LINES.best[0],
   progress: progressCopy({
     verified: true, score: 900, minScore: 500, rewardG: 25, rewardsPerPlayer: 4, rewardsLeft: 4,
-    gamesToday: kind === "paid" ? 7 : 4, gamesPerReward: 7, paidG, known: true,
+    gamesToday: kind === "earned" ? 7 : 4, gamesPerReward: 7, earnedG, known: true,
   }, 1, []),
   tierBest: true,
 });
@@ -85,11 +86,17 @@ describe("GameOverSheet: celebration", () => {
     expect(html).toContain("See your journey");
   });
 
-  it("a paid reward shows the big +25 G$ and the coin burst", () => {
-    const html = render({ stage: "done", celebration: celebrationFor(TIER_LINES.best[0].text, "paid", 25) });
-    expect(html).toContain("+25 G$");
-    expect(html).toContain("Next reward in 7 games");
+  it("an earned reward shows the unlock copy and the claim button", () => {
+    const html = render({ stage: "done", celebration: celebrationFor(TIER_LINES.best[0].text, "earned", 25) });
+    expect(html).toContain("Reward unlocked! 25 G$ is ready to claim");
+    expect(html).toContain("Claim on your profile");
     expect(html).toContain("fx-burst");
+  });
+
+  it("the sheet has a close button with an accessible name", () => {
+    const html = render();
+    expect(html).toContain("gos__close");
+    expect(html).toContain('aria-label="Close"');
   });
 
   it("streak shows when there is one, with paused wording when lapsed", () => {

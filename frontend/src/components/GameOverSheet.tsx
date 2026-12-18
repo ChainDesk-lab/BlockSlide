@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 import Pip from "./Pip";
-import { FlameIcon } from "./icons";
+import { CloseIcon, FlameIcon } from "./icons";
 import { CoinBurst, LineIcon, SegmentBar, TileConfetti } from "./FeelFx";
 import { STAGE_MOOD, type Line, type ProgressCopy, type SubmitStage } from "../lib/celebration";
 
@@ -21,6 +21,10 @@ export interface GameOverSheetProps {
   onSubmit: () => void;
   onPlayAgain: () => void;
   onJourney: () => void;
+  /** Collapse the sheet to the floating pill. The score and the Submit action stay available from the pill. */
+  onClose: () => void;
+  /** V8: go to the profile's claim card (the reward is earned, not yet paid). */
+  onClaim: () => void;
   /** On-chain streak, shown in the celebration. */
   streak: { days: number; active: boolean } | null;
   /** Extra content shown in the done stage (e.g. challenge share). */
@@ -33,6 +37,9 @@ const FRIENDLY_ERROR = "Something went wrong saving your game. Your run is still
 export default function GameOverSheet(p: GameOverSheetProps) {
   return (
     <section className={`gos gos--${p.stage}`} aria-label="Game over" data-stage={p.stage}>
+      <button type="button" className="gos__close" aria-label="Close" onClick={p.onClose}>
+        <CloseIcon size={18} />
+      </button>
       {p.stage === "done" && p.celebration ? (
         <Done p={p} />
       ) : (
@@ -115,28 +122,28 @@ function Status({ icon, title, sub, spin, small }: { icon: "wallet" | "chain" | 
 
 function Done({ p }: { p: GameOverSheetProps }) {
   const c = p.celebration!;
-  const paid = c.progress.kind === "paid";
+  const earned = c.progress.kind === "earned";
   return (
     <div className="gos__body gos__body--done">
-      {c.tierBest && <TileConfetti />}
+      {(c.tierBest || earned) && <TileConfetti />}
       <div className="gos__head">
-        <Pip mood={c.line.mood} size={72} className="gos__pip" />
+        <Pip mood={earned ? "wow" : c.line.mood} size={72} className="gos__pip" />
         <div className="gos__titles">
           <p className="gos__score gos__score--small">{p.score.toLocaleString("en-US")}</p>
           <p className="gos__sub">Best tile {p.highestTile.toLocaleString("en-US")}</p>
         </div>
       </div>
 
-      <p className="gos__line"><span className="gos__line-icon"><LineIcon name={c.line.icon} size={18} /></span>{c.line.text}</p>
+      {!earned && <p className="gos__line"><span className="gos__line-icon"><LineIcon name={c.line.icon} size={18} /></span>{c.line.text}</p>}
 
       {p.streak && p.streak.days > 0 && (
         <p className="gos__streak"><FlameIcon size={14} /> {p.streak.days}-day streak{p.streak.active ? "" : " (paused)"}</p>
       )}
       <div className={`gos__reward gos__reward--${c.progress.kind}`} role="status">
-        {paid && <CoinBurst />}
+        {earned && <CoinBurst />}
         <span className="gos__reward-icon"><LineIcon name={c.progress.icon} size={20} /></span>
         <div className="gos__reward-text">
-          <p className={paid ? "gos__reward-big" : "gos__reward-main"}>{c.progress.text}</p>
+          <p className={earned ? "gos__reward-big" : "gos__reward-main"}>{c.progress.text}</p>
           {c.progress.sub && <p className="gos__sub">{c.progress.sub}</p>}
         </div>
       </div>
@@ -148,8 +155,17 @@ function Done({ p }: { p: GameOverSheetProps }) {
       {p.children}
 
       <div className="gos__actions">
-        <button type="button" className="btn btn--primary btn--block gos__primary" onClick={p.onPlayAgain}>Play again</button>
-        <button type="button" className="gos__secondary" onClick={p.onJourney}>See your journey</button>
+        {earned ? (
+          <>
+            <button type="button" className="btn btn--primary btn--block gos__primary" onClick={p.onClaim}>Claim on your profile</button>
+            <button type="button" className="gos__secondary" onClick={p.onPlayAgain}>Play again</button>
+          </>
+        ) : (
+          <>
+            <button type="button" className="btn btn--primary btn--block gos__primary" onClick={p.onPlayAgain}>Play again</button>
+            <button type="button" className="gos__secondary" onClick={p.onJourney}>See your journey</button>
+          </>
+        )}
       </div>
     </div>
   );

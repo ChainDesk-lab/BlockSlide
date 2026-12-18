@@ -380,7 +380,11 @@ export default function App() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [phase, lastSubmit]);
 
-  const paidG = submitReward.status === "paid" ? submitReward.rewardG : null;
+  // V8: a qualifying score earns the reward on-chain; the profile card claims it later.
+  const earnedG = gameFeelV2 && submitReward.status === "earned" ? submitReward.rewardG : null;
+  // The sheet can collapse to a pill after the game ends; a new game end reopens it.
+  const [sheetCollapsed, setSheetCollapsed] = useState(false);
+  useEffect(() => { setSheetCollapsed(false); }, [gameEnded]);
   const sheetStage = gameEnded
     ? (phase === "done" && !celeb ? "saving" : submitStage({ gameEnded: true, phase, error, isEmail: authType === "magic" }))
     : null;
@@ -397,10 +401,10 @@ export default function App() {
     minScore: dailyView?.minScore ?? 500,
     rewardG: dailyView?.rewardG ?? 25,
     rewardsPerPlayer: dailyView?.rewardsPerPlayer ?? 4,
-    rewardsLeft: Math.max(0, (rewardsLeftAtEnd.current ?? dailyView?.rewardsLeft ?? 0) - (paidG !== null ? 1 : 0)),
+    rewardsLeft: Math.max(0, (rewardsLeftAtEnd.current ?? dailyView?.rewardsLeft ?? 0) - (earnedG !== null ? 1 : 0)),
     gamesToday: (gamesAtEnd.current ?? (dailyView ? dailyView.gamesToday : 0)) + (isVerifiedForSubmission && state.score >= (dailyView?.minScore ?? 500) ? 1 : 0),
     gamesPerReward: dailyView?.gamesPerReward ?? 7,
-    paidG,
+    earnedG,
     known: !!dailyView && dailyView.enabled,
   }, celeb.seed, celeb.recent) : null;
   const playFromJourney = () => { setJourneyOpen(false); newOrdinaryGame(); };
@@ -686,8 +690,23 @@ export default function App() {
             <div className="play-layout__wide">
               <PodiumTeaser onViewAll={() => router.replace("/?tab=leaderboard", { scroll: false })} />
             </div>
-            {gameFeelV2 && gameEnded && state && sheetStage && (
+            {gameFeelV2 && gameEnded && state && sheetStage && sheetCollapsed && (
+              <button
+                type="button"
+                className="gos-pill"
+                onClick={() => setSheetCollapsed(false)}
+                aria-label={`Open game result: score ${state.score}`}
+              >
+                <span>Score {state.score.toLocaleString()} · {Math.min(gamesAtEnd.current ?? dailyView?.gamesToday ?? 0, dailyView?.gamesPerReward ?? 7)}/{dailyView?.gamesPerReward ?? 7}</span>
+                {(sheetStage === "ready" || sheetStage === "rejected" || sheetStage === "error") && (
+                  <span className="gos-pill__unsaved">Not saved</span>
+                )}
+              </button>
+            )}
+            {gameFeelV2 && gameEnded && state && sheetStage && !sheetCollapsed && (
               <GameOverSheet
+                onClose={() => setSheetCollapsed(true)}
+                onClaim={() => { if (address) router.push(`/profile/${address}`); }}
                 stage={sheetStage}
                 score={state.score}
                 highestTile={state.highestTile}

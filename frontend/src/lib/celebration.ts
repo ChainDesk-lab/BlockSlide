@@ -110,7 +110,7 @@ export function pickFresh(pool: string[], recent: string[], seed: number): strin
   return candidates[Math.abs(Math.floor(seed)) % candidates.length];
 }
 
-export type ProgressKind = "paid" | "more" | "one" | "under" | "unverified" | "all" | "unknown";
+export type ProgressKind = "earned" | "more" | "one" | "under" | "unverified" | "all" | "unknown";
 
 export interface ProgressInput {
   verified: boolean;
@@ -122,8 +122,8 @@ export interface ProgressInput {
   /** Qualifying games today, including this one once it is submitted. */
   gamesToday: number;
   gamesPerReward: number;
-  /** The reward this submit paid (G$), or null. */
-  paidG: number | null;
+  /** The reward this submit earned (G$, V8: claimed later on the profile), or null. */
+  earnedG: number | null;
   /** The daily reward contract is on and the chain read is available. */
   known: boolean;
 }
@@ -144,14 +144,13 @@ export function progressCopy(i: ProgressInput, seed: number, recent: string[]): 
   const gpr = Math.max(1, i.gamesPerReward);
   const rg = i.rewardG;
   const cycle = i.gamesToday % gpr;
-  const paidFull = i.paidG !== null;
-  const filled = paidFull && cycle === 0 ? gpr : cycle;
+  const earnedFull = i.earnedG !== null;
+  const filled = earnedFull && cycle === 0 ? gpr : cycle;
   const base = { filled, total: gpr };
 
   if (!i.known) return { ...base, kind: "unknown", icon: "target", text: "Saved. Keep going for your reward", sub: null };
-  if (i.paidG !== null) {
-    const next = gpr - cycle;
-    return { ...base, kind: "paid", icon: "coin", text: `+${i.paidG} G$`, sub: `Next reward in ${next} ${next === 1 ? "game" : "games"}` };
+  if (i.earnedG !== null) {
+    return { ...base, kind: "earned", icon: "coin", text: `Reward unlocked! ${i.earnedG} G$ is ready to claim`, sub: null };
   }
   if (!i.verified) return { ...base, kind: "unverified", icon: "shield", text: `Verify to start earning ${rg} G$ rewards`, sub: null };
   if (i.score < i.minScore) return { ...base, kind: "under", icon: "target", text: `Score ${i.minScore}+ to count toward your ${rg} G$`, sub: null };
