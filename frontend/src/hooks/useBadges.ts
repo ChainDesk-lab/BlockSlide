@@ -30,8 +30,8 @@ export function useBadges(profileAddress: string | null, isOwnProfile: boolean) 
   const canClaim = enabled && isOwnProfile && !!connected && getAddress(connected) === player;
 
   const raceIds = BADGE_RACES.map((r) => r.raceId);
-  // Ids 1–7 (game badges) and 8 (First UBI contribution), then one per race.
-  const ids = [1n, 2n, 3n, 4n, 5n, 6n, 7n, 8n, ...raceIds.map((r) => BigInt(raceBadgeId(r)))];
+  // Ids 1–4 (game badges) and 8 (First UBI contribution), then one per race. Ids 5–7 are retired.
+  const ids = [1n, 2n, 3n, 4n, 8n, ...raceIds.map((r) => BigInt(raceBadgeId(r)))];
   const badges = BADGES_ADDRESS ?? "0x0000000000000000000000000000000000000000";
   const who = player ?? "0x0000000000000000000000000000000000000000";
   const reads = useReadContracts({
@@ -41,11 +41,7 @@ export function useBadges(profileAddress: string | null, isOwnProfile: boolean) 
       { address: badges, abi: BADGES_ABI, functionName: "isEligible", args: [who, 2n] },
       { address: badges, abi: BADGES_ABI, functionName: "isEligible", args: [who, 3n] },
       { address: badges, abi: BADGES_ABI, functionName: "isEligible", args: [who, 4n] },
-      { address: badges, abi: BADGES_ABI, functionName: "isEligible", args: [who, 5n] },
-      { address: badges, abi: BADGES_ABI, functionName: "isEligible", args: [who, 6n] },
-      { address: badges, abi: BADGES_ABI, functionName: "isEligible", args: [who, 7n] },
       { address: GAME2048_ADDRESS, abi: GAME2048_ABI, functionName: "bestTile", args: [who] },
-      { address: GAME2048_ADDRESS, abi: GAME2048_ABI, functionName: "streakCount", args: [who] },
       { address: badges, abi: BADGES_ABI, functionName: "ubiContributorRoot" },
     ] as const,
     query: { enabled, staleTime: 30_000 },
@@ -93,19 +89,18 @@ export function useBadges(profileAddress: string | null, isOwnProfile: boolean) 
     if (!enabled || reads.isLoading || (raceIds.length > 0 && roots.isLoading)) return "loading";
     const r = reads.data;
     if (!r || r.some((x) => x.status !== "success")) return "error";
-    const [balances, e1, e2, e3, e4, e5, e6, e7, tile, streak, ubiRoot] = r.map((x) => x.result) as [
-      readonly bigint[], boolean, boolean, boolean, boolean, boolean, boolean, boolean, number, bigint, Hex,
+    const [balances, e1, e2, e3, e4, tile, ubiRoot] = r.map((x) => x.result) as [
+      readonly bigint[], boolean, boolean, boolean, boolean, number, Hex,
     ];
     // A race root that can't be read just means no claim is offered for that race.
     const rootOf = (i: number) => (roots.data?.[i]?.status === "success" ? (roots.data[i].result as Hex) : null);
     return {
       held: {
         1: balances[0] > 0n, 2: balances[1] > 0n, 3: balances[2] > 0n, 4: balances[3] > 0n,
-        5: balances[4] > 0n, 6: balances[5] > 0n, 7: balances[6] > 0n, 8: balances[7] > 0n,
+        8: balances[4] > 0n,
       },
-      eligible: { 1: e1, 2: e2, 3: e3, 4: e4, 5: e5, 6: e6, 7: e7 },
+      eligible: { 1: e1, 2: e2, 3: e3, 4: e4 },
       bestTile: Number(tile),
-      streak: Number(streak),
       ubiProof: ubiFile.data && player ? claimableUbiProof(ubiFile.data, player, ubiRoot) : null,
       races: BADGE_RACES.map((race, i) => {
         const file = files.data?.[race.raceId] ?? null;

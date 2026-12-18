@@ -6,11 +6,10 @@ import { Ownable } from "@openzeppelin/contracts/access/Ownable.sol";
 import { MerkleProof } from "@openzeppelin/contracts/utils/cryptography/MerkleProof.sol";
 import { Strings } from "@openzeppelin/contracts/utils/Strings.sol";
 
-/// The two Game2048 getters the badges read. Both are public mappings on every implementation
-/// behind the Game2048 proxy, V1 to today; a game upgrade must keep them and their meaning.
+/// The Game2048 getter the badges read. It is a public mapping on every implementation behind the
+/// Game2048 proxy, V1 to today; a game upgrade must keep it and its meaning.
 interface IGame2048Stats {
     function bestTile(address player) external view returns (uint32);
-    function streakCount(address player) external view returns (uint256);
 }
 
 /// @title BlockSlide achievement badges
@@ -19,9 +18,7 @@ interface IGame2048Stats {
 ///   2             Reached 512       Game2048.bestTile(player) >= 512
 ///   3             Reached 1024      Game2048.bestTile(player) >= 1024
 ///   4             First 2048        Game2048.bestTile(player) >= 2048
-///   5             3-day streak      Game2048.streakCount(player) >= 3
-///   6             7-day streak      Game2048.streakCount(player) >= 7
-///   7             30-day streak     Game2048.streakCount(player) >= 30
+///   5, 6, 7       reserved          streak badges live in BlockSlideStreakBadges (ids 3/7/14/30 there); never minted here
 ///   8             First UBI contribution   a Merkle proof against the contributor root the owner sets
 ///   1000 + raceId Race top 10       a Merkle proof against the root the owner set for that race
 /// Badges can't be transferred, approved or burned, and nobody (the owner included) can mint one to
@@ -35,9 +32,8 @@ contract BlockSlideBadges is ERC1155, Ownable {
     uint256 public constant REACHED_512 = 2;
     uint256 public constant REACHED_1024 = 3;
     uint256 public constant FIRST_2048 = 4;
-    uint256 public constant STREAK_3 = 5;
-    uint256 public constant STREAK_7 = 6;
-    uint256 public constant STREAK_30 = 7;
+    /// Ids 5–7 were the streak tiers. They are retired, not reused: streak badges are minted by
+    /// BlockSlideStreakBadges, so one badge can never come from two contracts.
     /// Read from a list, not from the game: Game2048 keeps no per-player record of UBI contributions.
     uint256 public constant UBI_CONTRIBUTOR = 8;
     /// Race badge ids are RACE_BADGE_BASE + raceId (raceId >= 1), so they never meet ids 1–8.
@@ -46,9 +42,6 @@ contract BlockSlideBadges is ERC1155, Ownable {
     uint32 public constant TILE_512 = 512;
     uint32 public constant TILE_1024 = 1024;
     uint32 public constant TILE_2048 = 2048;
-    uint256 public constant STREAK_3_DAYS = 3;
-    uint256 public constant STREAK_7_DAYS = 7;
-    uint256 public constant STREAK_30_DAYS = 30;
 
     /// The Game2048 proxy.
     IGame2048Stats public immutable game;
@@ -78,9 +71,8 @@ contract BlockSlideBadges is ERC1155, Ownable {
 
     constructor(IGame2048Stats game_, address owner_, string memory metadataBase_) ERC1155("") Ownable(owner_) {
         if (address(game_).code.length == 0) revert GameNotContract();
-        // Both getters must answer, so a wrong address fails here instead of leaving every claim to revert.
+        // The getter must answer, so a wrong address fails here instead of leaving every claim to revert.
         game_.bestTile(address(0));
-        game_.streakCount(address(0));
         game = game_;
         _metadataBase = metadataBase_;
         emit MetadataBaseSet(metadataBase_);
@@ -88,7 +80,7 @@ contract BlockSlideBadges is ERC1155, Ownable {
 
     // ─── Claims ───────────────────────────────────────────────────────────────
 
-    /// Claim one of the badges read from the game (ids 1–7) to your own wallet.
+    /// Claim one of the badges read from the game (ids 1–4) to your own wallet.
     function claim(uint256 badgeId) external {
         if (!isEligible(msg.sender, badgeId)) revert NotEligible(badgeId);
         _award(msg.sender, badgeId);
@@ -113,8 +105,8 @@ contract BlockSlideBadges is ERC1155, Ownable {
 
     // ─── Views ────────────────────────────────────────────────────────────────
 
-    /// Whether `player` meets the rule of a badge read from the game (ids 1–7) right now. Reverts
-    /// for any other id, including the list badges (UBI contributor and races).
+    /// Whether `player` meets the rule of a badge read from the game (ids 1–4) right now. Reverts
+    /// for any other id, including the retired streak ids 5–7 and the list badges (UBI contributor and races).
     function isEligible(address player, uint256 badgeId) public view returns (bool) {
         if (badgeId >= FIRST_GAME && badgeId <= FIRST_2048) {
             uint32 tile = game.bestTile(player);
@@ -122,12 +114,6 @@ contract BlockSlideBadges is ERC1155, Ownable {
             if (badgeId == REACHED_512) return tile >= TILE_512;
             if (badgeId == REACHED_1024) return tile >= TILE_1024;
             return tile >= TILE_2048;
-        }
-        if (badgeId >= STREAK_3 && badgeId <= STREAK_30) {
-            uint256 streak = game.streakCount(player);
-            if (badgeId == STREAK_3) return streak >= STREAK_3_DAYS;
-            if (badgeId == STREAK_7) return streak >= STREAK_7_DAYS;
-            return streak >= STREAK_30_DAYS;
         }
         revert UnknownBadge(badgeId);
     }

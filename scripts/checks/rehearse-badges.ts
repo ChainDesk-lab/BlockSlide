@@ -4,7 +4,7 @@
  *
  *   a. deploy BlockSlideBadges(proxy, Safe, metadata base) with the production build; the go-live deploy
  *      checks pass against it;
- *   b. for each game badge (ids 1–7), every sample wallet the game says qualifies claims it, once, and every
+ *   b. for each game badge (ids 1–4), every sample wallet the game says qualifies claims it, once, and every
  *      other sample wallet is refused; a claimed badge can't be moved;
  *   c. isEligible matches the game's getters for every sample wallet and badge;
  *   d. the Safe opens a race from a Transaction Builder file: its real signers approve and one executes;
@@ -96,11 +96,8 @@ const gas: Record<string, bigint> = {};
 for (const badge of GAME_BADGES) {
   let claimed = 0;
   for (const p of SAMPLE_PLAYERS) {
-    const [tile, streak] = await Promise.all([
-      pc.readContract({ address: PROXY, abi: gameStatsAbi, functionName: "bestTile", args: [p.address] }),
-      pc.readContract({ address: PROXY, abi: gameStatsAbi, functionName: "streakCount", args: [p.address] }),
-    ]);
-    if (!badge.rule(Number(tile), streak)) {
+    const tile = await pc.readContract({ address: PROXY, abi: gameStatsAbi, functionName: "bestTile", args: [p.address] });
+    if (!badge.rule(Number(tile))) {
       check("b", `${badge.name} (${badge.id}): ${p.label} is refused`, (await outcome(p.address, "claim", [badge.id])) === "NotEligible");
       continue;
     }

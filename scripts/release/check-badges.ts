@@ -54,11 +54,8 @@ if (STEP === "metadata") {
   ]);
   add("the owner-to-be is the team Safe, 2 or more signatures required", threshold >= 2n, `Safe ${version}, ${threshold} of ${owners.length}`);
   for (const p of SAMPLE_PLAYERS) {
-    const [tile, streak] = await Promise.all([
-      pc.readContract({ address: PROXY, abi: gameStatsAbi, functionName: "bestTile", args: [p.address] }),
-      pc.readContract({ address: PROXY, abi: gameStatsAbi, functionName: "streakCount", args: [p.address] }),
-    ]);
-    add(`Game2048 proxy answers bestTile and streakCount (${p.label})`, true, `bestTile ${tile}, streak ${streak}`);
+    const tile = await pc.readContract({ address: PROXY, abi: gameStatsAbi, functionName: "bestTile", args: [p.address] });
+    add(`Game2048 proxy answers bestTile (${p.label})`, true, `bestTile ${tile}`);
   }
   checks.push(...(await checkMetadataServed()));
   if (process.env.DEPLOYER) {
