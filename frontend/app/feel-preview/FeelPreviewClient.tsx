@@ -5,7 +5,7 @@
 import { useState } from "react";
 import GameOverSheet from "../../src/components/GameOverSheet";
 import ChristmasPip from "../../src/components/ChristmasPip";
-import { TIER_LINES, progressCopy, type SubmitStage } from "../../src/lib/celebration";
+import { ALL_DONE_LINES, TIER_LINES, progressCopy, type SubmitStage } from "../../src/lib/celebration";
 
 const STATES = [
   "ready", "ready-unverified", "email-saving", "wallet-confirm", "wallet-saving", "rejected", "error",
@@ -38,7 +38,7 @@ function fixture(s: State) {
     if (s === "better-one") return { line: TIER_LINES.better[1], tierBest: false, progress: progress({ ...base, gamesToday: 6, score: 2600, paidG: null }) };
     if (s === "lower-under") return { line: TIER_LINES.lower[0], tierBest: false, progress: progress({ ...base, gamesToday: 2, score: 310, paidG: null }) };
     if (s === "paid") return { line: TIER_LINES.best[1], tierBest: true, progress: progress({ ...base, gamesToday: 7, paidG: 25 }) };
-    if (s === "all-done") return { line: TIER_LINES.lower[1], tierBest: false, progress: progress({ ...base, rewardsLeft: 0, gamesToday: 14 }) };
+    if (s === "all-done") return { line: ALL_DONE_LINES[1], tierBest: false, progress: progress({ ...base, rewardsLeft: 0, gamesToday: 14 }) };
     return { line: TIER_LINES.lower[2], tierBest: false, progress: progress({ ...base, verified: false, gamesToday: 0 }) };
   })();
   return { stage: stageFor[s], ...common, celebration };

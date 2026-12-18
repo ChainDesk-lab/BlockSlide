@@ -28,11 +28,10 @@ export default function ChristmasPip({ show, day }: ChristmasPipProps) {
         <Pip mood="cheer" size={84} src="/pip/pip-christmas.svg" />
         <div className="xmas-pip__text">
           <p className="xmas-pip__title"><span className="xmas-pip__gift"><LineIcon name="gift" size={18} /></span> Merry Christmas from Pip!</p>
-          <p className="xmas-pip__sub">Play today and merge your way into the holiday bounty.</p>
+          <p className="xmas-pip__sub">Thank you for playing BlockSlide today. Compliments of the season, and may your merges be big and your streaks unbroken!</p>
         </div>
         <div className="xmas-pip__actions">
-          <button type="button" className="btn btn--xs" onClick={close}>Later</button>
-          <button type="button" className="btn btn--xs btn--primary" onClick={close}>Close</button>
+          <button type="button" className="btn btn--xs btn--primary" onClick={close}>Keep playing</button>
         </div>
       </div>
     </div>

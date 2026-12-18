@@ -43,7 +43,8 @@ export default function GameOverSheet(p: GameOverSheetProps) {
 }
 
 function Active({ p }: { p: GameOverSheetProps }) {
-  const mood = STAGE_MOOD[p.stage];
+  // Ready is happy, or wow for a new best. The saving and confirm stages use the focused face.
+  const mood = p.stage === "ready" ? (p.newBest ? "wow" : "cheer") : STAGE_MOOD[p.stage];
   return (
     <div className="gos__body">
       <div className="gos__head">

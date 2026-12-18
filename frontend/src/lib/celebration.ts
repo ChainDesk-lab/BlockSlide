@@ -20,9 +20,9 @@ export function submitStage(i: {
   return "ready";
 }
 
-/** Pip's mood for each stage. */
+/** Pip's mood for each stage. The ready stage is "cheer" (happy), or "wow" for a new best; see the sheet. */
 export const STAGE_MOOD: Record<SubmitStage, PipMood> = {
-  ready: "focus",
+  ready: "cheer",
   "confirm-wallet": "focus",
   saving: "focus",
   rejected: "soft",
@@ -77,6 +77,25 @@ export const TIER_LINES: Record<Tier, Line[]> = {
     { mood: "soft", icon: "target", text: "Keep sliding. Your best is still in you" },
   ],
 };
+
+/** Lines for the all-rewards-earned state. They never mention earning. */
+export const ALL_DONE_LINES: Line[] = [
+  { mood: "cheer", icon: "sparkle", text: "Great session today" },
+  { mood: "cheer", icon: "sparkle", text: "Your streak is safe" },
+  { mood: "cheer", icon: "sparkle", text: "Well played today. Pip is proud" },
+  { mood: "cheer", icon: "sparkle", text: "Good day on the board" },
+  { mood: "cheer", icon: "sparkle", text: "A full day on the board. Nice work" },
+  { mood: "cheer", icon: "sparkle", text: "You kept the streak alive today" },
+  { mood: "cheer", icon: "sparkle", text: "Strong day. Rest up for tomorrow" },
+  { mood: "cheer", icon: "sparkle", text: "Your board thanks you. See you tomorrow" },
+];
+
+/** The celebration line for a confirmed submit: the all-done pool when every reward is earned today, else the tier pool. */
+export function celebrationLine(i: { tier: Tier; allDone: boolean; recent: string[]; seed: number }): Line {
+  const pool = i.allDone ? ALL_DONE_LINES : TIER_LINES[i.tier];
+  const text = pickFresh(pool.map((l) => l.text), i.recent, i.seed);
+  return pool.find((l) => l.text === text) ?? pool[0];
+}
 
 /** How many lines a player must not see again in a row. */
 export const RECENT_LIMIT = 5;

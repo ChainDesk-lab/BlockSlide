@@ -44,7 +44,7 @@ import { useDailyProgress, useStreak, useSubmitReward, useBestScore } from "./ho
 import ScoreGain from "./components/ScoreGain";
 import ChristmasPip from "./components/ChristmasPip";
 import GameOverSheet from "./components/GameOverSheet";
-import { submitStage, tierFor, TIER_LINES, pickFresh, progressCopy, readRecent, rememberLines, readLastSubmitted, writeLastSubmitted, type Line, type ProgressCopy } from "./lib/celebration";
+import { submitStage, tierFor, celebrationLine, progressCopy, readRecent, rememberLines, readLastSubmitted, writeLastSubmitted, type Line, type ProgressCopy } from "./lib/celebration";
 
 type View = "home" | "game" | "leaderboard" | "shop";
 
@@ -341,6 +341,8 @@ export default function App() {
   chainBestRef.current = chainBest;
   const dailyRef = useRef<DailyView | null>(null);
   dailyRef.current = dailyView;
+  const verifiedRef = useRef(false);
+  verifiedRef.current = isVerifiedForSubmission;
 
   // At game end: snapshot the best before this game and today's counters, so the copy is stable after the submit.
   useEffect(() => {
@@ -368,9 +370,10 @@ export default function App() {
     const recent = readRecent();
     const tier = tierFor(lastSubmit.score, bestBefore, readLastSubmitted());
     const seed = feelProgress.games + lastSubmit.score;
-    const lines = TIER_LINES[tier];
-    const text = pickFresh(lines.map((l) => l.text), recent, seed);
-    const line = lines.find((l) => l.text === text) ?? lines[0];
+    // No rewards left today (verified, qualifying score): the all-done pool, which never mentions earning.
+    const allDone = verifiedRef.current && rewardsLeftAtEnd.current !== null && rewardsLeftAtEnd.current <= 0
+      && lastSubmit.score >= (dailyRef.current?.minScore ?? 500);
+    const line = celebrationLine({ tier, allDone, recent, seed });
     writeLastSubmitted(lastSubmit.score);
     rememberLines([line.text]);
     setCeleb({ txHash: lastSubmit.txHash, line, tierBest: tier === "best", recent, seed });
@@ -404,6 +407,9 @@ export default function App() {
   const pipDate = searchParams.get("pipDate");
   const showChristmas = gameFeelV2 && christmasDay(new Date(), pipDate);
   const christmasDayKey = pipDayFor(new Date(), pipDate);
+  // The Christmas popup arms after the first finished game on 25 Dec WAT and shows once the results sheet closes.
+  const [christmasArmed, setChristmasArmed] = useState(false);
+  useEffect(() => { if (gameEnded && showChristmas) setChristmasArmed(true); }, [gameEnded, showChristmas]);
 
   // ── Session count & Feature notifications ──────────────────────────────────
   const [sessionCount, setSessionCount] = useState(0);
@@ -575,7 +581,7 @@ export default function App() {
           />
         )}
 
-        {gameFeelV2 && <ChristmasPip show={showChristmas} day={christmasDayKey} />}
+        {gameFeelV2 && <ChristmasPip show={showChristmas && christmasArmed && !gameEnded} day={christmasDayKey} />}
 
         {/* ── Play screen ───────────────────────────────────────────────── */}
         {view === "game" && (

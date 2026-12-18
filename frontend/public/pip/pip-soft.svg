@@ -23,12 +23,12 @@
 <path d="M146 58 l2.5 6 6 2.5 -6 2.5 -2.5 6 -2.5 -6 -6 -2.5 6 -2.5 Z" fill="#FFFFFF" opacity="0.85"/>
 <ellipse cx="60" cy="106" rx="9" ry="5.5" fill="#FF8FB8" opacity="0.55"/>
 <ellipse cx="140" cy="106" rx="9" ry="5.5" fill="#FF8FB8" opacity="0.55"/>
-<ellipse cx="78" cy="88" rx="14" ry="16" fill="#FFFFFF"/>
-<circle cx="80" cy="83" r="7.5" fill="#140E33"/><circle cx="83" cy="79.5" r="2.6" fill="#FFFFFF"/>
-<ellipse cx="122" cy="88" rx="14" ry="16" fill="#FFFFFF"/>
-<circle cx="124" cy="83" r="7.5" fill="#140E33"/><circle cx="127" cy="79.5" r="2.6" fill="#FFFFFF"/>
-<path d="M64 68 Q76 64 88 68" fill="none" stroke="#140E33" stroke-width="4" stroke-linecap="round"/>
-<path d="M112 68 Q124 64 136 68" fill="none" stroke="#140E33" stroke-width="4" stroke-linecap="round"/>
+<ellipse cx="78" cy="88" rx="12" ry="11" fill="#FFFFFF"/>
+<circle cx="79" cy="88" r="5.5" fill="#140E33"/><circle cx="81" cy="85.5" r="2" fill="#FFFFFF"/>
+<ellipse cx="122" cy="88" rx="12" ry="11" fill="#FFFFFF"/>
+<circle cx="123" cy="88" r="5.5" fill="#140E33"/><circle cx="125" cy="85.5" r="2" fill="#FFFFFF"/>
+<path d="M67 97 Q78 92 89 97" fill="none" stroke="#140E33" stroke-width="3.5" stroke-linecap="round"/>
+<path d="M111 97 Q122 92 133 97" fill="none" stroke="#140E33" stroke-width="3.5" stroke-linecap="round"/>
 <path d="M88 102 Q100 95 112 102 L103 115 Q100 119 97 115 Z" fill="url(#psofty)"/>
 <path d="M92 102 Q100 98 108 102" fill="none" stroke="#FFFFFF" stroke-opacity="0.6" stroke-width="2" stroke-linecap="round"/>
 </svg>

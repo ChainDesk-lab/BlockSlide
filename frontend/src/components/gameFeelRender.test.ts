@@ -123,6 +123,9 @@ describe("ChristmasPip", () => {
     expect(html).toContain("/pip/pip-christmas.svg");
     expect(html).toContain("Merry Christmas from Pip!");
     expect(html).toContain("<svg");
-    expect(html).toContain("Later");
+    expect(html).toContain("Keep playing");
+    expect(html).toContain("Thank you for playing BlockSlide today.");
+    expect(html).not.toContain("Later");
+    expect(html).not.toContain("Close");
   });
 });

@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
-  RECENT_LIMIT, TIER_LINES, pickFresh, progressCopy, readRecent, rememberLines, submitStage, tierFor, type ProgressInput,
+  ALL_DONE_LINES, RECENT_LIMIT, STAGE_MOOD, TIER_LINES, celebrationLine, pickFresh, progressCopy, readRecent, rememberLines,
+  submitStage, tierFor, type ProgressInput,
 } from "./celebration";
 
 describe("submitStage", () => {
@@ -129,5 +130,27 @@ describe("progressCopy", () => {
 
   it("unknown chain state: neutral line, no numbers", () => {
     expect(copy({ known: false }).kind).toBe("unknown");
+  });
+});
+
+describe("all-done line and mood", () => {
+  it("the all-done pool never mentions earning", () => {
+    for (const l of ALL_DONE_LINES) {
+      expect(l.text).not.toMatch(/reward|earn|G\$/i);
+    }
+    expect(ALL_DONE_LINES.length).toBeGreaterThanOrEqual(8);
+  });
+
+  it("celebrationLine uses the all-done pool when allDone, the tier pool otherwise", () => {
+    const done = celebrationLine({ tier: "lower", allDone: true, recent: [], seed: 3 });
+    expect(ALL_DONE_LINES.map((l) => l.text)).toContain(done.text);
+    const tier = celebrationLine({ tier: "lower", allDone: false, recent: [], seed: 3 });
+    expect(TIER_LINES.lower.map((l) => l.text)).toContain(tier.text);
+  });
+
+  it("ready is happy (cheer); saving and confirm use the focused face", () => {
+    expect(STAGE_MOOD.ready).toBe("cheer");
+    expect(STAGE_MOOD["confirm-wallet"]).toBe("focus");
+    expect(STAGE_MOOD.saving).toBe("focus");
   });
 });

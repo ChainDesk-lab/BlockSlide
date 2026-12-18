@@ -86,7 +86,7 @@
 }
 .xmas-pip__text { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
 .xmas-pip__title { margin: 0; font-weight: 900; font-size: 1rem; color: var(--text); }
-.xmas-pip__sub { margin: 0; font-size: 0.8rem; color: var(--text-muted); }
+.xmas-pip__sub { margin: 0; font-size: 0.8rem; color: var(--text-muted); line-height: 1.4; }
 .xmas-pip__actions { grid-column: 1 / -1; display: flex; justify-content: flex-end; gap: 8px; }
 @media (prefers-reduced-motion: reduce) {
   .score-gain { animation: none; opacity: 0; }
@@ -152,24 +152,29 @@
 .gos__reward-main { margin: 0; font-weight: 800; font-size: 0.98rem; }
 .gos__reward-big {
   margin: 0; font-size: 1.9rem; font-weight: 900; letter-spacing: -0.02em; line-height: 1;
-  background: linear-gradient(120deg, #fde95f, #ffb547); -webkit-background-clip: text; background-clip: text; color: transparent;
+  color: var(--gos-gold-ink);
   animation: gos-pop 0.42s cubic-bezier(0.34, 1.56, 0.64, 1) both;
 }
 .gos__reward--all, .gos__reward--unverified, .gos__reward--under, .gos__reward--unknown {
   background: rgba(255, 255, 255, 0.04); border-color: var(--border);
 }
 
-/* 7-segment progress bar; the last segment is the reward */
+/* Sheet colours: light sheet by default, dark sheet in dark mode. Gold text passes AA on the light sheet. */
+.gos { --gos-track: #e4dcff; --gos-gold-ink: #7a4b00; }
+@media (prefers-color-scheme: dark) { :root:not(.light-mode) .gos { --gos-track: rgba(255, 255, 255, 0.16); --gos-gold-ink: #fde95f; } }
+html.dark-mode .gos { --gos-track: rgba(255, 255, 255, 0.16); --gos-gold-ink: #fde95f; }
+
+/* 7-segment progress bar; the last segment is the reward (coin colour). All seven always show. */
 .seg-bar { display: grid; grid-template-columns: repeat(7, 1fr); gap: 6px; }
 .seg-bar__seg {
-  height: 10px; border-radius: 6px; background: rgba(255, 255, 255, 0.1);
+  height: 10px; border-radius: 6px; background: var(--gos-track);
 }
 .seg-bar__seg--on {
   background: linear-gradient(90deg, #6a4df4, #c8b8ff); box-shadow: 0 0 10px rgba(106, 77, 244, 0.45);
   animation: seg-fill 0.3s ease-out both; animation-delay: var(--delay, 0ms);
 }
-.seg-bar__seg--reward { border: 1px solid rgba(253, 233, 95, 0.6); }
-.seg-bar__seg--reward.seg-bar__seg--on { background: linear-gradient(90deg, #fde95f, #ffb547); }
+.seg-bar__seg--reward { background: linear-gradient(90deg, #fde95f, #ffb547); box-shadow: 0 0 8px rgba(253, 233, 95, 0.5); }
+.seg-bar__seg--reward:not(.seg-bar__seg--on) { opacity: 0.5; box-shadow: none; }
 @keyframes seg-fill { from { transform: scaleX(0.2); opacity: 0.2; } to { transform: scaleX(1); opacity: 1; } }
 
 /* Coin burst (+G$ paid) */
