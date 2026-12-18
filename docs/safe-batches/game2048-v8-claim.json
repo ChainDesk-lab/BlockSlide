@@ -1,19 +1,20 @@
 {
   "version": "1.0",
   "chainId": "42220",
-  "createdAt": 1797558694635,
+  "createdAt": 1797562750321,
   "meta": {
-    "name": "PLACEHOLDER: BlockSlide Game2048 V8 upgrade (claim daily rewards)",
-    "description": "PLACEHOLDER, DO NOT SIGN. The implementation is 0x000...0 until the V8 build is deployed and verified. scripts/release/deploy-game2048-v8.ts (DEPLOY=1) replaces it with upgradeToAndCall(<deployed V8 implementation>, initializeV8()) on the Game2048 proxy 0xD551317265B9c4D1D453d399D8b8fa0b98D8ceB6. Safe 0x53C12c3F238F41a57282579aC659A1741375C773. Value 0. Nothing is transferred by the call; the claim window is set to 7 days.",
+    "name": "BlockSlide: upgrade Game2048 to V8 (daily reward claimed on your profile)",
+    "description": "upgradeToAndCall(0x7a28DA31DedC9e3590E644a34BD7935Ed7a50c84, initializeV8()) on the Game2048 proxy 0xD551317265B9c4D1D453d399D8b8fa0b98D8ceB6. Daily rewards are now earned at submit and paid by claimDailyRewards(). Sets the claim window to 7 days. Nothing is transferred by this call. Value 0.",
     "txBuilderVersion": "1.19.0",
     "createdFromSafeAddress": "0x53C12c3F238F41a57282579aC659A1741375C773",
-    "createdFromOwnerAddress": ""
+    "createdFromOwnerAddress": "",
+    "checksum": "0xac40a94a0643e11eca9e71217fefdca2d6fbbdcf06c04ba6c4b0fda2bed37977"
   },
   "transactions": [
     {
       "to": "0xD551317265B9c4D1D453d399D8b8fa0b98D8ceB6",
       "value": "0",
-      "data": "0x4f1ef286000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000400000000000000000000000000000000000000000000000000000000000000004b5e35f1d00000000000000000000000000000000000000000000000000000000",
+      "data": "0x4f1ef2860000000000000000000000007a28da31dedc9e3590e644a34bd7935ed7a50c8400000000000000000000000000000000000000000000000000000000000000400000000000000000000000000000000000000000000000000000000000000004b5e35f1d00000000000000000000000000000000000000000000000000000000",
       "contractMethod": null,
       "contractInputsValues": null
     }
