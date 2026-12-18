@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-  christmasDay, countNote, dailyLine, pipDayFor, streakView, toDailyView, trackStops, watDate, type DailyProgressRaw,
+  christmasDay, dailyLine, pipDayFor, streakView, toDailyView, trackStops, watDate, type DailyProgressRaw,
 } from "./dailyReward";
 
 const E18 = 10n ** 18n;
@@ -42,14 +42,6 @@ describe("dailyLine", () => {
 
   it("singular reward", () => {
     expect(dailyLine(toDailyView(raw({ rewardsPaidToday: 3n })))).toContain("1 reward left");
-  });
-});
-
-describe("countNote", () => {
-  it("unverified first, then under the minimum score, else nothing", () => {
-    expect(countNote(900, 500, false)).toMatch(/Verify your identity/);
-    expect(countNote(300, 500, true)).toBe("Score 500+ to count toward today's reward");
-    expect(countNote(500, 500, true)).toBeNull();
   });
 });
 

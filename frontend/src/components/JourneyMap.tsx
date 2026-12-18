@@ -1,5 +1,6 @@
 import { useEffect, useRef } from "react";
 import Pip from "./Pip";
+import { CloseIcon, CheckCircleIcon } from "./icons";
 import { journeyStops, nextStop, type GameFeelProgress } from "../lib/gameFeel";
 import { dailyLine, trackStops, type DailyView } from "../lib/dailyReward";
 
@@ -39,7 +40,7 @@ export default function JourneyMap({ daily, progress, onClose, onPlay }: Journey
             </h2>
           </div>
           <button ref={closeRef} type="button" className="btn btn--xs journey__close" onClick={onClose} aria-label="Close journey">
-            ✕
+            <CloseIcon size={16} />
           </button>
         </header>
 
@@ -48,7 +49,7 @@ export default function JourneyMap({ daily, progress, onClose, onPlay }: Journey
             <ol className="journey__track" aria-label="Games toward today's reward">
               {track.map((s) => (
                 <li key={s.index} className={`journey__node ${s.done ? "journey__node--done" : ""} ${s.reward ? "journey__node--reward" : ""} ${nextGame === s.index ? "journey__node--next" : ""}`}>
-                  <span className="journey__node-dot" aria-hidden="true">{s.reward ? "G$" : s.done ? "✓" : s.index}</span>
+                  <span className="journey__node-dot" aria-hidden="true">{s.reward ? "G$" : s.done ? <CheckCircleIcon size={14} /> : s.index}</span>
                   <span className="journey__node-label">{s.reward ? `${daily.rewardG} G$` : `Game ${s.index}`}</span>
                 </li>
               ))}
@@ -80,7 +81,7 @@ export default function JourneyMap({ daily, progress, onClose, onPlay }: Journey
           <ol className="journey__stops">
             {deviceStops.map((s) => (
               <li key={s.id} className={`journey__stop ${s.done ? "journey__stop--done" : ""} ${deviceNext?.id === s.id ? "journey__stop--next" : ""}`}>
-                <span className="journey__dot" aria-hidden="true">{s.done ? "✓" : ""}</span>
+                <span className="journey__dot" aria-hidden="true">{s.done ? <CheckCircleIcon size={16} /> : null}</span>
                 <span className="journey__stop-label">{s.label}</span>
                 <span className="journey__stop-state">{s.done ? "Reached" : deviceNext?.id === s.id ? "Next" : ""}</span>
               </li>

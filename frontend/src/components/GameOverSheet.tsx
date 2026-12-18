@@ -1,0 +1,155 @@
+import type { ReactNode } from "react";
+import Pip from "./Pip";
+import { FlameIcon } from "./icons";
+import { CoinBurst, LineIcon, SegmentBar, TileConfetti } from "./FeelFx";
+import { STAGE_MOOD, type Line, type ProgressCopy, type SubmitStage } from "../lib/celebration";
+
+export interface GameOverSheetProps {
+  stage: SubmitStage;
+  score: number;
+  highestTile: number;
+  /** The score beats the on-chain best (shown as the New best badge before submit). */
+  newBest: boolean;
+  /** Email (Magic) account: the saving copy has no "wallet" step. */
+  isEmail: boolean;
+  /** Shown under the score in the ready stage: connect or verify hints. Null when nothing is needed. */
+  hint: string | null;
+  /** Raw error text from the submit (shown small, after a friendly line). */
+  error: string | null;
+  /** Celebration after a confirmed submit. */
+  celebration: { line: Line; progress: ProgressCopy; tierBest: boolean } | null;
+  onSubmit: () => void;
+  onPlayAgain: () => void;
+  onJourney: () => void;
+  /** On-chain streak, shown in the celebration. */
+  streak: { days: number; active: boolean } | null;
+  /** Extra content shown in the done stage (e.g. challenge share). */
+  children?: ReactNode;
+}
+
+const FRIENDLY_ERROR = "Something went wrong saving your game. Your run is still here.";
+
+/** The bottom sheet after a game ends: submit, confirming, saving, the celebration, or a retry. Fits 390 x 700. */
+export default function GameOverSheet(p: GameOverSheetProps) {
+  return (
+    <section className={`gos gos--${p.stage}`} aria-label="Game over" data-stage={p.stage}>
+      {p.stage === "done" && p.celebration ? (
+        <Done p={p} />
+      ) : (
+        <Active p={p} />
+      )}
+    </section>
+  );
+}
+
+function Active({ p }: { p: GameOverSheetProps }) {
+  const mood = STAGE_MOOD[p.stage];
+  return (
+    <div className="gos__body">
+      <div className="gos__head">
+        <Pip mood={mood} size={64} className="gos__pip" />
+        <div className="gos__titles">
+          <p className="gos__eyebrow">Game over</p>
+          <p className="gos__score" data-testid="gos-score">{p.score.toLocaleString("en-US")}</p>
+          <p className="gos__sub">Best tile {p.highestTile.toLocaleString("en-US")}</p>
+        </div>
+        {p.stage === "ready" && p.newBest && (
+          <span className="gos__badge"><LineIcon name="flame" size={16} /> New best</span>
+        )}
+      </div>
+
+      {p.stage === "ready" && (
+        <>
+          {p.hint && <p className="gos__hint"><LineIcon name="shield" size={14} /> {p.hint}</p>}
+          <button type="button" className="btn btn--primary btn--block gos__primary" onClick={p.onSubmit}>Submit score</button>
+          <button type="button" className="gos__secondary" onClick={p.onPlayAgain}>Play again without saving</button>
+        </>
+      )}
+
+      {p.stage === "confirm-wallet" && (
+        <Status icon="wallet" title="Confirm in your wallet" sub="Your score is ready to save." spin={false} />
+      )}
+
+      {p.stage === "saving" && (
+        <Status
+          icon="chain"
+          title={p.isEmail ? "Saving your game on Celo..." : "Saving on Celo..."}
+          sub="This takes a few seconds."
+          spin
+        />
+      )}
+
+      {p.stage === "rejected" && (
+        <>
+          <Status icon="refresh" title="No worries. Tap Submit to try again." sub="Your run is saved on this device until you submit." spin={false} />
+          <button type="button" className="btn btn--primary btn--block gos__primary" onClick={p.onSubmit}>Submit score</button>
+          <button type="button" className="gos__secondary" onClick={p.onPlayAgain}>Play again without saving</button>
+        </>
+      )}
+
+      {p.stage === "error" && (
+        <>
+          <Status icon="refresh" title={FRIENDLY_ERROR} spin={false} small />
+          <button type="button" className="btn btn--primary btn--block gos__primary" onClick={p.onSubmit}>
+            <LineIcon name="refresh" size={16} /> Retry
+          </button>
+          <button type="button" className="gos__secondary" onClick={p.onPlayAgain}>Play again without saving</button>
+        </>
+      )}
+    </div>
+  );
+}
+
+function Status({ icon, title, sub, spin, small }: { icon: "wallet" | "chain" | "refresh"; title: string; sub?: string; spin: boolean; small?: boolean }) {
+  return (
+    <div className={`gos__status ${spin ? "gos__status--spin" : ""}`} role="status" aria-live="polite">
+      <span className="gos__status-icon"><LineIcon name={icon} size={22} /></span>
+      <div>
+        <p className={`gos__status-title ${small ? "gos__status-title--small" : ""}`}>{title}</p>
+        {sub && <p className="gos__sub">{sub}</p>}
+      </div>
+    </div>
+  );
+}
+
+function Done({ p }: { p: GameOverSheetProps }) {
+  const c = p.celebration!;
+  const paid = c.progress.kind === "paid";
+  return (
+    <div className="gos__body gos__body--done">
+      {c.tierBest && <TileConfetti />}
+      <div className="gos__head">
+        <Pip mood={c.line.mood} size={72} className="gos__pip" />
+        <div className="gos__titles">
+          <p className="gos__score gos__score--small">{p.score.toLocaleString("en-US")}</p>
+          <p className="gos__sub">Best tile {p.highestTile.toLocaleString("en-US")}</p>
+        </div>
+      </div>
+
+      <p className="gos__line"><span className="gos__line-icon"><LineIcon name={c.line.icon} size={18} /></span>{c.line.text}</p>
+
+      {p.streak && p.streak.days > 0 && (
+        <p className="gos__streak"><FlameIcon size={14} /> {p.streak.days}-day streak{p.streak.active ? "" : " (paused)"}</p>
+      )}
+      <div className={`gos__reward gos__reward--${c.progress.kind}`} role="status">
+        {paid && <CoinBurst />}
+        <span className="gos__reward-icon"><LineIcon name={c.progress.icon} size={20} /></span>
+        <div className="gos__reward-text">
+          <p className={paid ? "gos__reward-big" : "gos__reward-main"}>{c.progress.text}</p>
+          {c.progress.sub && <p className="gos__sub">{c.progress.sub}</p>}
+        </div>
+      </div>
+
+      {c.progress.kind !== "unverified" && c.progress.kind !== "all" && (
+        <SegmentBar filled={c.progress.filled} total={c.progress.total} />
+      )}
+
+      {p.children}
+
+      <div className="gos__actions">
+        <button type="button" className="btn btn--primary btn--block gos__primary" onClick={p.onPlayAgain}>Play again</button>
+        <button type="button" className="gos__secondary" onClick={p.onJourney}>See your journey</button>
+      </div>
+    </div>
+  );
+}

@@ -349,3 +349,57 @@ export function FuelIcon({ className, size = 18 }: IconProps) {
     </LineIcon>
   );
 }
+
+// Icons added for game feel v2. Same 24px stroke style as the icons above.
+const base = (size: number, className?: string) => ({
+  width: size, height: size, viewBox: "0 0 24 24", fill: "none", stroke: "currentColor",
+  strokeWidth: 2, strokeLinecap: "round" as const, strokeLinejoin: "round" as const, className, "aria-hidden": true as const,
+});
+
+export function TargetIcon({ className, size = 18 }: IconProps) {
+  return (
+    <svg {...base(size, className)}>
+      <circle cx="12" cy="12" r="9" />
+      <circle cx="12" cy="12" r="5" />
+      <circle cx="12" cy="12" r="1.2" fill="currentColor" />
+    </svg>
+  );
+}
+
+export function SparkleIcon({ className, size = 18 }: IconProps) {
+  return (
+    <svg {...base(size, className)}>
+      <path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8z" />
+      <path d="M19 16l.8 2.2L22 19l-2.2.8L19 22l-.8-2.2L16 19l2.2-.8z" />
+    </svg>
+  );
+}
+
+export function RefreshIcon({ className, size = 18 }: IconProps) {
+  return (
+    <svg {...base(size, className)}>
+      <path d="M20 11a8 8 0 1 0-2.3 5.7" />
+      <polyline points="20 4 20 11 13 11" />
+    </svg>
+  );
+}
+
+export function GiftIcon({ className, size = 18 }: IconProps) {
+  return (
+    <svg {...base(size, className)}>
+      <rect x="3" y="8" width="18" height="4" rx="1" />
+      <path d="M5 12v8h14v-8" />
+      <path d="M12 8v12" />
+      <path d="M12 8c-1.5-3-5-3.5-5-1s3.5 1 5 1zm0 0c1.5-3 5-3.5 5-1s-3.5 1-5 1z" />
+    </svg>
+  );
+}
+
+export function ChainIcon({ className, size = 18 }: IconProps) {
+  return (
+    <svg {...base(size, className)}>
+      <path d="M10 13a4 4 0 0 0 5.7 0l2.8-2.8a4 4 0 0 0-5.7-5.7L11.5 5.8" />
+      <path d="M14 11a4 4 0 0 0-5.7 0l-2.8 2.8a4 4 0 0 0 5.7 5.7l1.3-1.3" />
+    </svg>
+  );
+}

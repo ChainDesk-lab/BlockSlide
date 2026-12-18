@@ -72,13 +72,6 @@ export function dailyLine(d: DailyView): string {
   return parts.join(" · ");
 }
 
-/** Text when a finished game doesn't count toward the daily reward. */
-export function countNote(score: number, minScore: number, verified: boolean): string | null {
-  if (!verified) return "Verify your identity to count toward today's reward";
-  if (score < minScore) return `Score ${minScore}+ to count toward today's reward`;
-  return null;
-}
-
 /** Track stops for the journey map: one per game in the cycle, the reward at the end. */
 export function trackStops(d: DailyView): { index: number; done: boolean; reward: boolean }[] {
   return Array.from({ length: d.gamesPerReward }, (_, i) => ({

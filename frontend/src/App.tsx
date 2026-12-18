@@ -14,7 +14,6 @@ import Leaderboard from "./components/Leaderboard";
 import SignInModal from "./components/SignInModal";
 import Shop from "./components/Shop";
 import { ComboMeter, LiveStanding, PodiumTeaser, ReadyToClimb, RunStatsBar, SubmitScoreCard, YourStats, useRunTimer } from "./components/PlayPanels";
-import DailyRewardProgress from "./components/DailyRewardProgress";
 import UsernameEditor from "./components/UsernameEditor";
 import UsernameModal from "./components/UsernameModal";
 import FeatureNotification from "./components/FeatureNotification";
@@ -38,22 +37,21 @@ import { ID_RE } from "./lib/challenges";
 import { verificationGate, recordGameStarted, FREE_UNVERIFIED_GAMES } from "./lib/verificationGate";
 import { nextPrompt, isTelegramDue, markTelegramShown, markTelegramJoined, dismissTelegramForWeek, isNewGameStart } from "./lib/promptSequence";
 import { sounds } from "./lib/sounds";
-import ResultsV2 from "./components/ResultsV2";
 import JourneyMap from "./components/JourneyMap";
-import { EMPTY_PROGRESS, isGameFeelV2, pickResultMood, readProgress, recordGame, writeProgress, type GameFeelProgress, type PipMood } from "./lib/gameFeel";
-import { christmasDay, pipDayFor } from "./lib/dailyReward";
-import { useDailyProgress, useStreak, useSubmitReward } from "./hooks/useDailyRewards";
+import { EMPTY_PROGRESS, isGameFeelV2, readProgress, recordGame, writeProgress, type GameFeelProgress } from "./lib/gameFeel";
+import { christmasDay, pipDayFor, type DailyView } from "./lib/dailyReward";
+import { useDailyProgress, useStreak, useSubmitReward, useBestScore } from "./hooks/useDailyRewards";
 import ScoreGain from "./components/ScoreGain";
 import ChristmasPip from "./components/ChristmasPip";
-import PipPopup, { type PipPop } from "./components/PipPopup";
-import { pipMessage, type PipMessage } from "./lib/pipMessages";
+import GameOverSheet from "./components/GameOverSheet";
+import { submitStage, tierFor, TIER_LINES, pickFresh, progressCopy, readRecent, rememberLines, readLastSubmitted, writeLastSubmitted, type Line, type ProgressCopy } from "./lib/celebration";
 
 type View = "home" | "game" | "leaderboard" | "shop";
 
 export default function App() {
   const searchParams = useSearchParams();
   const router = useRouter();
-  const { address, isConnected, isFundingWallet } = useAuth();
+  const { address, isConnected, isFundingWallet, authType } = useAuth();
   const {
     status: identityStatus,
     isVerifiedForSubmission,
@@ -321,71 +319,91 @@ export default function App() {
     onUndo: handleUndo,
   } as const;
 
-  // ── Game feel v2 (NEXT_PUBLIC_GAME_FEEL_V2): results card, local progress, journey map ──
-  // Reads and records only; the submit path above is unchanged.
+  // ── Game feel v2 (NEXT_PUBLIC_GAME_FEEL_V2): game-over sheet, celebration, daily progress ──
+  // Reads and records only; the submit hook is unchanged.
   const gameFeelV2 = isGameFeelV2(process.env.NEXT_PUBLIC_GAME_FEEL_V2);
   const [feelProgress, setFeelProgress] = useState<GameFeelProgress>(EMPTY_PROGRESS);
-  const [feelResult, setFeelResult] = useState<{ newBest: boolean; prevBestScore: number; mood: PipMood } | null>(null);
+  const [feelResult, setFeelResult] = useState<{ newBest: boolean } | null>(null);
   const [journeyOpen, setJourneyOpen] = useState(false);
+  const [bestBefore, setBestBefore] = useState(0);
+  const [celeb, setCeleb] = useState<{ txHash: `0x${string}`; line: Line; tierBest: boolean; recent: string[]; seed: number } | null>(null);
+  const gamesAtEnd = useRef<number | null>(null);
+  const rewardsLeftAtEnd = useRef<number | null>(null);
   useEffect(() => { setFeelProgress(readProgress()); }, []);
   const feelScore = state?.score, feelMoves = state?.moveCount, feelTile = state?.highestTile, feelWon = !!state?.won;
+  const feelAddress = gameFeelV2 ? (address as `0x${string}` | undefined) : undefined;
+  const { daily: dailyView } = useDailyProgress(feelAddress);
+  const streakInfo = useStreak(feelAddress);
+  const chainBest = useBestScore(feelAddress);
+  const submitted = phase === "done" && !!lastSubmit;
+  const submitReward = useSubmitReward(gameFeelV2 && submitted ? lastSubmit!.txHash : null, feelAddress);
+  const chainBestRef = useRef<bigint | undefined>(undefined);
+  chainBestRef.current = chainBest;
+  const dailyRef = useRef<DailyView | null>(null);
+  dailyRef.current = dailyView;
+
+  // At game end: snapshot the best before this game and today's counters, so the copy is stable after the submit.
   useEffect(() => {
     if (!gameFeelV2) return;
     if (!gameEnded || feelScore === undefined || feelMoves === undefined || feelTile === undefined) {
       setFeelResult(null);
+      setCeleb(null);
       return;
     }
     const rec = recordGame(readProgress(), { score: feelScore, highestTile: feelTile, moveCount: feelMoves });
     if (rec.recorded) writeProgress(rec.progress);
     setFeelProgress(rec.progress);
-    setFeelResult({
-      newBest: rec.newBest,
-      prevBestScore: rec.prevBestScore,
-      mood: pickResultMood({ won: feelWon, highestTile: feelTile, newBest: rec.newBest }),
-    });
+    const best = chainBestRef.current !== undefined ? Number(chainBestRef.current) : rec.prevBestScore;
+    setBestBefore(best);
+    gamesAtEnd.current = dailyRef.current?.gamesToday ?? null;
+    rewardsLeftAtEnd.current = dailyRef.current?.rewardsLeft ?? null;
+    setFeelResult({ newBest: feelScore > 0 && feelScore > best });
   }, [gameFeelV2, gameEnded, feelScore, feelMoves, feelTile, feelWon]);
+
+  // After a confirmed submit: choose the tier line once (never repeating the last five), then remember it.
+  const celebrated = useRef<string | null>(null);
+  useEffect(() => {
+    if (!gameFeelV2 || !lastSubmit || phase !== "done" || celebrated.current === lastSubmit.txHash) return;
+    celebrated.current = lastSubmit.txHash;
+    const recent = readRecent();
+    const tier = tierFor(lastSubmit.score, bestBefore, readLastSubmitted());
+    const seed = feelProgress.games + lastSubmit.score;
+    const lines = TIER_LINES[tier];
+    const text = pickFresh(lines.map((l) => l.text), recent, seed);
+    const line = lines.find((l) => l.text === text) ?? lines[0];
+    writeLastSubmitted(lastSubmit.score);
+    rememberLines([line.text]);
+    setCeleb({ txHash: lastSubmit.txHash, line, tierBest: tier === "best", recent, seed });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [phase, lastSubmit]);
+
+  const paidG = submitReward.status === "paid" ? submitReward.rewardG : null;
+  const sheetStage = gameEnded
+    ? (phase === "done" && !celeb ? "saving" : submitStage({ gameEnded: true, phase, error, isEmail: authType === "magic" }))
+    : null;
+  const sheetHint = !isConnected
+    ? "Connect your wallet to submit your score on-chain"
+    : !isVerifiedForSubmission
+      ? (identityStatus === "verified"
+          ? "Your GoodDollar verification is on a different wallet. Switch to it to submit."
+          : "Verify your identity to submit your score on-chain")
+      : null;
+  const celebProgress: ProgressCopy | null = celeb && state && gameFeelV2 ? progressCopy({
+    verified: isVerifiedForSubmission,
+    score: state.score,
+    minScore: dailyView?.minScore ?? 500,
+    rewardG: dailyView?.rewardG ?? 25,
+    rewardsPerPlayer: dailyView?.rewardsPerPlayer ?? 4,
+    rewardsLeft: Math.max(0, (rewardsLeftAtEnd.current ?? dailyView?.rewardsLeft ?? 0) - (paidG !== null ? 1 : 0)),
+    gamesToday: (gamesAtEnd.current ?? (dailyView ? dailyView.gamesToday : 0)) + (isVerifiedForSubmission && state.score >= (dailyView?.minScore ?? 500) ? 1 : 0),
+    gamesPerReward: dailyView?.gamesPerReward ?? 7,
+    paidG,
+    known: !!dailyView && dailyView.enabled,
+  }, celeb.seed, celeb.recent) : null;
   const playFromJourney = () => { setJourneyOpen(false); newOrdinaryGame(); };
-  // Daily reward, streak and this submit's reward: read from the chain. Off when the flag is off.
-  const feelAddress = gameFeelV2 ? (address as `0x${string}` | undefined) : undefined;
-  const { daily: dailyView } = useDailyProgress(feelAddress);
-  const streakInfo = useStreak(feelAddress);
-  const submitted = phase === "done" && !!lastSubmit;
-  const submitReward = useSubmitReward(gameFeelV2 && submitted ? lastSubmit!.txHash : null, feelAddress);
   const pipDate = searchParams.get("pipDate");
   const showChristmas = gameFeelV2 && christmasDay(new Date(), pipDate);
   const christmasDayKey = pipDayFor(new Date(), pipDate);
-
-  // Pip's bubble after every finished game, and again when this submit pays the daily reward.
-  const [pipPop, setPipPop] = useState<PipPop | null>(null);
-  const popCounter = useRef(0);
-  const gamesAtEnd = useRef<number | null>(null);
-  const showPip = (m: PipMessage) => setPipPop({ ...m, id: ++popCounter.current });
-  useEffect(() => {
-    if (!gameFeelV2 || !feelResult || !state) return;
-    gamesAtEnd.current = dailyView?.gamesToday ?? null;
-    if (!dailyView) { showPip({ mood: "focus", text: "Nice one!" }); return; }
-    showPip(pipMessage({
-      score: state.score, minScore: dailyView.minScore, verified: isVerifiedForSubmission, submitted: false,
-      paidG: null, gamesToday: dailyView.gamesToday, gamesPerReward: dailyView.gamesPerReward, rewardG: dailyView.rewardG,
-      rewardsLeft: dailyView.rewardsLeft, rewardsPerPlayer: dailyView.rewardsPerPlayer, newBest: feelResult.newBest,
-      won: state.won, highestTile: state.highestTile,
-    }));
-    // Runs once per finished game (feelResult is replaced each time a game ends).
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [feelResult]);
-  const paidG = submitReward.status === "paid" ? submitReward.rewardG : null;
-  useEffect(() => {
-    if (!gameFeelV2 || paidG === null || !dailyView || !state) return;
-    // The chain may not have refreshed yet: count this game on top of the count taken at game end.
-    const gamesAfter = (gamesAtEnd.current ?? dailyView.gamesToday - 1) + 1;
-    showPip(pipMessage({
-      score: state.score, minScore: dailyView.minScore, verified: isVerifiedForSubmission, submitted: true,
-      paidG, gamesToday: gamesAfter, gamesPerReward: dailyView.gamesPerReward, rewardG: dailyView.rewardG,
-      rewardsLeft: dailyView.rewardsLeft, rewardsPerPlayer: dailyView.rewardsPerPlayer, newBest: feelResult?.newBest ?? false,
-      won: state.won, highestTile: state.highestTile,
-    }));
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [paidG]);
 
   // ── Session count & Feature notifications ──────────────────────────────────
   const [sessionCount, setSessionCount] = useState(0);
@@ -558,7 +576,6 @@ export default function App() {
         )}
 
         {gameFeelV2 && <ChristmasPip show={showChristmas} day={christmasDayKey} />}
-        {gameFeelV2 && <PipPopup pop={pipPop} />}
 
         {/* ── Play screen ───────────────────────────────────────────────── */}
         {view === "game" && (
@@ -647,28 +664,10 @@ export default function App() {
                 )}
                 <GameControls {...controlProps} part="board" />
               </div>
-              {gameFeelV2 && gameEnded && feelResult && state && (
-                <ResultsV2
-                  score={state.score}
-                  highestTile={state.highestTile}
-                  maxCombo={state.maxCombo}
-                  won={state.won}
-                  mood={submitReward.status === "paid" ? "wow" : feelResult.mood}
-                  newBest={feelResult.newBest}
-                  prevBestScore={feelResult.prevBestScore}
-                  saved={submitted}
-                  daily={dailyView}
-                  streak={streakInfo}
-                  verified={isVerifiedForSubmission}
-                  reward={submitted ? submitReward : { status: "idle" }}
-                  onPlayAgain={newOrdinaryGame}
-                  onJourney={() => setJourneyOpen(true)}
-                />
-              )}
-            </div>
+                          </div>
             <aside className="play-layout__side">
               <LiveStanding state={state} active={phase === "active" && !!state && !gameEnded} />
-              <DailyRewardProgress />
+              {!(gameFeelV2 && gameEnded) && (
               <SubmitScoreCard state={state} ended={!!gameEnded}>
                 <GameControls {...controlProps} part="submit" />
                 {!(controlPhase === "active" && gameEnded) && controlPhase !== "submitting" && controlPhase !== "finalizing" && (
@@ -676,10 +675,29 @@ export default function App() {
                 )}
                 {phase === "done" && lastSubmit && <ChallengeShareCard gameTx={lastSubmit.txHash} score={lastSubmit.score} />}
               </SubmitScoreCard>
+              )}
             </aside>
             <div className="play-layout__wide">
               <PodiumTeaser onViewAll={() => router.replace("/?tab=leaderboard", { scroll: false })} />
             </div>
+            {gameFeelV2 && gameEnded && state && sheetStage && (
+              <GameOverSheet
+                stage={sheetStage}
+                score={state.score}
+                highestTile={state.highestTile}
+                newBest={!!feelResult?.newBest}
+                isEmail={authType === "magic"}
+                hint={sheetHint}
+                error={error}
+                streak={streakInfo}
+                celebration={celeb && celebProgress ? { line: celeb.line, progress: celebProgress, tierBest: celeb.tierBest } : null}
+                onSubmit={handleSubmit}
+                onPlayAgain={newOrdinaryGame}
+                onJourney={() => setJourneyOpen(true)}
+              >
+                {phase === "done" && lastSubmit && <ChallengeShareCard gameTx={lastSubmit.txHash} score={lastSubmit.score} />}
+              </GameOverSheet>
+            )}
             {gameFeelV2 && journeyOpen && (
               <JourneyMap daily={dailyView} progress={feelProgress} onClose={() => setJourneyOpen(false)} onPlay={playFromJourney} />
             )}

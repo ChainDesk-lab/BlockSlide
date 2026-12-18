@@ -82,3 +82,17 @@ export function useSubmitReward(txHash: `0x${string}` | null, address: `0x${stri
 
   return result;
 }
+
+/** The player's on-chain best score (bestScore), or undefined while loading. */
+export function useBestScore(address: `0x${string}` | undefined): bigint | undefined {
+  const q = useReadContract({
+    address: GAME2048_ADDRESS, abi: GAME2048_ABI, functionName: "bestScore",
+    args: address ? [address] : undefined, query: { enabled: !!address && CONTRACT_DEPLOYED, staleTime: 10_000 },
+  });
+  useEffect(() => {
+    const refetch = () => { void q.refetch(); };
+    window.addEventListener("scoreSubmitted", refetch);
+    return () => window.removeEventListener("scoreSubmitted", refetch);
+  }, [q.refetch]); // eslint-disable-line react-hooks/exhaustive-deps
+  return q.data as bigint | undefined;
+}
