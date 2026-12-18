@@ -8,11 +8,18 @@
 </defs>
 <ellipse cx="100" cy="112" rx="96" ry="92" fill="url(#psoftg)"/>
 <ellipse cx="100" cy="184" rx="44" ry="6" fill="#140E33" opacity="0.55"/>
+<g class="pip-crest">
 <rect x="78" y="30" width="13" height="24" rx="5" fill="url(#psofty)" transform="rotate(-28 84 54)"/>
 <rect x="109" y="30" width="13" height="24" rx="5" fill="url(#psoftl)" opacity="0.8" transform="rotate(28 116 54)"/>
 <rect x="93" y="22" width="14" height="30" rx="6" fill="url(#psoftl)"/>
+</g>
+<g class="pip-wings">
+<g class="pip-wing-l">
 <rect x="26" y="102" width="24" height="46" rx="12" fill="url(#psoftw)" transform="rotate(16 44 106)"/>
+</g>
+<g class="pip-wing-r">
 <rect x="148" y="56" width="26" height="54" rx="13" fill="url(#psoftw)" transform="rotate(30 154 108)"/>
+</g></g>
 <rect x="70" y="164" width="22" height="13" rx="6.5" fill="url(#psofty)"/>
 <rect x="108" y="164" width="22" height="13" rx="6.5" fill="url(#psofty)"/>
 <rect x="38" y="46" width="124" height="124" rx="40" fill="url(#psoftb)"/>
@@ -23,12 +30,14 @@
 <path d="M146 58 l2.5 6 6 2.5 -6 2.5 -2.5 6 -2.5 -6 -6 -2.5 6 -2.5 Z" fill="#FFFFFF" opacity="0.85"/>
 <ellipse cx="60" cy="106" rx="9" ry="5.5" fill="#FF8FB8" opacity="0.55"/>
 <ellipse cx="140" cy="106" rx="9" ry="5.5" fill="#FF8FB8" opacity="0.55"/>
+<g class="pip-eyes">
 <ellipse cx="78" cy="88" rx="12" ry="11" fill="#FFFFFF"/>
 <circle cx="79" cy="88" r="5.5" fill="#140E33"/><circle cx="81" cy="85.5" r="2" fill="#FFFFFF"/>
 <ellipse cx="122" cy="88" rx="12" ry="11" fill="#FFFFFF"/>
 <circle cx="123" cy="88" r="5.5" fill="#140E33"/><circle cx="125" cy="85.5" r="2" fill="#FFFFFF"/>
 <path d="M67 97 Q78 92 89 97" fill="none" stroke="#140E33" stroke-width="3.5" stroke-linecap="round"/>
 <path d="M111 97 Q122 92 133 97" fill="none" stroke="#140E33" stroke-width="3.5" stroke-linecap="round"/>
+</g>
 <path d="M88 102 Q100 95 112 102 L103 115 Q100 119 97 115 Z" fill="url(#psofty)"/>
 <path d="M92 102 Q100 98 108 102" fill="none" stroke="#FFFFFF" stroke-opacity="0.6" stroke-width="2" stroke-linecap="round"/>
 </svg>

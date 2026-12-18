@@ -1,4 +1,5 @@
-import { PIP_SRC, type PipMood } from "../lib/gameFeel";
+import type { PipMood } from "../lib/gameFeel";
+import { PIP_ART } from "./pipArt";
 
 /**
  * What Pip is doing. Each is a CSS animation of the whole mascot, under 600 ms for the one-off actions, and all
@@ -17,16 +18,25 @@ interface PipProps {
   action?: PipAction;
 }
 
-/** Pip, the BlockSlide mascot. Decorative: the text next to it says what happened. */
+/**
+ * Pip, the BlockSlide mascot. Decorative: the text next to it says what happened.
+ * The mood artwork is inline SVG, so the wings, eyes and crest can animate (game-feel.css). A custom artwork
+ * (src, e.g. the Christmas Pip) is an <img> and only moves as a whole.
+ */
 export default function Pip({ mood, size = 120, className, src, action = "idle" }: PipProps) {
+  const cls = `pip pip--${mood} pip--${action}${className ? ` ${className}` : ""}`;
+  if (src) {
+    return <img src={src} alt="" width={size} height={size} className={cls} draggable={false} />;
+  }
   return (
-    <img
-      src={src ?? PIP_SRC[mood]}
-      alt=""
+    <svg
+      className={cls}
       width={size}
       height={size}
-      className={`pip pip--${mood} pip--${action}${className ? ` ${className}` : ""}`}
-      draggable={false}
+      viewBox="0 0 200 200"
+      aria-hidden="true"
+      focusable="false"
+      dangerouslySetInnerHTML={{ __html: PIP_ART[mood] }}
     />
   );
 }

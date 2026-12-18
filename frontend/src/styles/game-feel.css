@@ -406,6 +406,40 @@ html.dark-mode .gos { --gos-track: rgba(255, 255, 255, 0.16); --gos-gold-ink: #f
   100% { transform: none; }
 }
 
+/* Pip's parts (inline SVG groups): wings pivot at the shoulder, eyes blink, the crest stays still. */
+.pip-wing-l, .pip-wing-r { transform-box: fill-box; }
+.pip-wing-l { transform-origin: 90% 10%; }
+.pip-wing-r { transform-origin: 10% 10%; }
+.pip-eyes { transform-box: fill-box; transform-origin: 50% 50%; animation: pip-blink 4.2s ease-in-out infinite; }
+/* Blink every 4.2 s (inside the 3–5 s range): the eyes close for about 0.2 s. */
+@keyframes pip-blink {
+  0%, 90%, 100% { transform: scaleY(1); }
+  94% { transform: scaleY(0.1); }
+}
+/* Idle: the wings lift and settle, one after the other. A positive angle lifts the left wing. */
+.pip--idle .pip-wing-l { animation: pip-flutter-l 2.8s ease-in-out infinite; }
+.pip--idle .pip-wing-r { animation: pip-flutter-r 2.8s ease-in-out infinite; }
+@keyframes pip-flutter-l { 0%, 100% { transform: rotate(0deg); } 50% { transform: rotate(7deg); } }
+@keyframes pip-flutter-r { 0%, 100% { transform: rotate(0deg); } 50% { transform: rotate(-7deg); } }
+/* Celebrations: three quick flaps inside the action's own duration. */
+.pip--best .pip-wing-l, .pip--better .pip-wing-l, .pip--reward .pip-wing-l { animation: pip-flap-l 0.56s ease-in-out both; }
+.pip--best .pip-wing-r, .pip--better .pip-wing-r, .pip--reward .pip-wing-r { animation: pip-flap-r 0.56s ease-in-out both; }
+.pip--better .pip-wing-l, .pip--better .pip-wing-r, .pip--reward .pip-wing-l, .pip--reward .pip-wing-r { animation-duration: 0.48s; }
+.pip--reward .pip-wing-l, .pip--reward .pip-wing-r { animation-duration: 0.4s; }
+@keyframes pip-flap-l {
+  0% { transform: rotate(0deg); } 20% { transform: rotate(30deg); } 40% { transform: rotate(-8deg); }
+  60% { transform: rotate(30deg); } 80% { transform: rotate(-4deg); } 100% { transform: rotate(0deg); }
+}
+@keyframes pip-flap-r {
+  0% { transform: rotate(0deg); } 20% { transform: rotate(-30deg); } 40% { transform: rotate(8deg); }
+  60% { transform: rotate(-30deg); } 80% { transform: rotate(4deg); } 100% { transform: rotate(0deg); }
+}
+/* Lower: the wings droop once, a warm nod rather than a cheer. */
+.pip--lower .pip-wing-l { animation: pip-droop-l 0.46s ease-in-out both; }
+.pip--lower .pip-wing-r { animation: pip-droop-r 0.46s ease-in-out both; }
+@keyframes pip-droop-l { 0%, 100% { transform: rotate(0deg); } 50% { transform: rotate(-12deg); } }
+@keyframes pip-droop-r { 0%, 100% { transform: rotate(0deg); } 50% { transform: rotate(12deg); } }
+
 /* Sparkles around Pip (new best, better) */
 .fx-sparks { position: absolute; left: 50%; top: 50%; pointer-events: none; z-index: 2; }
 .fx-spark {
@@ -432,5 +466,6 @@ html.dark-mode .gos { --gos-track: rgba(255, 255, 255, 0.16); --gos-gold-ink: #f
 
 @media (prefers-reduced-motion: reduce) {
   .pip, .pip--idle, .pip--saving, .pip--best, .pip--better, .pip--lower, .pip--reward { animation: none !important; }
+  .pip-wing-l, .pip-wing-r, .pip-eyes { animation: none !important; }
   .fx-sparks, .fx-fly { display: none; }
 }
