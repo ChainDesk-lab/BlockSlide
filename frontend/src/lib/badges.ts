@@ -1,24 +1,23 @@
 /**
  * What the profile's Badges section shows (docs/design/ACHIEVEMENT_BADGES.md). Pure: useBadges reads the
  * chain and the proof files, this decides each tile. The contract's isEligible is the only source of
- * "can claim" for the game badges; the game's bestTile and streakCount are read only to word the progress.
+ * "can claim" for the game badges; the game's bestTile is read only to word the progress. Streak badges are not here:
+ * they are minted by BlockSlideStreakBadges (a separate contract).
  */
 import type { Hex } from "viem";
 
-export type GameBadgeId = 1 | 2 | 3 | 4 | 5 | 6 | 7;
-export const GAME_BADGE_IDS: readonly GameBadgeId[] = [1, 2, 3, 4, 5, 6, 7];
+export type GameBadgeId = 1 | 2 | 3 | 4;
+export const GAME_BADGE_IDS: readonly GameBadgeId[] = [1, 2, 3, 4];
 export const UBI_BADGE_ID = 8;
 
 export type BadgeKey =
   | "firstGame" | "reached512" | "reached1024" | "first2048"
-  | "streak3" | "streak7" | "streak30"
   | "ubi" | "race";
 
-export type BadgeGroup = "tiles" | "streaks" | "community";
+export type BadgeGroup = "tiles" | "community";
 
 export const BADGE_GROUPS: readonly { key: BadgeGroup; title: string }[] = [
   { key: "tiles", title: "Tiles" },
-  { key: "streaks", title: "Streaks" },
   { key: "community", title: "Community" },
 ];
 
@@ -37,9 +36,6 @@ export const BADGES: readonly BadgeDef[] = [
   { key: "reached512", id: 2, group: "tiles", name: "Reached 512", rule: "Reach the 512 tile", image: "/badges/img/reached-512.svg" },
   { key: "reached1024", id: 3, group: "tiles", name: "Reached 1024", rule: "Reach the 1024 tile", image: "/badges/img/reached-1024.svg" },
   { key: "first2048", id: 4, group: "tiles", name: "First 2048", rule: "Reach the 2048 tile", image: "/badges/img/first-2048.svg" },
-  { key: "streak3", id: 5, group: "streaks", name: "3-Day Streak", rule: "Play 3 days in a row", image: "/badges/img/streak-3.svg" },
-  { key: "streak7", id: 6, group: "streaks", name: "7-Day Streak", rule: "Play 7 days in a row", image: "/badges/img/streak-7.svg" },
-  { key: "streak30", id: 7, group: "streaks", name: "30-Day Streak", rule: "Play 30 days in a row", image: "/badges/img/streak-30.svg" },
   {
     key: "ubi", id: UBI_BADGE_ID, group: "community", name: "First UBI Contribution",
     rule: "Buy anything in the Shop: 5% goes to GoodDollar UBI. The contributor list is updated weekly; you can claim after the next update.",
@@ -72,7 +68,6 @@ export interface BadgeReads {
   held: Record<GameBadgeId | typeof UBI_BADGE_ID, boolean>;
   eligible: Record<GameBadgeId, boolean>;
   bestTile: number;
-  streak: number;
   /** The wallet's contributor proof, only when valid against ubiContributorRoot() (badgeProof.claimableUbiProof). */
   ubiProof: Hex[] | null;
   races: RaceRead[];
@@ -81,13 +76,10 @@ export interface BadgeReads {
 const fmt = (n: number) => n.toLocaleString("en-US");
 
 const TILE_TARGET: Partial<Record<BadgeKey, number>> = { reached512: 512, reached1024: 1024, first2048: 2048 };
-const STREAK_TARGET: Partial<Record<BadgeKey, number>> = { streak3: 3, streak7: 7, streak30: 30 };
 
 function progress(def: BadgeDef, r: BadgeReads): string {
   const tile = TILE_TARGET[def.key];
   if (tile) return r.bestTile > 0 ? `Best tile ${fmt(r.bestTile)} of ${fmt(tile)}` : def.rule;
-  const days = STREAK_TARGET[def.key];
-  if (days) return `Current streak ${fmt(r.streak)} of ${days} days`;
   return def.rule;
 }
 

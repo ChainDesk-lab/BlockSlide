@@ -24,12 +24,11 @@ const B = "0xD8BC8BD910E2D0b260e34bD9cD0870a80e53D247";
 const C = "0x2287BB8c72A14955C86c107Dcbb3E8b8a33056f4";
 const pair = (x: Hex, y: Hex) => (BigInt(x) < BigInt(y) ? keccak256(concat([x, y])) : keccak256(concat([y, x])));
 
-const none = { 1: false, 2: false, 3: false, 4: false, 5: false, 6: false, 7: false } as const;
+const none = { 1: false, 2: false, 3: false, 4: false } as const;
 const reads = (over: Partial<BadgeReads> = {}): BadgeReads => ({
   held: { ...none, 8: false },
   eligible: { ...none },
   bestTile: 1024,
-  streak: 2,
   ubiProof: null,
   races: [],
   ...over,
@@ -124,11 +123,11 @@ describe("Badges: UBI contributor proofs match the contract", () => {
 });
 
 describe("Badges: tile states", () => {
-  it("nine tiles in three groups, ids 1–8 then the race tile", () => {
-    expect(BADGES.map((b) => b.id)).toEqual([1, 2, 3, 4, 5, 6, 7, 8, null]);
-    expect(BADGE_GROUPS.map((g) => g.key)).toEqual(["tiles", "streaks", "community"]);
+  it("six tiles in two groups: ids 1–4, the UBI badge 8, then the race tile (ids 5–7 are retired)", () => {
+    expect(BADGES.map((b) => b.id)).toEqual([1, 2, 3, 4, 8, null]);
+    expect(BADGE_GROUPS.map((g) => g.key)).toEqual(["tiles", "community"]);
     expect(BADGES.filter((b) => b.group === "tiles").map((b) => b.key)).toEqual(["firstGame", "reached512", "reached1024", "first2048"]);
-    expect(BADGES.filter((b) => b.group === "streaks").map((b) => b.key)).toEqual(["streak3", "streak7", "streak30"]);
+    expect(BADGES.some((b) => b.key.startsWith("streak"))).toBe(false);
   });
 
   it("loading and unreadable states never show a claim or a progress number", () => {
@@ -137,24 +136,20 @@ describe("Badges: tile states", () => {
   });
 
   it("own profile: eligible is claimable, held is earned, the rest shows progress toward its own target", () => {
-    const tiles = badgeTiles(reads({ eligible: { ...none, 1: true, 2: true, 3: true }, bestTile: 1024, streak: 2 }), true);
+    const tiles = badgeTiles(reads({ eligible: { ...none, 1: true, 2: true, 3: true }, bestTile: 1024 }), true);
     expect(stateOf(tiles, "firstGame")).toEqual({ kind: "claimable", target: { type: "badge", badgeId: 1 } });
     expect(stateOf(tiles, "reached512")).toEqual({ kind: "claimable", target: { type: "badge", badgeId: 2 } });
     expect(stateOf(tiles, "reached1024")).toEqual({ kind: "claimable", target: { type: "badge", badgeId: 3 } });
     expect(stateOf(tiles, "first2048")).toEqual({ kind: "locked", progress: "Best tile 1,024 of 2,048" });
-    expect(stateOf(tiles, "streak3")).toEqual({ kind: "locked", progress: "Current streak 2 of 3 days" });
-    expect(stateOf(tiles, "streak7")).toEqual({ kind: "locked", progress: "Current streak 2 of 7 days" });
-    expect(stateOf(tiles, "streak30")).toEqual({ kind: "locked", progress: "Current streak 2 of 30 days" });
     expect(stateOf(tiles, "race")).toEqual({ kind: "locked", progress: "Finish in the top 10 of a Leaderboard Race" });
 
-    const fresh = badgeTiles(reads({ bestTile: 0, streak: 0 }), true);
+    const fresh = badgeTiles(reads({ bestTile: 0 }), true);
     expect(stateOf(fresh, "firstGame")).toEqual({ kind: "locked", progress: "Finish your first game" });
     expect(stateOf(fresh, "reached512")).toEqual({ kind: "locked", progress: "Reach the 512 tile" });
     expect(stateOf(badgeTiles(reads({ bestTile: 256 }), true), "reached512")).toEqual({ kind: "locked", progress: "Best tile 256 of 512" });
 
-    const after = badgeTiles(reads({ held: { ...none, 1: true, 5: true, 8: false }, eligible: { ...none, 1: true, 5: true } }), true);
+    const after = badgeTiles(reads({ held: { ...none, 1: true, 8: false }, eligible: { ...none, 1: true } }), true);
     expect(stateOf(after, "firstGame")).toEqual({ kind: "earned" });
-    expect(stateOf(after, "streak3")).toEqual({ kind: "earned" });
   });
 
   it("UBI tile: claimable only with a proof valid on-chain; earned once held; otherwise says how to earn it", () => {
@@ -168,9 +163,9 @@ describe("Badges: tile states", () => {
   });
 
   it("someone else's profile: earned or not earned yet, never a claim or their progress", () => {
-    const tiles = badgeTiles(reads({ held: { ...none, 6: true, 8: false }, eligible: { ...none, 1: true, 6: true } }), false);
+    const tiles = badgeTiles(reads({ held: { ...none, 2: true, 8: false }, eligible: { ...none, 1: true, 2: true } }), false);
     expect(stateOf(tiles, "firstGame")).toEqual({ kind: "locked", progress: "Not earned yet" });
-    expect(stateOf(tiles, "streak7")).toEqual({ kind: "earned" });
+    expect(stateOf(tiles, "reached512")).toEqual({ kind: "earned" });
     expect(tiles.some((t) => t.state.kind === "claimable")).toBe(false);
   });
 
@@ -211,7 +206,6 @@ describe("Badges: card markup", () => {
     for (const b of BADGES) expect(html).toContain(b.name);
     for (const g of BADGE_GROUPS) expect(html).toContain(`>${g.title}</h3>`);
     expect(html.indexOf(">Tiles</h3>")).toBeLessThan(html.indexOf("First Game"));
-    expect(html.indexOf(">Streaks</h3>")).toBeLessThan(html.indexOf("3-Day Streak"));
     expect(html.indexOf(">Community</h3>")).toBeLessThan(html.indexOf("First UBI Contribution"));
     expect(html.match(/<button/g)?.length).toBe(1);
     expect(html).toContain('aria-label="Claim the First Game badge"');
@@ -375,7 +369,7 @@ describe("Badges: release state and the files wallets read", () => {
 
   it("every metadata file uri() points to (1–8, collection) names a 512×512 PNG the app serves", () => {
     const names = new Map(BADGES.filter((b) => b.id !== null).map((b) => [b.id, b.name]));
-    for (const f of ["1.json", "2.json", "3.json", "4.json", "5.json", "6.json", "7.json", "8.json", "collection.json"]) {
+    for (const f of ["1.json", "2.json", "3.json", "4.json", "8.json", "collection.json"]) {
       const meta = JSON.parse(readFileSync(join(pub, "metadata", f), "utf8"));
       expect(meta.name).toBeTruthy();
       expect(meta.description).toBeTruthy();

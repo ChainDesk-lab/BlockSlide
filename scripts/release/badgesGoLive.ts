@@ -14,15 +14,15 @@ export const METADATA_BASE = "https://blockslide.app/badges/metadata/";
 export const PUBLIC_BADGES = "frontend/public/badges";
 export const UBI_LIST_FILE = join(PUBLIC_BADGES, "lists", "ubi-contributors.json");
 
-/** The badges read from the game (ids 1–7) and their rules, as BlockSlideBadges.isEligible applies them. */
-export const GAME_BADGES: { id: bigint; name: string; rule: (tile: number, streak: bigint) => boolean }[] = [
+/**
+ * The badges read from the game (ids 1–4) and their rules, as BlockSlideBadges.isEligible applies them.
+ * Ids 5–7 (streak tiers) are retired here: streak badges are minted by BlockSlideStreakBadges.
+ */
+export const GAME_BADGES: { id: bigint; name: string; rule: (tile: number) => boolean }[] = [
   { id: 1n, name: "First game", rule: (tile) => tile > 0 },
   { id: 2n, name: "Reached 512", rule: (tile) => tile >= 512 },
   { id: 3n, name: "Reached 1024", rule: (tile) => tile >= 1024 },
   { id: 4n, name: "First 2048", rule: (tile) => tile >= 2048 },
-  { id: 5n, name: "3-day streak", rule: (_, streak) => streak >= 3n },
-  { id: 6n, name: "7-day streak", rule: (_, streak) => streak >= 7n },
-  { id: 7n, name: "30-day streak", rule: (_, streak) => streak >= 30n },
 ];
 
 /**
@@ -148,16 +148,15 @@ export async function checkEligibilityMatchesGame(pc: PublicClient, badges: Addr
   const blockNumber = await pc.getBlockNumber();
   const out: Check[] = [];
   for (const p of SAMPLE_PLAYERS) {
-    const [tile, streak, ...answers] = await Promise.all([
+    const [tile, ...answers] = await Promise.all([
       pc.readContract({ address: PROXY, abi: gameStatsAbi, functionName: "bestTile", args: [p.address], blockNumber }),
-      pc.readContract({ address: PROXY, abi: gameStatsAbi, functionName: "streakCount", args: [p.address], blockNumber }),
       ...GAME_BADGES.map((b) => pc.readContract({ address: badges, abi: badgesAbi, functionName: "isEligible", args: [p.address, b.id], blockNumber })),
     ]);
-    const expected = GAME_BADGES.map((b) => b.rule(Number(tile), streak as bigint));
+    const expected = GAME_BADGES.map((b) => b.rule(Number(tile)));
     out.push(ok(
       `isEligible matches Game2048 for ${p.label}`,
       expected.every((e, i) => answers[i] === e),
-      `bestTile ${tile}, streak ${streak} → ids 1–7 ${answers.map((e) => (e ? "y" : "n")).join("")} (expected ${expected.map((e) => (e ? "y" : "n")).join("")})`,
+      `bestTile ${tile} → ids 1–4 ${answers.map((e) => (e ? "y" : "n")).join("")} (expected ${expected.map((e) => (e ? "y" : "n")).join("")})`,
     ));
   }
   return out;

@@ -14,9 +14,7 @@ from their own wallet, at most once per wallet:
 | Tiles | Reached 512 | 2 | `bestTile >= 512` |
 | Tiles | Reached 1024 | 3 | `bestTile >= 1024` |
 | Tiles | First 2048 | 4 | `bestTile >= 2048` |
-| Streaks | 3-day streak | 5 | `Game2048.streakCount(player) >= 3` |
-| Streaks | 7-day streak | 6 | `streakCount >= 7` |
-| Streaks | 30-day streak | 7 | `streakCount >= 30` |
+| Retired | (3-day, 7-day, 30-day streak) | 5, 6, 7 | Retired before any mint. Streak badges are minted by `BlockSlideStreakBadges` (a separate contract, ids 3/7/14/30 there), so one badge can never come from two contracts. Ids 5–7 are never reused here. |
 | Community | First UBI contribution | 8 | the wallet is on the contributor list whose Merkle root the team Safe set |
 | Community | Race top 10 | 1000 + raceId | the wallet is on that race's list, whose Merkle root the team Safe set |
 
@@ -146,9 +144,6 @@ Read for all 1,101 players of the live subgraph (`blockslide-leaderboard/2.0.0`)
 | Reached 512 | 44 |
 | Reached 1024 | 7 |
 | First 2048 | 1 (`0xc02B…4BbB`) |
-| 3-day streak | 2 |
-| 7-day streak | 0 |
-| 30-day streak | 0 |
 | First UBI contribution | 0 (the only contribution so far is the team wallet's, which is excluded) |
 
 - **First game:** the 449 players with `bestTile` 0 never submitted a score. Every wallet with a best tile
@@ -168,8 +163,8 @@ Read for all 1,101 players of the live subgraph (`blockslide-leaderboard/2.0.0`)
 `frontend/src/components/BadgesCard.tsx`, shown on every profile between the stat cards and the run
 history:
 
-- **Groups:** nine tiles under three headings: Tiles (First Game, 512, 1024, 2048), Streaks (3, 7, 30
-  days) and Community (First UBI Contribution, Race Top 10).
+- **Groups:** six tiles under two headings: Tiles (First Game, 512, 1024, 2048) and Community (First UBI
+  Contribution, Race Top 10). Streak badges are not on this card; they come from BlockSlideStreakBadges.
 - **On the player's own profile,** a tile is one of:
   - **Earned**;
   - **Claim** (eligible, not yet claimed);
