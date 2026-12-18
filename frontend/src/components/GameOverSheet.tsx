@@ -1,7 +1,8 @@
 import type { ReactNode } from "react";
 import Pip from "./Pip";
 import { CloseIcon, FlameIcon } from "./icons";
-import { CoinBurst, LineIcon, SegmentBar, TileConfetti } from "./FeelFx";
+import { CoinFly, LineIcon, SegmentBar, Sparkles, TileConfetti } from "./FeelFx";
+import { useCountUp } from "../hooks/useCountUp";
 import { STAGE_MOOD, type Line, type ProgressCopy, type SubmitStage } from "../lib/celebration";
 import { sheetClosable } from "../lib/modalControl";
 import type { ClaimStatus } from "../hooks/useClaimDailyRewards";
@@ -26,7 +27,7 @@ export interface GameOverSheetProps {
   /** The submit's failure as the sheet shows it: an optional title, a support code, and whether it may still land. */
   issue?: { title: string | null; code: string; pending: boolean; action?: "retry" | "new_game" } | null;
   /** Celebration after a confirmed submit. */
-  celebration: { line: Line; progress: ProgressCopy; tierBest: boolean } | null;
+  celebration: { line: Line; progress: ProgressCopy; tierBest: boolean; tier?: "best" | "better" | "lower" } | null;
   onSubmit: () => void;
   onPlayAgain: () => void;
   onJourney: () => void;
@@ -48,9 +49,11 @@ const FRIENDLY_ERROR = "Something went wrong saving your game. Your run is still
 
 /** The game-over dialog after a game ends: submit, confirming, saving, the celebration, or a retry. Centred on every screen. */
 export default function GameOverSheet(p: GameOverSheetProps) {
+  // The score counts up from 0 when the celebration opens; everywhere else it shows the final number.
+  const shownScore = useCountUp(p.score, 520, p.stage === "done" && !!p.celebration);
   const claimBusy = p.claim.status === "signing" || p.claim.status === "claiming";
   const closable = sheetClosable(p.stage, claimBusy);
-  const parts = p.stage === "done" && p.celebration ? donePart(p) : activePart(p);
+  const parts = p.stage === "done" && p.celebration ? donePart(p, shownScore) : activePart(p);
   return (
     <Modal open titleId="gos-title" closable={closable} onRequestClose={p.onClose} returnFocusSelector=".gos-pill" className={`gos gos--${p.stage}`}>
       <h2 id="gos-title" className="gos__sr">Game over</h2>
@@ -89,7 +92,7 @@ function activePart(p: GameOverSheetProps): { body: ReactNode; actions: ReactNod
   const body = (
     <div className="gos__body">
       <div className="gos__head">
-        <Pip mood={mood} size={64} className="gos__pip" />
+        <Pip mood={mood} size={64} className="gos__pip" action={p.stage === "saving" || p.stage === "confirm-wallet" ? "saving" : "idle"} />
         <div className="gos__titles">
           <p className="gos__eyebrow">Game over</p>
           <p className="gos__score" data-testid="gos-score">{p.score.toLocaleString("en-US")}</p>
@@ -168,7 +171,7 @@ function ClaimStatusLine({ claim }: { claim: GameOverSheetProps["claim"] }) {
   if (claim.claimed) {
     return (
       <p className="gos__claimed" role="status">
-        <CoinBurst /> +{claim.claimed.amountG} G$ claimed
+        <CoinFly /> +{claim.claimed.amountG} G$ claimed
       </p>
     );
   }
@@ -186,7 +189,7 @@ function ClaimStatusLine({ claim }: { claim: GameOverSheetProps["claim"] }) {
   return null;
 }
 
-function donePart(p: GameOverSheetProps): { body: ReactNode; actions: ReactNode } {
+function donePart(p: GameOverSheetProps, shownScore: number): { body: ReactNode; actions: ReactNode } {
   const c = p.celebration!;
   const earned = c.progress.kind === "earned";
   const { status, verify, claimed } = p.claim;
@@ -219,10 +222,11 @@ function donePart(p: GameOverSheetProps): { body: ReactNode; actions: ReactNode 
   const body = (
     <div className="gos__body gos__body--done">
       {(c.tierBest || earned) && <TileConfetti />}
+      {!earned && (c.tier ?? (c.tierBest ? "best" : "lower")) !== "lower" && <Sparkles count={c.tierBest ? 8 : 4} />}
       <div className="gos__head">
-        <Pip mood={earned ? "wow" : c.line.mood} size={72} className="gos__pip" />
+        <Pip mood={earned ? "wow" : c.line.mood} size={72} className="gos__pip" action={earned ? "reward" : (c.tier ?? (c.tierBest ? "best" : "lower"))} />
         <div className="gos__titles">
-          <p className="gos__score gos__score--small">{p.score.toLocaleString("en-US")}</p>
+          <p className="gos__score gos__score--small">{shownScore.toLocaleString("en-US")}</p>
           <p className="gos__sub">Best tile {p.highestTile.toLocaleString("en-US")}</p>
         </div>
       </div>
@@ -235,7 +239,7 @@ function donePart(p: GameOverSheetProps): { body: ReactNode; actions: ReactNode 
         </span>
       )}
       <div className={`gos__reward gos__reward--${c.progress.kind}`} role="status">
-        {earned && <CoinBurst />}
+        {earned && <CoinFly />}
         <span className="gos__reward-icon"><LineIcon name={c.progress.icon} size={20} /></span>
         <div className="gos__reward-text">
           <p className={earned ? "gos__reward-big" : "gos__reward-main"}>{c.progress.text}</p>

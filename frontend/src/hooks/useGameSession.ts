@@ -42,7 +42,9 @@ import {
   unsaveableIssue,
   unsaveableKeyForRevert,
   waitForReceiptCapped,
+  savedRunOf,
   type PendingTx,
+  type SavedRun,
   type SubmitIssue,
   type SubmitStageName,
 } from "../lib/submitRecovery";
@@ -794,7 +796,7 @@ export function useGameSession() {
   );
 
   // The success path, shared by a normal submit and a submit that the chain shows was already saved.
-  const finishSubmitted = useCallback((hash: `0x${string}`) => {
+  const finishSubmitted = useCallback((hash: `0x${string}`, run: SavedRun) => {
     pendingActionRef.current = null;
     setSessionStuck(false);
     // Session is spent — drop the durable committed-seed copy.
@@ -810,7 +812,8 @@ export function useGameSession() {
     refetchSession().catch(() => { /* ignore refetch errors */ });
     setPhase("done");
     showToast("Score submitted!", "success");
-    window.dispatchEvent(new CustomEvent("scoreSubmitted", { detail: { txHash: hash, timestamp: Date.now() } }));
+    // The run travels with the event, so the celebration never depends on live game state.
+    window.dispatchEvent(new CustomEvent("scoreSubmitted", { detail: { txHash: hash, timestamp: Date.now(), ...run } }));
   }, [address, refetchSession, showToast]);
 
   // ── submitScore ───────────────────────────────────────────────────────────
@@ -826,7 +829,7 @@ export function useGameSession() {
         if (pending) {
           const settled = await settle(recoveryClient(), address, pending, null, Date.now() - pending.sentAt);
           if (settled.verdict === "saved") {
-            finishSubmitted(pending.hash);
+            finishSubmitted(pending.hash, savedRunOf(pending));
             return;
           }
           if (settled.verdict === "unconfirmed") {
@@ -1220,7 +1223,7 @@ export function useGameSession() {
           submitPlan,
           false, // don't wait for receipt yet; show sending state first
         );
-        const sent: PendingTx = { kind: "submit", hash, sentAt: Date.now(), fromBlock, score: args[0].toString(), highestTile: Number(highestTile) };
+        const sent: PendingTx = { kind: "submit", hash, sentAt: Date.now(), fromBlock, score: args[0].toString(), highestTile: Number(highestTile), moves: moveCount };
         savePending(address, sent);
 
         // Transaction sent — now show "Finalizing..." while waiting for receipt
@@ -1232,7 +1235,7 @@ export function useGameSession() {
 
         if (settled.verdict === "saved") {
           txSucceeded = true;
-          finishSubmitted(hash);
+          finishSubmitted(hash, savedRunOf(sent));
           submissionInProgressRef.current = false;
           return;
         }

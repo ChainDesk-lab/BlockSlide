@@ -47,10 +47,10 @@ describe("tierFor", () => {
 });
 
 describe("line pools", () => {
-  it("at least 8 different lines per tier", () => {
+  it("at least 10 different lines per tier", () => {
     for (const tier of ["best", "better", "lower"] as const) {
       const texts = TIER_LINES[tier].map((l) => l.text);
-      expect(new Set(texts).size).toBeGreaterThanOrEqual(8);
+      expect(new Set(texts).size).toBeGreaterThanOrEqual(10);
     }
   });
 

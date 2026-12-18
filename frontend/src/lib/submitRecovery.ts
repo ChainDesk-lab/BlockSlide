@@ -42,7 +42,15 @@ export type PendingTx = {
   /** Submit only: what the score was, so the log can prove it landed. */
   score?: string;
   highestTile?: number;
+  /** Submit only: moves in the run, for the celebration copy. */
+  moves?: number;
 };
+
+/** The run a submit saved, as the celebration needs it. Taken from the pending record, so every route agrees. */
+export type SavedRun = { score: number; highestTile: number; moves: number };
+export function savedRunOf(p: { score?: string; highestTile?: number; moves?: number }): SavedRun {
+  return { score: Number(p.score ?? 0), highestTile: p.highestTile ?? 0, moves: p.moves ?? 0 };
+}
 
 export type ChainEvidence = {
   receipt: "success" | "reverted" | "missing";

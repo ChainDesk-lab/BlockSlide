@@ -94,7 +94,7 @@ describe("GameOverSheet: celebration", () => {
     expect(html).toContain("Claim 25 G$");
     expect(html).not.toContain("Claim on your profile");
     expect(html).toContain("gos__primary");
-    expect(html).toContain("fx-burst");
+    expect(html).toContain("fx-fly");
   });
 
   it("the sheet has a close button with an accessible name", () => {
@@ -176,3 +176,27 @@ describe("GameOverSheet: claim from the reward modal", () => {
   });
 });
 
+
+describe("Pip celebration by tier", () => {
+  const tierHtml = (tier: "best" | "better" | "lower") =>
+    render({ stage: "done", celebration: { ...celebrationFor(TIER_LINES.best[0].text, "more"), tier, tierBest: tier === "best" } });
+
+  it("new best: Pip jumps and sparkles", () => {
+    const html = tierHtml("best");
+    expect(html).toContain("pip--best");
+    expect(html).toContain("fx-sparks");
+  });
+  it("better: Pip hops with a few sparkles", () => {
+    const html = tierHtml("better");
+    expect(html).toContain("pip--better");
+    expect(html).toContain("fx-sparks");
+  });
+  it("lower: a warm nod, no sparkles", () => {
+    const html = tierHtml("lower");
+    expect(html).toContain("pip--lower");
+    expect(html).not.toContain("fx-sparks");
+  });
+  it("saving: Pip leans in", () => {
+    expect(render({ stage: "saving" })).toContain("pip--saving");
+  });
+});
