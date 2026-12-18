@@ -34,6 +34,7 @@ import {
   loadPending,
   SESSION_CHANNEL,
   UNSAVEABLE_COPY,
+  type UnsaveableKey,
   recoveryClient,
   replacedByOtherTab,
   revertNameOf,
@@ -50,6 +51,7 @@ import {
 } from "../lib/submitRecovery";
 import { APP_VERSION, reportClientError } from "../lib/clientError";
 import { logSubmit } from "../lib/submitLog";
+import { gateReport } from "../lib/gateReport";
 
 // Gas limits used only if live estimation fails. The balance a node requires
 // is computed per transaction from these (or the estimate) × live fees — see
@@ -135,6 +137,14 @@ export function useGameSession() {
   const tabIdRef = useRef(Math.random().toString(36).slice(2));
   const channelRef = useRef<BroadcastChannel | null>(null);
 
+  // A run that can't be saved: the plain reason on the sheet, and a gate report (no wallet address) so we can
+  // see how often runs expire or get replaced.
+  const failUnsaveable = useCallback((key: UnsaveableKey) => {
+    setError(UNSAVEABLE_COPY[key]);
+    setIssue(unsaveableIssue(key));
+    reportClientError(gateReport({ key, walletType: authType === "magic" ? "magic" : "wallet", appVersion: APP_VERSION }));
+  }, [authType]);
+
   // Another tab started a newer game for this wallet: this tab's game can't be saved any more.
   useEffect(() => {
     if (!address || typeof BroadcastChannel === "undefined") return;
@@ -146,8 +156,7 @@ export function useGameSession() {
       if (!own || !msg || typeof msg.at !== "number" || typeof msg.tab !== "string") return;
       if (replacedByOtherTab(own, { address: msg.address ?? "", at: msg.at, tab: msg.tab }, address)) {
         ownSessionRef.current = null;
-        setIssue(unsaveableIssue("OPEN_IN_OTHER_TAB"));
-        setError(UNSAVEABLE_COPY.OPEN_IN_OTHER_TAB);
+        failUnsaveable("OPEN_IN_OTHER_TAB");
       }
     };
     return () => {
@@ -898,16 +907,14 @@ export function useGameSession() {
       } catch { /* use cached value */ }
 
       if (!session?.active) {
-        setError(UNSAVEABLE_COPY.NO_ACTIVE_SESSION);
-        setIssue(unsaveableIssue("NO_ACTIVE_SESSION"));
+        failUnsaveable("NO_ACTIVE_SESSION");
         return;
       }
 
       // Checked before any transaction: a game past the 2-hour limit is never sent, and the player is told why.
       const nowSecs = BigInt(Math.floor(Date.now() / 1000));
       if (nowSecs > session.startTime + 2n * 3600n) {
-        setError(UNSAVEABLE_COPY.SESSION_EXPIRED);
-        setIssue(unsaveableIssue("SESSION_EXPIRED"));
+        failUnsaveable("SESSION_EXPIRED");
         return;
       }
 
@@ -1130,8 +1137,7 @@ export function useGameSession() {
         } else {
           // Log summary of failed recovery for support debugging
           console.error("[Seed Recovery] SUMMARY: All recovery methods failed", recoveryLog);
-          setError(UNSAVEABLE_COPY.SEED_LOST);
-          setIssue(unsaveableIssue("SEED_LOST"));
+          failUnsaveable("SEED_LOST");
           setSessionStuck(true);
           return;
         }
@@ -1188,7 +1194,11 @@ export function useGameSession() {
         if (revert) {
           const name = (revert as { data?: { errorName?: string } }).data?.errorName;
           const unsaveable = unsaveableKeyForRevert(name ?? null);
-          setIssue(unsaveable ? unsaveableIssue(unsaveable) : { title: null, code: errorCodeFor("simulate", simErr), pending: false });
+          if (unsaveable) {
+            failUnsaveable(unsaveable);
+            return; // a run that can't be saved is not sent again
+          }
+          setIssue({ title: null, code: errorCodeFor("simulate", simErr), pending: false });
           setError(name === "InsufficientUndoCredits"
             ? `This game used ${undosUsed} undo${undosUsed === 1 ? "" : "s"}, but your wallet doesn't hold that many credits. Buy more in the shop, then submit again.`
             : parseContractError(simErr as Error));

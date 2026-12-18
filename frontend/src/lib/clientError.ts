@@ -3,7 +3,7 @@
  * Only the fields below are sent: no wallet address, no seed, no score data beyond the error itself.
  */
 
-export const CLIENT_ERROR_STAGES = ["simulate", "sign", "send", "receipt", "check", "claim"] as const;
+export const CLIENT_ERROR_STAGES = ["simulate", "sign", "send", "receipt", "check", "claim", "gate"] as const;
 export const CLIENT_ERROR_WALLETS = ["magic", "wallet", "other"] as const;
 
 export type ClientErrorReport = {
@@ -24,7 +24,7 @@ export function sanitizeClientError(input: unknown): ClientErrorReport | null {
   const stage = CLIENT_ERROR_STAGES.find((s) => s === r.stage);
   const walletType = CLIENT_ERROR_WALLETS.find((w) => w === r.walletType);
   const code = clip(r.code, 40);
-  if (!stage || !walletType || !/^[A-Z]{3}-[A-Z0-9_]+$/.test(code)) return null;
+  if (!stage || !walletType || !/^[A-Z]{3,4}-[A-Z0-9_]+$/.test(code)) return null;
   return {
     code,
     stage,

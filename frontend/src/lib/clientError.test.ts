@@ -59,3 +59,14 @@ describe("POST /api/client-error", () => {
     expect(spy).not.toHaveBeenCalled();
   });
 });
+
+describe("POST /api/client-error for a gate report", () => {
+  it("accepts an expired-run report and logs it without an address", async () => {
+    const spy = vi.spyOn(console, "error").mockImplementation(() => {});
+    const body = JSON.stringify({ code: "GAME-SESSION_EXPIRED", stage: "gate", errorName: "SESSION_EXPIRED", revertReason: null, walletType: "wallet", appVersion: "abc1234" });
+    const res = await POST(new Request("https://x.test/api/client-error", { method: "POST", body }) as never);
+    expect(res.status).toBe(204);
+    expect(String(spy.mock.calls[0]?.[1])).toContain("GAME-SESSION_EXPIRED");
+    spy.mockRestore();
+  });
+});

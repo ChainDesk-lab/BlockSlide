@@ -468,4 +468,25 @@ html.dark-mode .gos { --gos-track: rgba(255, 255, 255, 0.16); --gos-gold-ink: #f
   .pip, .pip--idle, .pip--saving, .pip--best, .pip--better, .pip--lower, .pip--reward { animation: none !important; }
   .pip-wing-l, .pip-wing-r, .pip-eyes { animation: none !important; }
   .fx-sparks, .fx-fly { display: none; }
+/* Session expiry warning above the board. Non-blocking; sits in the flow so it never covers the board. */
+.expiry-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin: 8px 0;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: var(--warning-bg, #fff4e5);
+  color: var(--text, #1d1d1f);
+  font-size: 14px;
+}
+.expiry-banner__text { margin: 0; }
+.expiry-banner__time { opacity: 0.7; font-variant-numeric: tabular-nums; }
+.session-left {
+  display: inline-block;
+  margin: 4px 0;
+  font-size: 12px;
+  opacity: 0.75;
+  font-variant-numeric: tabular-nums;
 }
