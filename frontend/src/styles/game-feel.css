@@ -468,6 +468,8 @@ html.dark-mode .gos { --gos-track: rgba(255, 255, 255, 0.16); --gos-gold-ink: #f
   .pip, .pip--idle, .pip--saving, .pip--best, .pip--better, .pip--lower, .pip--reward { animation: none !important; }
   .pip-wing-l, .pip-wing-r, .pip-eyes { animation: none !important; }
   .fx-sparks, .fx-fly { display: none; }
+}
+
 /* Session expiry warning above the board. Non-blocking; sits in the flow so it never covers the board. */
 .expiry-banner {
   display: flex;
