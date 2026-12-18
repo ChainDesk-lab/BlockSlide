@@ -1,0 +1,16 @@
+{
+  "name": "BlockSlide 30-Day Streak Badge",
+  "description": "Soulbound badge from BlockSlide: play 30 days in a row on Celo. One per wallet. Claimed from the game-over screen or your profile while the streak is running.",
+  "image": "https://blockslide.app/badges/streak/30.svg",
+  "external_url": "https://blockslide.app",
+  "attributes": [
+    {
+      "trait_type": "Streak tier",
+      "value": 30
+    },
+    {
+      "trait_type": "Soulbound",
+      "value": "true"
+    }
+  ]
+}
