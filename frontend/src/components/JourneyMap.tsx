@@ -1,4 +1,5 @@
-import { useEffect, useRef } from "react";
+import { useRef } from "react";
+import Modal from "./Modal";
 import Pip from "./Pip";
 import { CloseIcon, CheckCircleIcon } from "./icons";
 import { journeyStops, nextStop, type GameFeelProgress } from "../lib/gameFeel";
@@ -17,12 +18,6 @@ interface JourneyMapProps {
 export default function JourneyMap({ daily, progress, onClose, onPlay }: JourneyMapProps) {
   const closeRef = useRef<HTMLButtonElement | null>(null);
 
-  useEffect(() => {
-    closeRef.current?.focus();
-    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") onClose(); };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [onClose]);
 
   const track = daily ? trackStops(daily) : [];
   const nextGame = daily ? (daily.cycleGames >= daily.gamesPerReward ? 1 : daily.cycleGames + 1) : null;
@@ -30,7 +25,7 @@ export default function JourneyMap({ daily, progress, onClose, onPlay }: Journey
   const deviceNext = nextStop(deviceStops);
 
   return (
-    <div className="journey" role="dialog" aria-modal="true" aria-labelledby="journey-title">
+    <Modal open titleId="journey-title" onRequestClose={onClose} className="journey">
       <div className="journey__sheet">
         <header className="journey__head">
           <div>
@@ -90,6 +85,6 @@ export default function JourneyMap({ daily, progress, onClose, onPlay }: Journey
           <p className="journey__note">Best score {progress.bestScore.toLocaleString("en-US")} · best tile {progress.bestTile.toLocaleString("en-US")} · {progress.games} games. Kept on this device.</p>
         </details>
       </div>
-    </div>
+    </Modal>
   );
 }

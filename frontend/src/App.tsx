@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useSearchParams, useRouter } from "next/navigation";
 import { useAuth } from "./auth/AuthContext";
+import { popupDue } from "./lib/modalControl";
 import { getDeviceStorage, setDeviceStorage, getUserStorage, setUserStorage } from "./lib/unifiedStorage";
 import { migrateStorageKeys } from "./lib/storageMigration";
 import Board from "./components/Board";
@@ -586,7 +587,7 @@ export default function App() {
           />
         )}
 
-        {gameFeelV2 && <ChristmasPip show={showChristmas && christmasArmed && !gameEnded} day={christmasDayKey} />}
+        {gameFeelV2 && <ChristmasPip show={popupDue({ christmasDue: !!(showChristmas && christmasArmed && !gameEnded), sheetOpen: !!gameEnded && !!state && !!sheetStage && !sheetCollapsed, journeyOpen })} day={christmasDayKey} />}
 
         {/* ── Play screen ───────────────────────────────────────────────── */}
         {view === "game" && (
@@ -720,7 +721,7 @@ export default function App() {
                 celebration={celeb && celebProgress ? { line: celeb.line, progress: celebProgress, tierBest: celeb.tierBest } : null}
                 onSubmit={handleSubmit}
                 onPlayAgain={newOrdinaryGame}
-                onJourney={() => setJourneyOpen(true)}
+                onJourney={() => { setSheetCollapsed(true); setJourneyOpen(true); }}
               >
                 {phase === "done" && lastSubmit && <ChallengeShareCard gameTx={lastSubmit.txHash} score={lastSubmit.score} />}
               </GameOverSheet>
