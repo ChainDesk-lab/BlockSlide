@@ -15,6 +15,9 @@ import { SOLVE_TIME_STAT, countStat, inviteNote, rankStat } from "../../../src/l
 import { useInviteCounts, useMyInvitees, useRequestPayout, type InviteCounts } from "../../../src/hooks/useReferrals";
 import ReferralRewards from "../../../src/components/ReferralRewards";
 import { BadgesCard } from "../../../src/components/BadgesCard";
+import StreakBadgesCard from "../../../src/components/StreakBadgesCard";
+import { useStreakBadges } from "../../../src/hooks/useStreakBadges";
+import { useClaimStreakBadge } from "../../../src/hooks/useClaimStreakBadge";
 import DailyRewardsCard from "../../../src/components/DailyRewardsCard";
 import { useBadges } from "../../../src/hooks/useBadges";
 import { useGLedger, useLiveGBalance } from "../../../src/hooks/useGLedger";
@@ -242,6 +245,7 @@ export default function ProfileView({ identifier }: { identifier: string }) {
       )}
 
       <ProfileBadges address={profileAddress} isOwn={!!isOwnProfile} />
+      <ProfileStreakBadges address={profileAddress} isOwn={!!isOwnProfile} streak={streakCount} />
 
       <div className={`profile2__body ${isOwnProfile ? "" : "profile2__body--single"}`}>
         <RunHistoryCard />
@@ -278,6 +282,22 @@ function ProfileBadges({ address, isOwn }: { address: string; isOwn: boolean }) 
       error={badges.error}
       claimed={badges.claimed}
       onClaim={badges.claim}
+    />
+  );
+}
+
+/** The streak tiers of BlockSlideStreakBadges; renders nothing until that contract is configured (STREAK_BADGES_ADDRESS). */
+function ProfileStreakBadges({ address, isOwn, streak }: { address: string; isOwn: boolean; streak: number }) {
+  const badges = useStreakBadges(address as `0x${string}`);
+  const claimer = useClaimStreakBadge();
+  if (!badges.enabled) return null;
+  return (
+    <StreakBadgesCard
+      streak={streak}
+      claimed={badges.claimed}
+      canClaim={isOwn}
+      pendingTier={claimer.status === "signing" || claimer.status === "claiming" ? claimer.tier : null}
+      onClaim={(tier) => { void claimer.claim(address as `0x${string}`, tier); }}
     />
   );
 }

@@ -44,6 +44,11 @@ import { christmasDay, pipDayFor, type DailyView } from "./lib/dailyReward";
 import { useDailyProgress, useClaimable, useStreak, useSubmitReward, useBestScore } from "./hooks/useDailyRewards";
 import DailyChip from "./components/DailyChip";
 import { useClaimDailyRewards } from "./hooks/useClaimDailyRewards";
+import { useStreakBadges } from "./hooks/useStreakBadges";
+import { useClaimStreakBadge } from "./hooks/useClaimStreakBadge";
+import { nextClaimableTier } from "./lib/streakBadges";
+import { hasUnsavedGame } from "./lib/unsavedGuard";
+import UnsavedGameGuard from "./components/UnsavedGameGuard";
 import { useGoodDollarIdentity } from "./hooks/useGoodDollarIdentity";
 import ScoreGain from "./components/ScoreGain";
 import ChristmasPip from "./components/ChristmasPip";
@@ -252,7 +257,13 @@ export default function App() {
 
   // The New Game button. An ordinary game ends any challenge kept on the device, unless that
   // challenge game is still unfinished. (Not handleNewGame itself: a click would pass its event as the seed.)
+  // A finished game that was never submitted is asked about first (the unsaved-game guard). Discard starts the new game.
+  const [unsavedAsk, setUnsavedAsk] = useState(false);
   const newOrdinaryGame = () => {
+    if (hasUnsavedGame(!!gameEnded, sheetStage)) { setUnsavedAsk(true); return; }
+    startFreshGame();
+  };
+  const startFreshGame = () => {
     if (activeChallenge && !challengePlay.onChallengeBoard) { writeActiveChallenge(address, null); setActiveChallenge(null); }
     void handleNewGame();
   };
@@ -342,6 +353,10 @@ export default function App() {
   const { claimable, refetch: refetchClaimable } = useClaimable(feelAddress);
   const { startVerification } = useGoodDollarIdentity();
   const streakInfo = useStreak(feelAddress);
+  // Daily-streak badges: the prompt offers the highest unclaimed tier the streak has reached (none while the contract is unset).
+  const streakBadges = useStreakBadges(feelAddress);
+  const badgeClaimer = useClaimStreakBadge();
+  const nextStreakTier = streakBadges.enabled && streakInfo ? nextClaimableTier(streakInfo.days, streakBadges.claimed) : null;
   const chainBest = useBestScore(feelAddress);
   const submitted = phase === "done" && !!lastSubmit;
   const submitReward = useSubmitReward(gameFeelV2 && submitted ? lastSubmit!.txHash : null, feelAddress);
@@ -733,9 +748,23 @@ export default function App() {
                 onSubmit={handleSubmit}
                 onPlayAgain={newOrdinaryGame}
                 onJourney={() => { setSheetCollapsed(true); setJourneyOpen(true); }}
+                streakBadge={nextStreakTier && streakInfo ? {
+                  tier: nextStreakTier,
+                  status: badgeClaimer.status,
+                  error: badgeClaimer.error,
+                  onClaim: () => { if (feelAddress) void badgeClaimer.claim(feelAddress, nextStreakTier); },
+                } : null}
               >
                 {phase === "done" && lastSubmit && <ChallengeShareCard gameTx={lastSubmit.txHash} score={lastSubmit.score} />}
               </GameOverSheet>
+            )}
+            {unsavedAsk && (
+              <UnsavedGameGuard
+                rewardG={dailyView?.rewardG ?? 25}
+                onSubmit={() => { setUnsavedAsk(false); setSheetCollapsed(false); handleSubmit(); }}
+                onDiscard={() => { setUnsavedAsk(false); startFreshGame(); }}
+                onCancel={() => setUnsavedAsk(false)}
+              />
             )}
             {gameFeelV2 && journeyOpen && (
               <JourneyMap daily={dailyView} progress={feelProgress} onClose={() => setJourneyOpen(false)} onPlay={playFromJourney} />

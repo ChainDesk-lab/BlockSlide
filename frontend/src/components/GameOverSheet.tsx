@@ -6,6 +6,9 @@ import { STAGE_MOOD, type Line, type ProgressCopy, type SubmitStage } from "../l
 import { sheetClosable } from "../lib/modalControl";
 import type { ClaimStatus } from "../hooks/useClaimDailyRewards";
 import Modal from "./Modal";
+import StreakBadgePrompt from "./StreakBadgePrompt";
+import type { StreakTier } from "../lib/streakBadges";
+import type { BadgeClaimStatus } from "../hooks/useClaimStreakBadge";
 
 export interface GameOverSheetProps {
   stage: SubmitStage;
@@ -38,6 +41,8 @@ export interface GameOverSheetProps {
   onVerifyClaim: () => void;
   /** On-chain streak, shown in the celebration. */
   streak: { days: number; active: boolean } | null;
+  /** The streak badge the player can claim now (tier reached, not yet claimed). Null when there is none. */
+  streakBadge?: { tier: StreakTier; status: BadgeClaimStatus; error: string | null; onClaim: () => void } | null;
   /** Extra content shown in the done stage (e.g. challenge share). */
   children?: ReactNode;
 }
@@ -231,6 +236,10 @@ function donePart(p: GameOverSheetProps): { body: ReactNode; actions: ReactNode 
       )}
 
       {earned && <ClaimStatusLine claim={p.claim} />}
+
+      {p.streakBadge && (
+        <StreakBadgePrompt tier={p.streakBadge.tier} status={p.streakBadge.status} error={p.streakBadge.error} onClaim={p.streakBadge.onClaim} />
+      )}
 
       {p.children}
 
