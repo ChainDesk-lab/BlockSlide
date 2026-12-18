@@ -1,9 +1,9 @@
 // Pure rules for the Pip modals: when a modal may be dismissed, where Tab goes, and which popup is due.
 import type { SubmitStage } from "./celebration";
 
-/** The game-over modal can't be closed while a submit is in flight: closing would lose the run's save. */
-export function sheetClosable(stage: SubmitStage): boolean {
-  return stage !== "saving" && stage !== "confirm-wallet";
+/** The game-over modal can't be closed while a submit or a claim is in flight: closing would lose the save or the claim. */
+export function sheetClosable(stage: SubmitStage, claimBusy = false): boolean {
+  return stage !== "saving" && stage !== "confirm-wallet" && !claimBusy;
 }
 
 /** Tab / Shift+Tab inside a dialog: wraps at both ends. `current` is -1 when focus is outside the dialog. */

@@ -165,9 +165,9 @@
 }
 
 /* Sheet colours: light sheet by default, dark sheet in dark mode. Gold text passes AA on the light sheet. */
-.gos { --gos-track: #e4dcff; --gos-gold-ink: #7a4b00; }
-@media (prefers-color-scheme: dark) { :root:not(.light-mode) .gos { --gos-track: rgba(255, 255, 255, 0.16); --gos-gold-ink: #fde95f; } }
-html.dark-mode .gos { --gos-track: rgba(255, 255, 255, 0.16); --gos-gold-ink: #fde95f; }
+.gos { --gos-track: #e4dcff; --gos-gold-ink: #7a4b00; --gos-error: #b42318; }
+@media (prefers-color-scheme: dark) { :root:not(.light-mode) .gos { --gos-track: rgba(255, 255, 255, 0.16); --gos-gold-ink: #fde95f; --gos-error: #ff9b9b; } }
+html.dark-mode .gos { --gos-track: rgba(255, 255, 255, 0.16); --gos-gold-ink: #fde95f; --gos-error: #ff9b9b; }
 
 /* 7-segment progress bar; the last segment is the reward (coin colour). All seven always show. */
 .seg-bar { display: grid; grid-template-columns: repeat(7, 1fr); gap: 6px; }
@@ -323,3 +323,15 @@ html.dark-mode .gos { --gos-track: rgba(255, 255, 255, 0.16); --gos-gold-ink: #f
 @media (prefers-reduced-motion: reduce) {
   .modal-overlay, .modal { animation: none !important; }
 }
+
+/* Streak badge (game-over celebration) and the claim status lines in the reward modal. */
+.gos__streak-badge {
+  align-self: flex-start; display: inline-flex; align-items: center; gap: 6px; min-height: 28px; padding: 4px 10px;
+  border-radius: 999px; font-size: 0.8rem; font-weight: 700; color: var(--gos-gold-ink);
+  background: rgba(253, 233, 95, 0.16); border: 1px solid rgba(253, 233, 95, 0.5);
+}
+.gos__streak-badge--paused { color: var(--text-muted); background: rgba(127, 127, 127, 0.12); border-color: var(--border); }
+.gos__claimed { margin: 0; display: flex; align-items: center; gap: 8px; font-weight: 800; color: var(--gos-gold-ink); }
+.gos__claim-status { margin: 0; display: flex; align-items: center; gap: 8px; font-size: 0.9rem; color: var(--text-muted); }
+.gos__claim-status--error { color: var(--gos-error); }
+.gos__primary:disabled { opacity: 0.7; cursor: progress; }

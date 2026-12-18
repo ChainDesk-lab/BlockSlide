@@ -17,7 +17,8 @@ const base: GameOverSheetProps = {
   stage: "ready", score: 4820, highestTile: 512, newBest: false, isEmail: false, hint: null, error: null,
   verified: true, daily: { done: 4, of: 7, rewardG: 25 },
   celebration: null, streak: null, onSubmit: () => {}, onPlayAgain: () => {}, onJourney: () => {},
-  onClose: () => {}, onClaim: () => {},
+  onClose: () => {},
+  claim: { status: "idle", error: null, verify: false, claimed: null }, claimLabel: "Claim 25 G$", onClaimNow: () => {}, onVerifyClaim: () => {},
 };
 const render = (p: Partial<GameOverSheetProps> = {}) => renderToStaticMarkup(createElement(GameOverSheet, { ...base, ...p }));
 
@@ -36,7 +37,7 @@ describe("GameOverSheet: game over", () => {
     expect(html).toContain("4,820");
     expect(html).toContain("Best tile 512");
     expect(html).toContain("Submit score");
-    expect(html).toContain("Play again without saving");
+    expect(html).not.toContain("Play again without saving");
     expect(html).not.toContain("New best");
   });
 
@@ -90,7 +91,9 @@ describe("GameOverSheet: celebration", () => {
   it("an earned reward shows the unlock copy and the claim button", () => {
     const html = render({ stage: "done", celebration: celebrationFor(TIER_LINES.best[0].text, "earned", 25) });
     expect(html).toContain("Reward unlocked! 25 G$ is ready to claim");
-    expect(html).toContain("Claim on your profile");
+    expect(html).toContain("Claim 25 G$");
+    expect(html).not.toContain("Claim on your profile");
+    expect(html).toContain("gos__primary");
     expect(html).toContain("fx-burst");
   });
 
@@ -137,3 +140,39 @@ describe("ChristmasPip", () => {
     expect(html).not.toContain("Close");
   });
 });
+
+describe("GameOverSheet: claim from the reward modal", () => {
+  const earnedHtml = (claim: Partial<GameOverSheetProps["claim"]>) =>
+    render({ stage: "done", celebration: celebrationFor(TIER_LINES.best[0].text, "earned", 25), claim: { status: "idle", error: null, verify: false, claimed: null, ...claim } });
+
+  it("shows Confirm in your wallet while the claim is signing, and the Claiming copy while it is mined", () => {
+    expect(earnedHtml({ status: "signing" })).toContain("Confirm in your wallet");
+    expect(earnedHtml({ status: "claiming" })).toContain("Claiming…");
+  });
+
+  it("the claimed state shows the paid amount and offers Play again", () => {
+    const html = earnedHtml({ status: "claimed", claimed: { count: 1, amountG: 25 } });
+    expect(html).toContain("+25 G$ claimed");
+    expect(html).toContain("Play again");
+    expect(html).not.toContain("Claim 25 G$");
+  });
+
+  it("an error keeps the run and shows the friendly line with Try again", () => {
+    const html = earnedHtml({ status: "error", error: "Something went wrong claiming your reward. Nothing was lost. Try again." });
+    expect(html).toContain("Nothing was lost");
+    expect(html).toContain("Try again");
+    expect(html).toContain('role="alert"');
+  });
+
+  it("verify: the claim asks the player to verify", () => {
+    expect(earnedHtml({ status: "error", verify: true, error: "Verify your identity to claim your rewards." })).toContain("Verify identity");
+  });
+
+  it("the streak is a badge", () => {
+    const html = render({ stage: "done", celebration: celebrationFor(TIER_LINES.best[0].text, "more"), streak: { days: 3, active: true } });
+    expect(html).toContain("gos__streak-badge");
+    expect(html).toContain("3-day streak");
+    expect(render({ stage: "done", celebration: celebrationFor(TIER_LINES.best[0].text, "more"), streak: { days: 3, active: false } })).toContain("gos__streak-badge--paused");
+  });
+});
+

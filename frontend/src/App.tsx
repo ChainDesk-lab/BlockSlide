@@ -41,8 +41,10 @@ import { sounds } from "./lib/sounds";
 import JourneyMap from "./components/JourneyMap";
 import { EMPTY_PROGRESS, isGameFeelV2, readProgress, recordGame, writeProgress, type GameFeelProgress } from "./lib/gameFeel";
 import { christmasDay, pipDayFor, type DailyView } from "./lib/dailyReward";
-import { useDailyProgress, useStreak, useSubmitReward, useBestScore } from "./hooks/useDailyRewards";
+import { useDailyProgress, useClaimable, useStreak, useSubmitReward, useBestScore } from "./hooks/useDailyRewards";
 import DailyChip from "./components/DailyChip";
+import { useClaimDailyRewards } from "./hooks/useClaimDailyRewards";
+import { useGoodDollarIdentity } from "./hooks/useGoodDollarIdentity";
 import ScoreGain from "./components/ScoreGain";
 import ChristmasPip from "./components/ChristmasPip";
 import GameOverSheet from "./components/GameOverSheet";
@@ -335,6 +337,10 @@ export default function App() {
   const feelScore = state?.score, feelMoves = state?.moveCount, feelTile = state?.highestTile, feelWon = !!state?.won;
   const feelAddress = gameFeelV2 ? (address as `0x${string}` | undefined) : undefined;
   const { daily: dailyView } = useDailyProgress(feelAddress);
+  // The reward modal claims directly (no trip to the profile).
+  const claimer = useClaimDailyRewards();
+  const { claimable, refetch: refetchClaimable } = useClaimable(feelAddress);
+  const { startVerification } = useGoodDollarIdentity();
   const streakInfo = useStreak(feelAddress);
   const chainBest = useBestScore(feelAddress);
   const submitted = phase === "done" && !!lastSubmit;
@@ -709,7 +715,10 @@ export default function App() {
             {gameFeelV2 && gameEnded && state && sheetStage && !sheetCollapsed && (
               <GameOverSheet
                 onClose={() => setSheetCollapsed(true)}
-                onClaim={() => { if (address) router.push(`/profile/${address}`); }}
+                claim={{ status: claimer.status, error: claimer.error, verify: claimer.verify, claimed: claimer.claimed }}
+                claimLabel={`Claim ${claimable && claimable.count > 0n ? Number(claimable.amount / 10n ** 18n) : (dailyView?.rewardG ?? 25)} G$`}
+                onClaimNow={() => { if (feelAddress) void claimer.claim(feelAddress).then(refetchClaimable); }}
+                onVerifyClaim={() => void startVerification()}
                 stage={sheetStage}
                 score={state.score}
                 highestTile={state.highestTile}
