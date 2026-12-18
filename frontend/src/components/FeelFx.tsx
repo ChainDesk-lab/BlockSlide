@@ -1,4 +1,4 @@
-import type { CSSProperties } from "react";
+import { useLayoutEffect, useRef, useState, type CSSProperties } from "react";
 import { CoinIcon, ChainIcon, FlameIcon, MoonIcon, ShieldIcon, SparkleIcon, TargetIcon, TrophyIcon, WalletIcon, RefreshIcon, GiftIcon } from "./icons";
 import type { Line, ProgressCopy } from "../lib/celebration";
 
@@ -69,4 +69,52 @@ export function LineIcon({ name, size = 18 }: { name: Line["icon"] | ProgressCop
     case "gift": return <GiftIcon size={size} />;
     case "chain": return <ChainIcon size={size} />;
   }
+}
+
+/** Four-point sparkles around Pip, once. Used for a new best and a better run. CSS only; off under reduced motion. */
+export function Sparkles({ count = 6 }: { count?: number }) {
+  return (
+    <span className="fx-sparks" aria-hidden="true">
+      {Array.from({ length: count }, (_, i) => {
+        const a = (i / count) * Math.PI * 2 + 0.5;
+        const style = {
+          "--sx": `${Math.round(Math.cos(a) * 62)}px`,
+          "--sy": `${Math.round(Math.sin(a) * 48 - 12)}px`,
+          "--delay": `${(i % 3) * 40}ms`,
+        } as CSSProperties;
+        return <span key={i} className="fx-spark" style={style}><SparkleIcon size={12} /></span>;
+      })}
+    </span>
+  );
+}
+
+/**
+ * Coins pop out of Pip's reward and fly into the reward chip. The chip's position is measured after mount, so the
+ * coins land on it at any size. Before measuring they pop in place and fade (no jump).
+ */
+export function CoinFly({ count = 6 }: { count?: number }) {
+  const ref = useRef<HTMLSpanElement | null>(null);
+  const [offsets, setOffsets] = useState<{ dx: number; dy: number }>({ dx: 0, dy: 0 });
+  useLayoutEffect(() => {
+    const origin = ref.current;
+    const target = origin?.closest(".gos")?.querySelector(".gos__reward-icon") as HTMLElement | null;
+    if (!origin || !target) return;
+    const a = origin.getBoundingClientRect();
+    const b = target.getBoundingClientRect();
+    setOffsets({ dx: b.left + b.width / 2 - a.left, dy: b.top + b.height / 2 - a.top });
+  }, []);
+  return (
+    <span className="fx-fly" ref={ref} aria-hidden="true">
+      {Array.from({ length: count }, (_, i) => {
+        const spread = (i - (count - 1) / 2) * 9;
+        const style = {
+          "--dx": `${Math.round(offsets.dx + spread)}px`,
+          "--dy": `${Math.round(offsets.dy)}px`,
+          "--pop": `${Math.round(-20 - (i % 3) * 6)}px`,
+          "--delay": `${i * 45}ms`,
+        } as CSSProperties;
+        return <span key={i} className="fx-fly-coin" style={style}><CoinIcon size={14} /></span>;
+      })}
+    </span>
+  );
 }

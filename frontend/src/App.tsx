@@ -33,6 +33,8 @@ import { useUndoAvailability } from "./hooks/useUndoAvailability";
 import { usableUndoCredits } from "./lib/undoAvailability";
 import { useFeatureNotifications } from "./hooks/useFeatureNotifications";
 import { useFlowstateVotingContext } from "./contexts/FlowstateVotingContext";
+import { logSubmit } from "./lib/submitLog";
+import SubmitDebugPanel from "./components/SubmitDebugPanel";
 import { VerifyPromptModal, TelegramPromptModal } from "./components/PromptModals";
 import { useGamesStarted } from "./hooks/useGamesStarted";
 import { useChallenge, useChallengePlay, readActiveChallenge, writeActiveChallenge, type ActiveChallenge } from "./hooks/useChallenges";
@@ -43,7 +45,7 @@ import { nextPrompt, isTelegramDue, markTelegramShown, markTelegramJoined, dismi
 import { sounds } from "./lib/sounds";
 import JourneyMap from "./components/JourneyMap";
 import { EMPTY_PROGRESS, isGameFeelV2, readProgress, recordGame, writeProgress, type GameFeelProgress } from "./lib/gameFeel";
-import { christmasDay, pipDayFor, type DailyView } from "./lib/dailyReward";
+import { capReached, capTitle, christmasDay, pipDayFor, type DailyView } from "./lib/dailyReward";
 import { useDailyProgress, useClaimable, useStreak, useSubmitReward, useBestScore } from "./hooks/useDailyRewards";
 import DailyChip from "./components/DailyChip";
 import { useClaimDailyRewards } from "./hooks/useClaimDailyRewards";
@@ -51,7 +53,7 @@ import { useGoodDollarIdentity } from "./hooks/useGoodDollarIdentity";
 import ScoreGain from "./components/ScoreGain";
 import ChristmasPip from "./components/ChristmasPip";
 import GameOverSheet from "./components/GameOverSheet";
-import { submitStage, tierFor, celebrationLine, progressCopy, readRecent, rememberLines, readLastSubmitted, writeLastSubmitted, type Line, type ProgressCopy } from "./lib/celebration";
+import { renderLine, submitStage, tierFor, celebrationLine, progressCopy, type Tier, readRecent, rememberLines, readLastSubmitted, writeLastSubmitted, type Line, type ProgressCopy } from "./lib/celebration";
 
 type View = "home" | "game" | "leaderboard" | "shop";
 
@@ -237,13 +239,15 @@ export default function App() {
     gameSeed: seed,
     sessionSeedHash: onChainSession?.active ? (onChainSession.seedHash as string) : null,
   });
-  const [lastSubmit, setLastSubmit] = useState<{ txHash: `0x${string}`; score: number } | null>(null);
+  const [lastSubmit, setLastSubmit] = useState<{ txHash: `0x${string}`; score: number; highestTile: number; moves: number } | null>(null);
   const scoreRef = useRef(0);
   scoreRef.current = state?.score ?? 0;
   useEffect(() => {
+    // The run comes with the event (the submit path sends the saved run), so every success route celebrates the same score.
     const onSubmitted = (e: Event) => {
-      const txHash = (e as CustomEvent<{ txHash?: `0x${string}` }>).detail?.txHash;
-      if (txHash) setLastSubmit({ txHash, score: scoreRef.current });
+      const d = (e as CustomEvent<{ txHash?: `0x${string}`; score?: number; highestTile?: number; moves?: number; route?: string }>).detail;
+      logSubmit("app", `scoreSubmitted received route=${d?.route ?? "none"} txHash=${d?.txHash ? "yes" : "no"}`);
+      if (d?.txHash) setLastSubmit({ txHash: d.txHash, score: d.score ?? scoreRef.current, highestTile: d.highestTile ?? 0, moves: d.moves ?? 0 });
     };
     window.addEventListener("scoreSubmitted", onSubmitted);
     return () => window.removeEventListener("scoreSubmitted", onSubmitted);
@@ -355,7 +359,7 @@ export default function App() {
   const [feelResult, setFeelResult] = useState<{ newBest: boolean } | null>(null);
   const [journeyOpen, setJourneyOpen] = useState(false);
   const [bestBefore, setBestBefore] = useState(0);
-  const [celeb, setCeleb] = useState<{ txHash: `0x${string}`; line: Line; tierBest: boolean; recent: string[]; seed: number } | null>(null);
+  const [celeb, setCeleb] = useState<{ txHash: `0x${string}`; line: Line; tierBest: boolean; tier: Tier; recent: string[]; seed: number; run: { score: number; highestTile: number; moves: number } } | null>(null);
   const gamesAtEnd = useRef<number | null>(null);
   const rewardsLeftAtEnd = useRef<number | null>(null);
   useEffect(() => { setFeelProgress(readProgress()); }, []);
@@ -398,18 +402,27 @@ export default function App() {
   // After a confirmed submit: choose the tier line once (never repeating the last five), then remember it.
   const celebrated = useRef<string | null>(null);
   useEffect(() => {
-    if (!gameFeelV2 || !lastSubmit || phase !== "done" || celebrated.current === lastSubmit.txHash) return;
+    if (!gameFeelV2) return;
+    if (!lastSubmit || phase !== "done" || celebrated.current === lastSubmit.txHash) {
+      if (lastSubmit) logSubmit("app", `celebrate skipped: phase=${phase} alreadyCelebrated=${celebrated.current === lastSubmit.txHash}`);
+      return;
+    }
     celebrated.current = lastSubmit.txHash;
+    logSubmit("app", `celebrate: score=${lastSubmit.score} tile=${lastSubmit.highestTile} moves=${lastSubmit.moves}`);
     const recent = readRecent();
-    const tier = tierFor(lastSubmit.score, bestBefore, readLastSubmitted());
+    const lastSubmitted = readLastSubmitted();
+    const tier = tierFor(lastSubmit.score, bestBefore, lastSubmitted);
     const seed = feelProgress.games + lastSubmit.score;
     // No rewards left today (verified, qualifying score): the all-done pool, which never mentions earning.
     const allDone = verifiedRef.current && rewardsLeftAtEnd.current !== null && rewardsLeftAtEnd.current <= 0
       && lastSubmit.score >= (dailyRef.current?.minScore ?? 500);
-    const line = celebrationLine({ tier, allDone, recent, seed });
+    const template = celebrationLine({ tier, allDone, recent, seed });
+    const run = { score: lastSubmit.score, highestTile: lastSubmit.highestTile, moves: lastSubmit.moves };
+    // The no-repeat memory keeps the template, so a filled-in line can come back with new numbers.
+    const line = { ...template, text: renderLine(template.text, { score: run.score, tile: run.highestTile, moves: run.moves, delta: lastSubmitted !== null ? lastSubmit.score - lastSubmitted : 0 }) };
     writeLastSubmitted(lastSubmit.score);
-    rememberLines([line.text]);
-    setCeleb({ txHash: lastSubmit.txHash, line, tierBest: tier === "best", recent, seed });
+    rememberLines([template.text]);
+    setCeleb({ txHash: lastSubmit.txHash, line, tierBest: tier === "best", tier, recent, seed, run });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [phase, lastSubmit]);
 
@@ -418,8 +431,9 @@ export default function App() {
   // The sheet can collapse to a pill after the game ends; a new game end reopens it.
   const [sheetCollapsed, setSheetCollapsed] = useState(false);
   useEffect(() => { setSheetCollapsed(false); }, [gameEnded]);
+  // A confirmed save is the celebration: once it exists, nothing in the phase can bring back Submit or an error.
   const sheetStage = gameEnded
-    ? (phase === "done" && !celeb ? "saving" : submitStage({ gameEnded: true, phase, error, isEmail: authType === "magic" }))
+    ? (celeb ? "done" : phase === "done" ? "saving" : submitStage({ gameEnded: true, phase, error, isEmail: authType === "magic" }))
     : null;
   const sheetHint = !isConnected
     ? "Connect your wallet to submit your score on-chain"
@@ -428,14 +442,14 @@ export default function App() {
           ? "Your GoodDollar verification is on a different wallet. Switch to it to submit."
           : "Verify your identity to submit your score on-chain")
       : null;
-  const celebProgress: ProgressCopy | null = celeb && state && gameFeelV2 ? progressCopy({
+  const celebProgress: ProgressCopy | null = celeb && gameFeelV2 ? progressCopy({
     verified: isVerifiedForSubmission,
-    score: state.score,
+    score: celeb.run.score,
     minScore: dailyView?.minScore ?? 500,
     rewardG: dailyView?.rewardG ?? 25,
     rewardsPerPlayer: dailyView?.rewardsPerPlayer ?? 4,
     rewardsLeft: Math.max(0, (rewardsLeftAtEnd.current ?? dailyView?.rewardsLeft ?? 0) - (earnedG !== null ? 1 : 0)),
-    gamesToday: (gamesAtEnd.current ?? (dailyView ? dailyView.gamesToday : 0)) + (isVerifiedForSubmission && state.score >= (dailyView?.minScore ?? 500) ? 1 : 0),
+    gamesToday: (gamesAtEnd.current ?? (dailyView ? dailyView.gamesToday : 0)) + (isVerifiedForSubmission && celeb.run.score >= (dailyView?.minScore ?? 500) ? 1 : 0),
     gamesPerReward: dailyView?.gamesPerReward ?? 7,
     earnedG,
     known: !!dailyView && dailyView.enabled,
@@ -736,7 +750,7 @@ export default function App() {
                 onClick={() => setSheetCollapsed(false)}
                 aria-label={`Open game result: score ${state.score}`}
               >
-                <span>Score {state.score.toLocaleString()} · {Math.min(gamesAtEnd.current ?? dailyView?.gamesToday ?? 0, dailyView?.gamesPerReward ?? 7)}/{dailyView?.gamesPerReward ?? 7}</span>
+                <span>Score {state.score.toLocaleString()} · {dailyView && capReached(dailyView) ? capTitle(dailyView.rewardsPerPlayer) : `${Math.min(gamesAtEnd.current ?? dailyView?.gamesToday ?? 0, dailyView?.gamesPerReward ?? 7)}/${dailyView?.gamesPerReward ?? 7}`}</span>
                 {(sheetStage === "ready" || sheetStage === "rejected" || sheetStage === "error") && (
                   <span className="gos-pill__unsaved">Not saved</span>
                 )}
@@ -750,17 +764,17 @@ export default function App() {
                 onClaimNow={() => { if (feelAddress) void claimer.claim(feelAddress).then(refetchClaimable); }}
                 onVerifyClaim={() => void startVerification()}
                 stage={sheetStage}
-                score={state.score}
-                highestTile={state.highestTile}
+                score={celeb ? celeb.run.score : state.score}
+                highestTile={celeb ? celeb.run.highestTile : state.highestTile}
                 newBest={!!feelResult?.newBest}
                 isEmail={authType === "magic"}
                 hint={sheetHint}
                 verified={isVerifiedForSubmission}
-                daily={dailyView ? { done: dailyView.cycleGames, of: dailyView.gamesPerReward, rewardG: dailyView.rewardG } : null}
+                daily={dailyView ? { done: dailyView.cycleGames, of: dailyView.gamesPerReward, rewardG: dailyView.rewardG, rewardsLeft: dailyView.rewardsLeft, rewardsPerPlayer: dailyView.rewardsPerPlayer } : null}
                 error={error}
                 issue={issue}
                 streak={streakInfo}
-                celebration={celeb && celebProgress ? { line: celeb.line, progress: celebProgress, tierBest: celeb.tierBest } : null}
+                celebration={celeb && celebProgress ? { line: celeb.line, progress: celebProgress, tierBest: celeb.tierBest, tier: celeb.tier } : null}
                 onSubmit={handleSubmit}
                 onPlayAgain={newOrdinaryGame}
                 onJourney={() => { setSheetCollapsed(true); setJourneyOpen(true); }}
@@ -768,6 +782,7 @@ export default function App() {
                 {phase === "done" && lastSubmit && <ChallengeShareCard gameTx={lastSubmit.txHash} score={lastSubmit.score} />}
               </GameOverSheet>
             )}
+            <SubmitDebugPanel />
             {gameFeelV2 && journeyOpen && (
               <JourneyMap daily={dailyView} progress={feelProgress} onClose={() => setJourneyOpen(false)} onPlay={playFromJourney} />
             )}

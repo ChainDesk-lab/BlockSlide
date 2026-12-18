@@ -113,3 +113,22 @@ export function christmasDay(now: Date, pipDateOverride: string | null): boolean
 export function pipDayFor(now: Date, pipDateOverride: string | null): string {
   return pipDateOverride && /^\d{4}-\d{2}-\d{2}$/.test(pipDateOverride) ? pipDateOverride : watDate(now);
 }
+
+/**
+ * The daily cap is used up: every reward for today is earned, so progress toward the next reward no longer applies.
+ * rewardsLeft is rewardsPerPlayer minus the rewards paid today (V7 + V8), the same count the chip uses.
+ */
+export function capReached(d: { rewardsLeft: number }): boolean {
+  return d.rewardsLeft <= 0;
+}
+
+/** "All 4 rewards earned today": the short form, for the chip, the pill and the journey title. */
+export function capTitle(rewardsPerPlayer: number): string {
+  return `All ${rewardsPerPlayer} rewards earned today`;
+}
+
+/** The ready-state line when the cap is used: no progress bar toward the G$ reward. */
+export function capReadyLine(rewardsPerPlayer: number): string {
+  return `${capTitle(rewardsPerPlayer)}. Submit to keep your streak and climb the leaderboard`;
+}
+

@@ -371,6 +371,105 @@ html.dark-mode .gos { --gos-track: rgba(255, 255, 255, 0.16); --gos-gold-ink: #f
   cursor: pointer;
 }
 
+/* ── Pip motion: one action per moment, each under 600 ms; all off under reduced motion ── */
+.pip { transform-origin: 50% 90%; }
+.pip--idle { animation: pip-bob 3.2s ease-in-out infinite; }
+.pip--saving { animation: pip-lean 0.4s ease-out both, pip-pulse 1.6s ease-in-out 0.4s infinite; }
+.pip--best { animation: pip-jump 0.56s cubic-bezier(0.2, 0.8, 0.3, 1) both; }
+.pip--better { animation: pip-hop 0.48s ease-out both; }
+.pip--lower { animation: pip-nod 0.46s ease-in-out both; }
+.pip--reward { animation: pip-hop 0.4s ease-out both; }
+@keyframes pip-bob { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-4px); } }
+@keyframes pip-lean { from { transform: none; } to { transform: translateY(2px) scale(1.04) rotate(-3deg); } }
+@keyframes pip-pulse {
+  0%, 100% { filter: drop-shadow(0 0 0 rgba(106, 77, 244, 0)); }
+  50% { filter: drop-shadow(0 0 10px rgba(106, 77, 244, 0.55)); }
+}
+@keyframes pip-jump {
+  0% { transform: scale(1, 1); }
+  18% { transform: translateY(4px) scale(1.08, 0.9); }
+  45% { transform: translateY(-26px) scale(0.96, 1.08); }
+  70% { transform: translateY(0) scale(1.1, 0.9); }
+  85% { transform: translateY(-2px) scale(0.98, 1.02); }
+  100% { transform: none; }
+}
+@keyframes pip-hop {
+  0% { transform: none; }
+  40% { transform: translateY(-12px) rotate(-3deg); }
+  70% { transform: translateY(0) rotate(2deg); }
+  100% { transform: none; }
+}
+@keyframes pip-nod {
+  0% { transform: none; }
+  35% { transform: rotate(8deg) translateY(2px); }
+  70% { transform: rotate(-3deg); }
+  100% { transform: none; }
+}
+
+/* Pip's parts (inline SVG groups): wings pivot at the shoulder, eyes blink, the crest stays still. */
+.pip-wing-l, .pip-wing-r { transform-box: fill-box; }
+.pip-wing-l { transform-origin: 90% 10%; }
+.pip-wing-r { transform-origin: 10% 10%; }
+.pip-eyes { transform-box: fill-box; transform-origin: 50% 50%; animation: pip-blink 4.2s ease-in-out infinite; }
+/* Blink every 4.2 s (inside the 3–5 s range): the eyes close for about 0.2 s. */
+@keyframes pip-blink {
+  0%, 90%, 100% { transform: scaleY(1); }
+  94% { transform: scaleY(0.1); }
+}
+/* Idle: the wings lift and settle, one after the other. A positive angle lifts the left wing. */
+.pip--idle .pip-wing-l { animation: pip-flutter-l 2.8s ease-in-out infinite; }
+.pip--idle .pip-wing-r { animation: pip-flutter-r 2.8s ease-in-out infinite; }
+@keyframes pip-flutter-l { 0%, 100% { transform: rotate(0deg); } 50% { transform: rotate(7deg); } }
+@keyframes pip-flutter-r { 0%, 100% { transform: rotate(0deg); } 50% { transform: rotate(-7deg); } }
+/* Celebrations: three quick flaps inside the action's own duration. */
+.pip--best .pip-wing-l, .pip--better .pip-wing-l, .pip--reward .pip-wing-l { animation: pip-flap-l 0.56s ease-in-out both; }
+.pip--best .pip-wing-r, .pip--better .pip-wing-r, .pip--reward .pip-wing-r { animation: pip-flap-r 0.56s ease-in-out both; }
+.pip--better .pip-wing-l, .pip--better .pip-wing-r, .pip--reward .pip-wing-l, .pip--reward .pip-wing-r { animation-duration: 0.48s; }
+.pip--reward .pip-wing-l, .pip--reward .pip-wing-r { animation-duration: 0.4s; }
+@keyframes pip-flap-l {
+  0% { transform: rotate(0deg); } 20% { transform: rotate(30deg); } 40% { transform: rotate(-8deg); }
+  60% { transform: rotate(30deg); } 80% { transform: rotate(-4deg); } 100% { transform: rotate(0deg); }
+}
+@keyframes pip-flap-r {
+  0% { transform: rotate(0deg); } 20% { transform: rotate(-30deg); } 40% { transform: rotate(8deg); }
+  60% { transform: rotate(-30deg); } 80% { transform: rotate(4deg); } 100% { transform: rotate(0deg); }
+}
+/* Lower: the wings droop once, a warm nod rather than a cheer. */
+.pip--lower .pip-wing-l { animation: pip-droop-l 0.46s ease-in-out both; }
+.pip--lower .pip-wing-r { animation: pip-droop-r 0.46s ease-in-out both; }
+@keyframes pip-droop-l { 0%, 100% { transform: rotate(0deg); } 50% { transform: rotate(-12deg); } }
+@keyframes pip-droop-r { 0%, 100% { transform: rotate(0deg); } 50% { transform: rotate(12deg); } }
+
+/* Sparkles around Pip (new best, better) */
+.fx-sparks { position: absolute; left: 50%; top: 50%; pointer-events: none; z-index: 2; }
+.fx-spark {
+  position: absolute; left: -6px; top: -6px; color: #fff; display: inline-flex;
+  animation: fx-spark 0.52s ease-out both; animation-delay: var(--delay, 0ms);
+}
+@keyframes fx-spark {
+  0% { transform: translate(0, 0) scale(0.2); opacity: 0; }
+  30% { opacity: 1; }
+  100% { transform: translate(var(--sx), var(--sy)) scale(1); opacity: 0; }
+}
+
+/* Coins pop out of the reward and fly into the reward chip (measured in CoinFly) */
+.fx-fly { position: absolute; left: 36px; top: 50%; pointer-events: none; z-index: 2; }
+.fx-fly-coin {
+  position: absolute; left: -7px; top: -7px; color: #fde95f; display: inline-flex;
+  animation: fx-fly 0.56s cubic-bezier(0.3, 0.7, 0.4, 1) both; animation-delay: var(--delay, 0ms);
+}
+@keyframes fx-fly {
+  0% { transform: translate(0, 0) scale(0.4); opacity: 0; }
+  25% { transform: translate(0, var(--pop)) scale(1); opacity: 1; }
+  100% { transform: translate(var(--dx), var(--dy)) scale(0.5); opacity: 0; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pip, .pip--idle, .pip--saving, .pip--best, .pip--better, .pip--lower, .pip--reward { animation: none !important; }
+  .pip-wing-l, .pip-wing-r, .pip-eyes { animation: none !important; }
+  .fx-sparks, .fx-fly { display: none; }
+}
+
 /* Session expiry warning above the board. Non-blocking; sits in the flow so it never covers the board. */
 .expiry-banner {
   display: flex;

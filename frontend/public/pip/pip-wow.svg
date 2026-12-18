@@ -8,11 +8,18 @@
 </defs>
 <ellipse cx="100" cy="112" rx="96" ry="92" fill="url(#pwowg)"/>
 <ellipse cx="100" cy="184" rx="44" ry="6" fill="#140E33" opacity="0.55"/>
+<g class="pip-crest">
 <rect x="78" y="30" width="13" height="24" rx="5" fill="url(#pwowy)" transform="rotate(-28 84 54)"/>
 <rect x="109" y="30" width="13" height="24" rx="5" fill="url(#pwowl)" opacity="0.8" transform="rotate(28 116 54)"/>
 <rect x="93" y="22" width="14" height="30" rx="6" fill="url(#pwowl)"/>
+</g>
+<g class="pip-wings">
+<g class="pip-wing-l">
 <rect x="26" y="56" width="26" height="54" rx="13" fill="url(#pwoww)" transform="rotate(-30 46 108)"/>
+</g>
+<g class="pip-wing-r">
 <rect x="148" y="56" width="26" height="54" rx="13" fill="url(#pwoww)" transform="rotate(30 154 108)"/>
+</g></g>
 <rect x="70" y="164" width="22" height="13" rx="6.5" fill="url(#pwowy)"/>
 <rect x="108" y="164" width="22" height="13" rx="6.5" fill="url(#pwowy)"/>
 <rect x="38" y="46" width="124" height="124" rx="40" fill="url(#pwowb)"/>
@@ -23,10 +30,12 @@
 <path d="M146 58 l2.5 6 6 2.5 -6 2.5 -2.5 6 -2.5 -6 -6 -2.5 6 -2.5 Z" fill="#FFFFFF" opacity="0.85"/>
 <ellipse cx="60" cy="106" rx="9" ry="5.5" fill="#FF8FB8" opacity="0.55"/>
 <ellipse cx="140" cy="106" rx="9" ry="5.5" fill="#FF8FB8" opacity="0.55"/>
+<g class="pip-eyes">
 <ellipse cx="78" cy="86" rx="16" ry="18" fill="#FFFFFF"/>
 <circle cx="78" cy="88" r="7" fill="#140E33"/><circle cx="81" cy="84" r="2.6" fill="#FFFFFF"/>
 <ellipse cx="122" cy="86" rx="16" ry="18" fill="#FFFFFF"/>
 <circle cx="122" cy="88" r="7" fill="#140E33"/><circle cx="125" cy="84" r="2.6" fill="#FFFFFF"/>
+</g>
 <path d="M88 104 Q100 98 112 104 L106 109 L94 109 Z" fill="url(#pwowy)"/>
 <path d="M94 111 L106 111 Q104 122 100 122 Q96 122 94 111 Z" fill="#F2B92C"/>
 </svg>

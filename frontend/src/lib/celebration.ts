@@ -45,36 +45,47 @@ export interface Line {
   icon: "flame" | "trophy" | "sparkle" | "target";
 }
 
+/**
+ * Celebration copy: templates, filled with the submitted run. Placeholders: {score}, {tile} (best tile),
+ * {moves} (moves in the run), {delta} (points above the last submitted run). Lines celebrate effort, not only
+ * the result. No emojis. Ten per tier, so the no-repeat memory (RECENT_LIMIT) always has fresh lines to pick.
+ */
 export const TIER_LINES: Record<Tier, Line[]> = {
   best: [
-    { mood: "wow", icon: "flame", text: "New best! You're on fire" },
-    { mood: "wow", icon: "trophy", text: "Record smashed. Look at you go!" },
-    { mood: "wow", icon: "flame", text: "A new personal best. That one was special" },
-    { mood: "wow", icon: "trophy", text: "Top of your game. New best on the board" },
+    { mood: "wow", icon: "flame", text: "New best! {tile} tile in {moves} moves. That's focus!" },
+    { mood: "wow", icon: "trophy", text: "Record smashed at {score} points. Look at you go!" },
+    { mood: "wow", icon: "flame", text: "A new personal best. {moves} moves of careful sliding" },
+    { mood: "wow", icon: "trophy", text: "Top of your game. {score} points on the board" },
     { mood: "wow", icon: "flame", text: "New record! Your best just got better" },
     { mood: "wow", icon: "trophy", text: "Personal best, and it shows. Keep going" },
-    { mood: "wow", icon: "flame", text: "That's your best run yet" },
+    { mood: "wow", icon: "flame", text: "That's your best run yet. {tile} tile, {moves} moves" },
     { mood: "wow", icon: "trophy", text: "Best score so far. Pip is impressed" },
+    { mood: "wow", icon: "flame", text: "{tile} tile in {moves} moves. That's your best, and it earned it" },
+    { mood: "wow", icon: "trophy", text: "New best on the board. Patience paid off" },
   ],
   better: [
+    { mood: "cheer", icon: "sparkle", text: "You beat your last run by {delta}. Keep climbing!" },
+    { mood: "cheer", icon: "sparkle", text: "Up {delta} on your last game. Amazing!" },
     { mood: "cheer", icon: "sparkle", text: "Better than last time. You're smashing it!" },
-    { mood: "cheer", icon: "sparkle", text: "Up from your last game. Amazing!" },
-    { mood: "cheer", icon: "sparkle", text: "Your score climbed. Nice work" },
-    { mood: "cheer", icon: "sparkle", text: "Stronger than your last run" },
+    { mood: "cheer", icon: "sparkle", text: "Your score climbed by {delta}. Nice work" },
+    { mood: "cheer", icon: "sparkle", text: "Stronger than your last run, over {moves} moves" },
     { mood: "cheer", icon: "sparkle", text: "Beat your last game. Keep the momentum going" },
-    { mood: "cheer", icon: "sparkle", text: "Higher than last time. Good momentum" },
+    { mood: "cheer", icon: "sparkle", text: "{score} points, up from last time. Good momentum" },
     { mood: "cheer", icon: "sparkle", text: "Another step up. You're getting there" },
+    { mood: "cheer", icon: "sparkle", text: "That {tile} tile shows real progress" },
     { mood: "cheer", icon: "sparkle", text: "That run was better. Carry it forward" },
   ],
   lower: [
-    { mood: "soft", icon: "target", text: "Good run! Shake it off and go again" },
+    { mood: "soft", icon: "target", text: "Good run! {moves} moves of practice. Go again while it's fresh" },
     { mood: "soft", icon: "target", text: "Every game counts toward your reward" },
     { mood: "soft", icon: "target", text: "Not your best, but every run teaches you" },
     { mood: "soft", icon: "target", text: "Take a breath and try another board" },
     { mood: "soft", icon: "target", text: "Good effort. The next one could be the one" },
-    { mood: "soft", icon: "target", text: "Solid run. Go again while it's fresh" },
+    { mood: "soft", icon: "target", text: "Solid run. Your {tile} tile shows the skill" },
     { mood: "soft", icon: "target", text: "Small step back, big comeback ahead" },
     { mood: "soft", icon: "target", text: "Keep sliding. Your best is still in you" },
+    { mood: "soft", icon: "target", text: "You stuck with {moves} moves. That's effort" },
+    { mood: "soft", icon: "target", text: "Shake it off. The next board is a fresh start" },
   ],
 };
 
@@ -95,6 +106,22 @@ export function celebrationLine(i: { tier: Tier; allDone: boolean; recent: strin
   const pool = i.allDone ? ALL_DONE_LINES : TIER_LINES[i.tier];
   const text = pickFresh(pool.map((l) => l.text), i.recent, i.seed);
   return pool.find((l) => l.text === text) ?? pool[0];
+}
+
+export interface LineContext {
+  score: number;
+  tile: number;
+  moves: number;
+  /** Points above the last submitted run (0 when there was none). */
+  delta: number;
+}
+
+const fmt = (n: number) => Math.max(0, Math.round(n)).toLocaleString("en-US");
+
+/** A line template with its placeholders filled in. Unknown placeholders are left as they are. */
+export function renderLine(text: string, ctx: LineContext): string {
+  const values: Record<string, string> = { score: fmt(ctx.score), tile: fmt(ctx.tile), moves: fmt(ctx.moves), delta: fmt(ctx.delta) };
+  return text.replace(/\{(score|tile|moves|delta)\}/g, (_, key: string) => values[key]);
 }
 
 /** How many lines a player must not see again in a row. */

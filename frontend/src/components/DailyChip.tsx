@@ -3,6 +3,7 @@ import Link from "next/link";
 import { useDailyProgress, useClaimable } from "../hooks/useDailyRewards";
 import { dailyCardHref, dailyChipState, type DailyChipState } from "../lib/dailyChip";
 import { LineIcon, SegmentBar } from "./FeelFx";
+import { capTitle } from "../lib/dailyReward";
 
 export function DailyChipView({ state, address, onOpenJourney }: { state: DailyChipState; address: string; onOpenJourney: () => void }) {
   switch (state.kind) {
@@ -18,10 +19,9 @@ export function DailyChipView({ state, address, onOpenJourney }: { state: DailyC
       );
     case "done":
       return (
-        <button type="button" className="dchip dchip--done" onClick={onOpenJourney} aria-label="Done for today. Open your journey">
+        <button type="button" className="dchip dchip--done" onClick={onOpenJourney} aria-label={`${capTitle(state.of)}. Open your journey`}>
           <LineIcon name="moon" size={16} />
-          <span className="dchip__label">Done for today</span>
-          <SegmentBar filled={state.of} total={state.of} />
+          <span className="dchip__label">{capTitle(state.of)}</span>
         </button>
       );
     case "progress":
