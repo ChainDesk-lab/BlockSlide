@@ -4,6 +4,7 @@ import { CloseIcon, FlameIcon } from "./icons";
 import { CoinBurst, LineIcon, SegmentBar, TileConfetti } from "./FeelFx";
 import { STAGE_MOOD, type Line, type ProgressCopy, type SubmitStage } from "../lib/celebration";
 import { sheetClosable } from "../lib/modalControl";
+import type { ClaimStatus } from "../hooks/useClaimDailyRewards";
 import Modal from "./Modal";
 
 export interface GameOverSheetProps {
@@ -29,8 +30,12 @@ export interface GameOverSheetProps {
   onJourney: () => void;
   /** Collapse the sheet to the floating pill. The score and the Submit action stay available from the pill. */
   onClose: () => void;
-  /** V8: go to the profile's claim card (the reward is earned, not yet paid). */
-  onClaim: () => void;
+  /** The reward is earned but not yet paid: the claim runs from this dialog. */
+  claim: { status: ClaimStatus; error: string | null; verify: boolean; claimed: { count: number; amountG: number } | null };
+  /** "Claim 25 G$" (the waiting amount). */
+  claimLabel: string;
+  onClaimNow: () => void;
+  onVerifyClaim: () => void;
   /** On-chain streak, shown in the celebration. */
   streak: { days: number; active: boolean } | null;
   /** Extra content shown in the done stage (e.g. challenge share). */
@@ -41,7 +46,8 @@ const FRIENDLY_ERROR = "Something went wrong saving your game. Your run is still
 
 /** The game-over dialog after a game ends: submit, confirming, saving, the celebration, or a retry. Centred on every screen. */
 export default function GameOverSheet(p: GameOverSheetProps) {
-  const closable = sheetClosable(p.stage);
+  const claimBusy = p.claim.status === "signing" || p.claim.status === "claiming";
+  const closable = sheetClosable(p.stage, claimBusy);
   const parts = p.stage === "done" && p.celebration ? donePart(p) : activePart(p);
   return (
     <Modal open titleId="gos-title" closable={closable} onRequestClose={p.onClose} returnFocusSelector=".gos-pill" className={`gos gos--${p.stage}`}>
@@ -66,14 +72,12 @@ function activePart(p: GameOverSheetProps): { body: ReactNode; actions: ReactNod
   const actions = p.stage === "ready" || p.stage === "rejected" ? (
     <>
       <button type="button" className="btn btn--primary btn--block gos__primary" data-autofocus onClick={p.onSubmit}>Submit score</button>
-      <button type="button" className="gos__secondary" onClick={p.onPlayAgain}>Play again without saving</button>
     </>
   ) : p.stage === "error" ? (
     <>
       <button type="button" className="btn btn--primary btn--block gos__primary" data-autofocus onClick={p.onSubmit}>
         <LineIcon name="refresh" size={16} /> Retry
       </button>
-      <button type="button" className="gos__secondary" onClick={p.onPlayAgain}>Play again without saving</button>
     </>
   ) : null;
   const body = (
@@ -148,15 +152,48 @@ function Status({ icon, title, sub, spin, small }: { icon: "wallet" | "chain" | 
   );
 }
 
+/** Claim progress under the reward: confirm in wallet, claiming, the error (friendly), or the paid amount. */
+function ClaimStatusLine({ claim }: { claim: GameOverSheetProps["claim"] }) {
+  if (claim.claimed) {
+    return (
+      <p className="gos__claimed" role="status">
+        <CoinBurst /> +{claim.claimed.amountG} G$ claimed
+      </p>
+    );
+  }
+  if (claim.status === "signing") return <p className="gos__claim-status" role="status"><LineIcon name="wallet" size={16} /> Confirm in your wallet</p>;
+  if (claim.status === "claiming") return <p className="gos__claim-status" role="status"><LineIcon name="chain" size={16} /> Claiming…</p>;
+  if (claim.status === "error" && claim.error) {
+    return <p className="gos__claim-status gos__claim-status--error" role="alert"><LineIcon name="refresh" size={16} /> {claim.error}</p>;
+  }
+  return null;
+}
+
 function donePart(p: GameOverSheetProps): { body: ReactNode; actions: ReactNode } {
   const c = p.celebration!;
   const earned = c.progress.kind === "earned";
-  const actions = earned ? (
+  const { status, verify, claimed } = p.claim;
+  const claiming = status === "signing" || status === "claiming";
+  // Claim straight from the reward: one primary action, the claim status lines above it.
+  const claimActions = claimed ? (
     <>
-      <button type="button" className="btn btn--primary btn--block gos__primary" data-autofocus onClick={p.onClaim}>Claim on your profile</button>
-      <button type="button" className="gos__secondary" onClick={p.onPlayAgain}>Play again</button>
+      <button type="button" className="btn btn--primary btn--block gos__primary" data-autofocus onClick={p.onPlayAgain}>Play again</button>
+      <button type="button" className="gos__secondary" onClick={p.onJourney}>See your journey</button>
+    </>
+  ) : verify ? (
+    <>
+      <button type="button" className="btn btn--primary btn--block gos__primary" data-autofocus onClick={p.onVerifyClaim}>Verify identity</button>
+      <button type="button" className="gos__secondary" onClick={p.onPlayAgain} disabled={claiming}>Play again</button>
     </>
   ) : (
+    <>
+      <button type="button" className="btn btn--primary btn--block gos__primary" data-autofocus disabled={claiming} onClick={p.onClaimNow}>
+        {claiming ? "Claiming…" : status === "error" ? "Try again" : p.claimLabel}
+      </button>
+      <button type="button" className="gos__secondary" onClick={p.onPlayAgain} disabled={claiming}>Play again</button>
+    </>
+  );
+  const actions = earned ? claimActions : (
     <>
       <button type="button" className="btn btn--primary btn--block gos__primary" data-autofocus onClick={p.onPlayAgain}>Play again</button>
       <button type="button" className="gos__secondary" onClick={p.onJourney}>See your journey</button>
@@ -176,7 +213,9 @@ function donePart(p: GameOverSheetProps): { body: ReactNode; actions: ReactNode 
       {!earned && <p className="gos__line"><span className="gos__line-icon"><LineIcon name={c.line.icon} size={18} /></span>{c.line.text}</p>}
 
       {p.streak && p.streak.days > 0 && (
-        <p className="gos__streak"><FlameIcon size={14} /> {p.streak.days}-day streak{p.streak.active ? "" : " (paused)"}</p>
+        <span className={`gos__streak-badge ${p.streak.active ? "" : "gos__streak-badge--paused"}`}>
+          <FlameIcon size={14} /> {p.streak.days}-day streak{p.streak.active ? "" : " (paused)"}
+        </span>
       )}
       <div className={`gos__reward gos__reward--${c.progress.kind}`} role="status">
         {earned && <CoinBurst />}
@@ -190,6 +229,8 @@ function donePart(p: GameOverSheetProps): { body: ReactNode; actions: ReactNode 
       {c.progress.kind !== "unverified" && c.progress.kind !== "all" && (
         <SegmentBar filled={c.progress.filled} total={c.progress.total} />
       )}
+
+      {earned && <ClaimStatusLine claim={p.claim} />}
 
       {p.children}
 

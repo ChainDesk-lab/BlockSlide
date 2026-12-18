@@ -184,3 +184,48 @@ test.describe("game-over content", () => {
     expect(new Set(heights).size, JSON.stringify(heights)).toBe(1);
   });
 });
+
+test.describe("claim from the reward modal", () => {
+  test.use({ viewport: { width: 390, height: 844 } });
+
+  test("no 'Play again without saving' on the ready stage", async ({ page }) => {
+    await go(page, "ready");
+    await expect(page.getByText("Play again without saving")).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "Submit score" })).toBeVisible();
+  });
+
+  test("while the claim is signing the dialog cannot be closed", async ({ page }) => {
+    await go(page, "earned-signing");
+    await expect(page.locator(".gos__claim-status")).toContainText("Confirm in your wallet");
+    await expect(page.locator(".gos__saving")).toHaveText("Saving…");
+    await page.keyboard.press("Escape");
+    await page.locator(".modal-overlay").click({ position: { x: 4, y: 4 } });
+    await expect(dialog(page)).toBeVisible();
+    await expect(page.locator(".gos-pill")).toHaveCount(0);
+  });
+
+  test("claimed shows the paid amount and Play again; the streak is a badge", async ({ page }) => {
+    await go(page, "earned-claimed");
+    await expect(page.locator(".gos__claimed")).toContainText("+25 G$ claimed");
+    await expect(page.getByRole("button", { name: "Play again" })).toBeVisible();
+    await expect(page.locator(".gos__streak-badge")).toContainText("3-day streak");
+  });
+
+  test("an error keeps the run, in friendly words, with Try again", async ({ page }) => {
+    await go(page, "earned-error");
+    await expect(page.locator(".gos__claim-status--error")).toContainText("Nothing was lost");
+    await expect(page.getByRole("button", { name: "Try again" })).toBeVisible();
+  });
+
+  test("the claim states fit at 360x640 with no scrolling", async ({ page }) => {
+    await page.setViewportSize({ width: 360, height: 640 });
+    for (const state of ["earned-signing", "earned-claimed", "earned-error"]) {
+      await go(page, state);
+      const scrolls = await page.evaluate(() => {
+        const b = document.querySelector(".modal__body") as HTMLElement;
+        return b.scrollHeight > b.clientHeight + 1;
+      });
+      expect(scrolls, state).toBe(false);
+    }
+  });
+});

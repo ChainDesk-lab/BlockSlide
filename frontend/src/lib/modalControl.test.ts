@@ -9,6 +9,10 @@ describe("sheetClosable", () => {
     expect(sheetClosable("saving")).toBe(false);
     expect(sheetClosable("confirm-wallet")).toBe(false);
   });
+  it("is locked while a claim is signing or claiming, and open once it is done", () => {
+    expect(sheetClosable("done", true)).toBe(false);
+    expect(sheetClosable("done", false)).toBe(true);
+  });
 });
 
 describe("nextFocusIndex (focus trap)", () => {
