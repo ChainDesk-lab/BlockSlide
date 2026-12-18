@@ -301,9 +301,10 @@ export default function App() {
 
   // Auto-clear stale error messages when the session expires so the user
   // isn't stuck seeing "Your session expired" with no way to dismiss it.
+  // Keeps a shown reason (e.g. "session expired, start a new game") instead of clearing it.
   useEffect(() => {
-    if (sessionExpired) reset();
-  }, [sessionExpired, reset]);
+    if (sessionExpired && !issue?.action) reset();
+  }, [sessionExpired, reset, issue]);
 
   const gameEnded = state && (state.over || state.won);
   const stuckActive = phase === "active" && !state;

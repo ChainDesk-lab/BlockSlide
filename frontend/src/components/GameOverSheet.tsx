@@ -24,7 +24,7 @@ export interface GameOverSheetProps {
   /** Raw error text from the submit (shown small, after a friendly line). */
   error: string | null;
   /** The submit's failure as the sheet shows it: an optional title, a support code, and whether it may still land. */
-  issue?: { title: string | null; code: string; pending: boolean } | null;
+  issue?: { title: string | null; code: string; pending: boolean; action?: "retry" | "new_game" } | null;
   /** Celebration after a confirmed submit. */
   celebration: { line: Line; progress: ProgressCopy; tierBest: boolean } | null;
   onSubmit: () => void;
@@ -77,9 +77,13 @@ function activePart(p: GameOverSheetProps): { body: ReactNode; actions: ReactNod
     </>
   ) : p.stage === "error" ? (
     <>
-      <button type="button" className="btn btn--primary btn--block gos__primary" data-autofocus onClick={p.onSubmit}>
-        {p.issue?.pending ? "Check again" : <><LineIcon name="refresh" size={16} /> Retry</>}
-      </button>
+      {p.issue?.action === "new_game" ? (
+        <button type="button" className="btn btn--primary btn--block gos__primary" data-autofocus onClick={p.onPlayAgain}>Start a new game</button>
+      ) : (
+        <button type="button" className="btn btn--primary btn--block gos__primary" data-autofocus onClick={p.onSubmit}>
+          {p.issue?.pending ? "Check again" : <><LineIcon name="refresh" size={16} /> Retry</>}
+        </button>
+      )}
     </>
   ) : null;
   const body = (

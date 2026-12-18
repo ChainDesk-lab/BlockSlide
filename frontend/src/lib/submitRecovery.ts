@@ -214,3 +214,47 @@ export function clearPending(kind: PendingTx["kind"], address: string): void {
 }
 
 export const STILL_CONFIRMING_TITLE = "Still confirming on Celo. Check again";
+
+// ── Runs that can't be saved ─────────────────────────────────────────────────
+
+/** Plain-words reasons a run can never be saved. The player gets "Start a new game", not Retry. */
+export const UNSAVEABLE_COPY = {
+  SESSION_EXPIRED: "This game's session expired. Games must be saved within 2 hours, so this score can't be saved. Start a new game.",
+  NO_ACTIVE_SESSION: "This game's session is no longer open on-chain. It was already saved, or it expired. Start a new game.",
+  INVALID_SEED: "This game doesn't match the session on-chain. It was probably replaced by a game in another tab, or its seed was lost. Start a new game.",
+  SEED_LOST: "This game's seed was lost on this device, so it can't be saved here. Start a new game.",
+  OPEN_IN_OTHER_TAB: "This game is open in another tab. It was replaced by a newer game there, so it can't be saved here. Start a new game.",
+} as const;
+
+export type UnsaveableKey = keyof typeof UNSAVEABLE_COPY;
+
+/** What the game-over sheet shows for a failed submit. action "new_game" replaces Retry. */
+export type SubmitIssue = { title: string | null; code: string; pending: boolean; action?: "retry" | "new_game" };
+
+export function unsaveableIssue(key: UnsaveableKey): SubmitIssue {
+  return { title: UNSAVEABLE_COPY[key], code: `GAME-${key}`, pending: false, action: "new_game" };
+}
+
+/** Which unsaveable reason a contract revert means, if any. */
+export function unsaveableKeyForRevert(name: string | null): UnsaveableKey | null {
+  switch (name) {
+    case "SessionExpired": return "SESSION_EXPIRED";
+    case "NoActiveSession": return "NO_ACTIVE_SESSION";
+    case "InvalidSeed": return "INVALID_SEED";
+    default: return null;
+  }
+}
+
+export const SESSION_CHANNEL = "blockslide-sessions";
+
+/**
+ * True when another tab started a newer game for the same wallet, so this tab's game is no longer the
+ * one on-chain. Only a newer start counts, so the newer tab never sees itself replaced.
+ */
+export function replacedByOtherTab(
+  own: { at: number; tab: string },
+  other: { address: string; at: number; tab: string },
+  address: string,
+): boolean {
+  return other.tab !== own.tab && other.address === address.toLowerCase() && other.at > own.at;
+}

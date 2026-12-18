@@ -41,6 +41,21 @@ describe("submit failure on the game-over sheet", () => {
     expect(html).not.toContain(">Retry<");
   });
 
+  it("an unsaveable run says why, gives a code, and offers Start a new game instead of Retry", () => {
+    const html = render({ issue: { title: "This game's session expired. Games must be saved within 2 hours, so this score can't be saved. Start a new game.", code: "GAME-SESSION_EXPIRED", pending: false, action: "new_game" } });
+    expect(html).toContain("session expired");
+    expect(html).toContain("Error code GAME-SESSION_EXPIRED");
+    expect(html).toContain("Start a new game");
+    expect(html).not.toContain(">Retry<");
+    expect(html).not.toContain("Check again");
+  });
+
+  it("a gate message arrives as the issue title from the hook, so the player sees it", () => {
+    const html = render({ issue: { title: "Wallet is still connecting — please wait a moment and try again.", code: "GATE-SUBMIT", pending: false } });
+    expect(html).toContain("Wallet is still connecting");
+    expect(html).toContain("Retry");
+  });
+
   it("the friendly line is still shown when no issue is set (gate errors)", () => {
     const html = render({ issue: null });
     expect(html).toContain("Something went wrong saving your game. Your run is still here.");

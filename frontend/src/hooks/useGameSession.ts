@@ -32,12 +32,18 @@ import {
   clearPending,
   errorCodeFor,
   loadPending,
+  SESSION_CHANNEL,
+  UNSAVEABLE_COPY,
   recoveryClient,
+  replacedByOtherTab,
   revertNameOf,
   savePending,
   settle,
+  unsaveableIssue,
+  unsaveableKeyForRevert,
   waitForReceiptCapped,
   type PendingTx,
+  type SubmitIssue,
   type SubmitStageName,
 } from "../lib/submitRecovery";
 import { APP_VERSION, reportClientError } from "../lib/clientError";
@@ -120,7 +126,32 @@ export function useGameSession() {
   const [error, setError] = useState<string | null>(null);
   // What the sheet shows for a failed or unconfirmed submit: an optional title (null = the friendly line)
   // and a short code for support. pending = the transaction may still land; the player checks again.
-  const [issue, setIssue] = useState<{ title: string | null; code: string; pending: boolean } | null>(null);
+  const [issue, setIssue] = useState<SubmitIssue | null>(null);
+  // This tab's own game start (wall clock + a per-tab id), so another tab's newer start can be recognised.
+  const ownSessionRef = useRef<{ at: number; tab: string } | null>(null);
+  const tabIdRef = useRef(Math.random().toString(36).slice(2));
+  const channelRef = useRef<BroadcastChannel | null>(null);
+
+  // Another tab started a newer game for this wallet: this tab's game can't be saved any more.
+  useEffect(() => {
+    if (!address || typeof BroadcastChannel === "undefined") return;
+    const ch = new BroadcastChannel(SESSION_CHANNEL);
+    channelRef.current = ch;
+    ch.onmessage = (ev: MessageEvent) => {
+      const msg = ev.data as { address?: string; at?: number; tab?: string } | null;
+      const own = ownSessionRef.current;
+      if (!own || !msg || typeof msg.at !== "number" || typeof msg.tab !== "string") return;
+      if (replacedByOtherTab(own, { address: msg.address ?? "", at: msg.at, tab: msg.tab }, address)) {
+        ownSessionRef.current = null;
+        setIssue(unsaveableIssue("OPEN_IN_OTHER_TAB"));
+        setError(UNSAVEABLE_COPY.OPEN_IN_OTHER_TAB);
+      }
+    };
+    return () => {
+      ch.close();
+      if (channelRef.current === ch) channelRef.current = null;
+    };
+  }, [address]);
   // True when an active session can't be submitted because its seed is
   // unrecoverable on this device — the only escape is waiting for it to expire.
   const [sessionStuck, setSessionStuck] = useState(false);
@@ -465,9 +496,12 @@ export function useGameSession() {
       try { setUserStorage(address, SESSION_SEED_KEY, candidate); } catch { /* ignore */ }
       // Sync the cache to "active" *before* flipping phase, so the phase-sync
       // effect agrees and never bounces us back to "idle".
-      try { await refetchSession(); } catch { /* ignore */ }
+      let chainStart: bigint | undefined;
+      try { chainStart = (await refetchSession())?.data?.startTime; } catch { /* ignore */ }
+      if (chainStart !== undefined) ownSessionRef.current = { at: Number(chainStart) * 1000, tab: tabIdRef.current };
 
       setError(null);
+      setIssue(null);
       setSessionStuck(false);
       pendingActionRef.current = null;
       setPhase("active");
@@ -661,6 +695,12 @@ export function useGameSession() {
       }
 
       lastStartSeedRef.current = seed;
+      // Tell other tabs for this wallet that a newer game exists; they show "game is open in another tab".
+      if (address) {
+        const at = Date.now();
+        ownSessionRef.current = { at, tab: tabIdRef.current };
+        channelRef.current?.postMessage({ address: address.toLowerCase(), at, tab: tabIdRef.current });
+      }
       // Durably persist the committed seed *before* handing it to the game, so a
       // later board reset / remount / "play locally" can't orphan this session.
       try {
@@ -848,13 +888,16 @@ export function useGameSession() {
       } catch { /* use cached value */ }
 
       if (!session?.active) {
-        setError("No active session found — start a new game first.");
+        setError(UNSAVEABLE_COPY.NO_ACTIVE_SESSION);
+        setIssue(unsaveableIssue("NO_ACTIVE_SESSION"));
         return;
       }
 
+      // Checked before any transaction: a game past the 2-hour limit is never sent, and the player is told why.
       const nowSecs = BigInt(Math.floor(Date.now() / 1000));
       if (nowSecs > session.startTime + 2n * 3600n) {
-        setError("Your session expired — start a new game.");
+        setError(UNSAVEABLE_COPY.SESSION_EXPIRED);
+        setIssue(unsaveableIssue("SESSION_EXPIRED"));
         return;
       }
 
@@ -1077,9 +1120,8 @@ export function useGameSession() {
         } else {
           // Log summary of failed recovery for support debugging
           console.error("[Seed Recovery] SUMMARY: All recovery methods failed", recoveryLog);
-          setError(
-            "This game session can't be submitted — its seed was lost on this device (browser storage was cleared, or you started on a different browser/device).",
-          );
+          setError(UNSAVEABLE_COPY.SEED_LOST);
+          setIssue(unsaveableIssue("SEED_LOST"));
           setSessionStuck(true);
           return;
         }
@@ -1135,7 +1177,8 @@ export function useGameSession() {
             : null;
         if (revert) {
           const name = (revert as { data?: { errorName?: string } }).data?.errorName;
-          setIssue({ title: null, code: errorCodeFor("simulate", simErr), pending: false });
+          const unsaveable = unsaveableKeyForRevert(name ?? null);
+          setIssue(unsaveable ? unsaveableIssue(unsaveable) : { title: null, code: errorCodeFor("simulate", simErr), pending: false });
           setError(name === "InsufficientUndoCredits"
             ? `This game used ${undosUsed} undo${undosUsed === 1 ? "" : "s"}, but your wallet doesn't hold that many credits. Buy more in the shop, then submit again.`
             : parseContractError(simErr as Error));
@@ -1285,7 +1328,8 @@ export function useGameSession() {
     isWrongChain,
     txHash,
     error,
-    issue,
+    // A plain error with no issue of its own (a gate message) is shown as the sheet's title.
+    issue: issue ?? (error ? { title: error, code: "GATE-SUBMIT", pending: false } : null),
     startSession,
     submitScore,
     reset,

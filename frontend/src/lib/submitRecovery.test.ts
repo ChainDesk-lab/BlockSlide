@@ -10,6 +10,9 @@ import {
   settle,
   verdictFor,
   waitForReceiptCapped,
+  replacedByOtherTab,
+  unsaveableIssue,
+  unsaveableKeyForRevert,
   type PendingTx,
 } from "./submitRecovery";
 import { GAME2048_ABI } from "./abi";
@@ -182,5 +185,28 @@ describe("pending record storage", () => {
   it("ignores a corrupt record rather than throwing", () => {
     store.set(`blockslide_pending_submit_${ADDR.toLowerCase()}`, "{not json");
     expect(loadPending("submit", ADDR)).toBeNull();
+  });
+});
+
+describe("unsaveable runs", () => {
+  it("gives a plain reason, a code, and New game (never Retry)", () => {
+    const i = unsaveableIssue("SESSION_EXPIRED");
+    expect(i.title).toContain("Games must be saved within 2 hours");
+    expect(i.code).toBe("GAME-SESSION_EXPIRED");
+    expect(i.action).toBe("new_game");
+    expect(i.pending).toBe(false);
+  });
+  it("maps the contract reverts that mean the run is over", () => {
+    expect(unsaveableKeyForRevert("SessionExpired")).toBe("SESSION_EXPIRED");
+    expect(unsaveableKeyForRevert("NoActiveSession")).toBe("NO_ACTIVE_SESSION");
+    expect(unsaveableKeyForRevert("InvalidSeed")).toBe("INVALID_SEED");
+    expect(unsaveableKeyForRevert("InvalidMoveCount")).toBeNull();
+  });
+  it("a newer game from another tab replaces this one; this tab's own start never does", () => {
+    const own = { at: 1000, tab: "a" };
+    expect(replacedByOtherTab(own, { address: ADDR, at: 2000, tab: "b" }, ADDR)).toBe(true);
+    expect(replacedByOtherTab(own, { address: ADDR, at: 500, tab: "b" }, ADDR)).toBe(false);
+    expect(replacedByOtherTab(own, { address: ADDR, at: 2000, tab: "a" }, ADDR)).toBe(false);
+    expect(replacedByOtherTab(own, { address: "0x00000000000000000000000000000000000000bb", at: 2000, tab: "b" }, ADDR)).toBe(false);
   });
 });
