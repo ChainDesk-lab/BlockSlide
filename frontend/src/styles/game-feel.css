@@ -335,3 +335,38 @@ html.dark-mode .gos { --gos-track: rgba(255, 255, 255, 0.16); --gos-gold-ink: #f
 .gos__claim-status { margin: 0; display: flex; align-items: center; gap: 8px; font-size: 0.9rem; color: var(--text-muted); }
 .gos__claim-status--error { color: var(--gos-error); }
 .gos__primary:disabled { opacity: 0.7; cursor: progress; }
+
+/* Support code under a failed save or claim: small and quiet, so the friendly line stays the message. */
+.gos__code {
+  margin: 4px 0 0;
+  font-size: 12px;
+  opacity: 0.7;
+  font-variant-numeric: tabular-nums;
+}
+
+/* "New version available": bottom of the screen, out of the way of the game-over sheet's buttons. */
+.update-prompt {
+  position: fixed;
+  left: 50%;
+  bottom: 16px;
+  transform: translateX(-50%);
+  z-index: 1000;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 14px;
+  border-radius: 12px;
+  background: var(--surface, #fff);
+  color: var(--text, #1d1d1f);
+  box-shadow: 0 6px 24px rgba(0, 0, 0, 0.18);
+  font-size: 14px;
+}
+.update-prompt__reload {
+  border: 0;
+  border-radius: 8px;
+  padding: 6px 12px;
+  background: var(--accent, #2563eb);
+  color: #fff;
+  font-weight: 600;
+  cursor: pointer;
+}

@@ -129,6 +129,7 @@ export default function App() {
     isSwitchPending,
     isWrongChain,
     error,
+    issue,
     startSession,
     submitScore,
     reset,
@@ -300,9 +301,10 @@ export default function App() {
 
   // Auto-clear stale error messages when the session expires so the user
   // isn't stuck seeing "Your session expired" with no way to dismiss it.
+  // Keeps a shown reason (e.g. "session expired, start a new game") instead of clearing it.
   useEffect(() => {
-    if (sessionExpired) reset();
-  }, [sessionExpired, reset]);
+    if (sessionExpired && !issue?.action) reset();
+  }, [sessionExpired, reset, issue]);
 
   const gameEnded = state && (state.over || state.won);
   const stuckActive = phase === "active" && !state;
@@ -715,7 +717,7 @@ export default function App() {
             {gameFeelV2 && gameEnded && state && sheetStage && !sheetCollapsed && (
               <GameOverSheet
                 onClose={() => setSheetCollapsed(true)}
-                claim={{ status: claimer.status, error: claimer.error, verify: claimer.verify, claimed: claimer.claimed }}
+                claim={{ status: claimer.status, error: claimer.error, code: claimer.errorCode, verify: claimer.verify, claimed: claimer.claimed }}
                 claimLabel={`Claim ${claimable && claimable.count > 0n ? Number(claimable.amount / 10n ** 18n) : (dailyView?.rewardG ?? 25)} G$`}
                 onClaimNow={() => { if (feelAddress) void claimer.claim(feelAddress).then(refetchClaimable); }}
                 onVerifyClaim={() => void startVerification()}
@@ -728,6 +730,7 @@ export default function App() {
                 verified={isVerifiedForSubmission}
                 daily={dailyView ? { done: dailyView.cycleGames, of: dailyView.gamesPerReward, rewardG: dailyView.rewardG } : null}
                 error={error}
+                issue={issue}
                 streak={streakInfo}
                 celebration={celeb && celebProgress ? { line: celeb.line, progress: celebProgress, tierBest: celeb.tierBest } : null}
                 onSubmit={handleSubmit}
