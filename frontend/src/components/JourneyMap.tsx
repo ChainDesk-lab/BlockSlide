@@ -3,7 +3,7 @@ import Modal from "./Modal";
 import Pip from "./Pip";
 import { CloseIcon, CheckCircleIcon } from "./icons";
 import { journeyStops, nextStop, type GameFeelProgress } from "../lib/gameFeel";
-import { dailyLine, trackStops, type DailyView } from "../lib/dailyReward";
+import { capReached, capTitle, dailyLine, trackStops, type DailyView } from "../lib/dailyReward";
 
 interface JourneyMapProps {
   /** Today's reward progress from the chain. Null while loading: the main track then shows an empty cycle. */
@@ -19,7 +19,8 @@ export default function JourneyMap({ daily, progress, onClose, onPlay }: Journey
   const closeRef = useRef<HTMLButtonElement | null>(null);
 
 
-  const track = daily ? trackStops(daily) : [];
+  const capped = daily ? capReached(daily) : false;
+  const track = daily && !capped ? trackStops(daily) : [];
   const nextGame = daily ? (daily.cycleGames >= daily.gamesPerReward ? 1 : daily.cycleGames + 1) : null;
   const deviceStops = journeyStops(progress);
   const deviceNext = nextStop(deviceStops);
@@ -31,7 +32,7 @@ export default function JourneyMap({ daily, progress, onClose, onPlay }: Journey
           <div>
             <p className="journey__eyebrow">Today&apos;s daily reward</p>
             <h2 id="journey-title" className="journey__title">
-              {daily ? `${daily.cycleGames} of ${daily.gamesPerReward} games` : "Loading…"}
+              {daily ? (capped ? capTitle(daily.rewardsPerPlayer) : `${daily.cycleGames} of ${daily.gamesPerReward} games`) : "Loading…"}
             </h2>
           </div>
           <button ref={closeRef} type="button" className="btn btn--xs journey__close" onClick={onClose} aria-label="Close journey">
@@ -41,14 +42,14 @@ export default function JourneyMap({ daily, progress, onClose, onPlay }: Journey
 
         {daily ? (
           <>
-            <ol className="journey__track" aria-label="Games toward today's reward">
+            {!capped && <ol className="journey__track" aria-label="Games toward today's reward">
               {track.map((s) => (
                 <li key={s.index} className={`journey__node ${s.done ? "journey__node--done" : ""} ${s.reward ? "journey__node--reward" : ""} ${nextGame === s.index ? "journey__node--next" : ""}`}>
                   <span className="journey__node-dot" aria-hidden="true">{s.reward ? "G$" : s.done ? <CheckCircleIcon size={14} /> : s.index}</span>
                   <span className="journey__node-label">{s.reward ? `${daily.rewardG} G$` : `Game ${s.index}`}</span>
                 </li>
               ))}
-            </ol>
+            </ol>}
             <p className="journey__daily-line">{dailyLine(daily)}</p>
             <p className="journey__daily-note">Up to {daily.rewardsPerPlayer} rewards a day. Games need a score of {daily.minScore}+ and a verified identity.</p>
           </>

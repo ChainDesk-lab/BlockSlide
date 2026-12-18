@@ -7,6 +7,7 @@ import { STAGE_MOOD, type Line, type ProgressCopy, type SubmitStage } from "../l
 import { sheetClosable } from "../lib/modalControl";
 import type { ClaimStatus } from "../hooks/useClaimDailyRewards";
 import Modal from "./Modal";
+import { capReadyLine } from "../lib/dailyReward";
 
 export interface GameOverSheetProps {
   stage: SubmitStage;
@@ -21,7 +22,8 @@ export interface GameOverSheetProps {
   /** Verified to submit: the ready stage shows the daily progress preview. Unverified players see the verify note. */
   verified: boolean;
   /** Today's progress before this game (cycleGames of gamesPerReward) and the reward size. Null while loading. */
-  daily: { done: number; of: number; rewardG: number } | null;
+  /** rewardsLeft and rewardsPerPlayer (the daily cap) decide whether the progress bar or the cap line shows. */
+  daily: { done: number; of: number; rewardG: number; rewardsLeft?: number; rewardsPerPlayer?: number } | null;
   /** Raw error text from the submit (shown small, after a friendly line). */
   error: string | null;
   /** The submit's failure as the sheet shows it: an optional title, a support code, and whether it may still land. */
@@ -141,7 +143,12 @@ function ReadyNote({ p }: { p: GameOverSheetProps }) {
   }
   return (
     <>
-      {p.daily && (
+      {p.daily && p.daily.rewardsLeft !== undefined && p.daily.rewardsLeft <= 0 && (
+        <div className="gos__daily">
+          <p className="gos__daily-text" data-testid="cap-line">{capReadyLine(p.daily.rewardsPerPlayer ?? p.daily.of)}</p>
+        </div>
+      )}
+      {p.daily && (p.daily.rewardsLeft === undefined || p.daily.rewardsLeft > 0) && (
         <div className="gos__daily">
           <SegmentBar filled={p.daily.done} total={p.daily.of} />
           <p className="gos__daily-text">

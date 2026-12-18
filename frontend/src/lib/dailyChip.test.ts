@@ -76,12 +76,13 @@ describe("DailyChipView", () => {
     expect(out).not.toContain("<button");
   });
 
-  it("done: says done for today with a full bar, and still opens the journey", () => {
+  it("done: the cap is used up, so it says all rewards are earned (no bar), and still opens the journey", () => {
     const out = html({ kind: "done", of: 4 });
-    expect(out).toContain("Done for today");
+    expect(out).toContain("All 4 rewards earned today");
+    expect(out).not.toContain("Done for today");
     expect(out).toMatch(/<button type="button" class="dchip dchip--done"/);
     expect(out).toContain("Open your journey");
-    expect(out.match(/seg-bar__seg--on/g)?.length).toBe(4);
+    expect(out).not.toContain("seg-bar__seg");
   });
 
   it("hidden renders nothing", () => {

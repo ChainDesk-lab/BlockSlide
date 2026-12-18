@@ -42,7 +42,7 @@ import { nextPrompt, isTelegramDue, markTelegramShown, markTelegramJoined, dismi
 import { sounds } from "./lib/sounds";
 import JourneyMap from "./components/JourneyMap";
 import { EMPTY_PROGRESS, isGameFeelV2, readProgress, recordGame, writeProgress, type GameFeelProgress } from "./lib/gameFeel";
-import { christmasDay, pipDayFor, type DailyView } from "./lib/dailyReward";
+import { capReached, capTitle, christmasDay, pipDayFor, type DailyView } from "./lib/dailyReward";
 import { useDailyProgress, useClaimable, useStreak, useSubmitReward, useBestScore } from "./hooks/useDailyRewards";
 import DailyChip from "./components/DailyChip";
 import { useClaimDailyRewards } from "./hooks/useClaimDailyRewards";
@@ -722,7 +722,7 @@ export default function App() {
                 onClick={() => setSheetCollapsed(false)}
                 aria-label={`Open game result: score ${state.score}`}
               >
-                <span>Score {state.score.toLocaleString()} · {Math.min(gamesAtEnd.current ?? dailyView?.gamesToday ?? 0, dailyView?.gamesPerReward ?? 7)}/{dailyView?.gamesPerReward ?? 7}</span>
+                <span>Score {state.score.toLocaleString()} · {dailyView && capReached(dailyView) ? capTitle(dailyView.rewardsPerPlayer) : `${Math.min(gamesAtEnd.current ?? dailyView?.gamesToday ?? 0, dailyView?.gamesPerReward ?? 7)}/${dailyView?.gamesPerReward ?? 7}`}</span>
                 {(sheetStage === "ready" || sheetStage === "rejected" || sheetStage === "error") && (
                   <span className="gos-pill__unsaved">Not saved</span>
                 )}
@@ -742,7 +742,7 @@ export default function App() {
                 isEmail={authType === "magic"}
                 hint={sheetHint}
                 verified={isVerifiedForSubmission}
-                daily={dailyView ? { done: dailyView.cycleGames, of: dailyView.gamesPerReward, rewardG: dailyView.rewardG } : null}
+                daily={dailyView ? { done: dailyView.cycleGames, of: dailyView.gamesPerReward, rewardG: dailyView.rewardG, rewardsLeft: dailyView.rewardsLeft, rewardsPerPlayer: dailyView.rewardsPerPlayer } : null}
                 error={error}
                 issue={issue}
                 streak={streakInfo}
