@@ -11,11 +11,18 @@ import { UNDO_ENABLED } from "../lib/constants";
 
 const STORAGE_KEY = "game_state";
 
+/** Drops the stored copy of this wallet's game without touching the board (used once a save is confirmed). */
+export function forgetPersistedGame(address: string): void {
+  removeUserStorage(address, STORAGE_KEY);
+}
+
 interface PersistedGame {
   seed: string;
   state: GameState;
   /** Undo credits used this game, still to be settled at submit. */
   undosUsed?: number;
+  /** The wallet's on-chain best when this game started; null if it wasn't read. */
+  bestAtStart?: number | null;
 }
 
 export function useGame(
@@ -44,6 +51,10 @@ export function useGame(
   // Direction of the most recent move — the animation layer needs it to know
   // which way tiles slid. Not part of GameState (that stays untouched).
   const [lastDirection, setLastDirection] = useState<Direction | null>(null);
+  // True when the finished game on the board was restored from storage on load, not played in this visit.
+  const [restoredRun, setRestoredRun] = useState(false);
+  // The wallet's on-chain best when this game started, stored with the game. Null if it wasn't read.
+  const [bestAtStart, setBestAtStart] = useState<number | null>(null);
 
   // Keep keyboard/touch handlers from firing while the player is on another
   // screen (Leaderboard/Shop). A ref avoids re-subscribing the listeners.
@@ -83,6 +94,8 @@ export function useGame(
       };
       stateRef.current = restored;
       setState(restored);
+      setRestoredRun(!!(restored.over || restored.won));
+      setBestAtStart(saved.bestAtStart ?? null);
       setSnapshot(null);
       setUndosUsed(saved.undosUsed ?? 0);
     } catch {
@@ -95,11 +108,11 @@ export function useGame(
   // Persist game state whenever it changes
   useEffect(() => {
     if (!address || !state || !seed) return;
-    const data: PersistedGame = { seed, state, undosUsed };
+    const data: PersistedGame = { seed, state, undosUsed, bestAtStart };
     setUserStorage(address, STORAGE_KEY, JSON.stringify(data));
-  }, [address, state, seed, undosUsed]);
+  }, [address, state, seed, undosUsed, bestAtStart]);
 
-  const startNewGame = useCallback((existingSeed?: string) => {
+  const startNewGame = useCallback((existingSeed?: string, bestOnChain: number | null = null) => {
     const s = existingSeed ?? generateSeed();
     console.log(`[useGame] startNewGame called with seed: ${s ? s.slice(0, 10) + "..." : "generated"}`);
     const { state: initial } = initGame(s);
@@ -110,6 +123,8 @@ export function useGame(
     setSnapshot(null);
     setUndosUsed(0);
     setLastDirection(null);
+    setRestoredRun(false);
+    setBestAtStart(bestOnChain);
     console.log(`[useGame] Game initialized with seed, phase should update to 'active' now`);
     return s;
   }, []);
@@ -122,6 +137,8 @@ export function useGame(
     setUndosUsed(0);
     rngRef.current = null;
     setLastDirection(null);
+    setRestoredRun(false);
+    setBestAtStart(null);
     if (address) removeUserStorage(address, STORAGE_KEY);
   }, [address]);
 
@@ -245,5 +262,5 @@ export function useGame(
     return ended;
   }, []);
 
-  return { state, seed, startNewGame, clearGame, handleMove, isInitialized, lastDirection, canUndo, undoLastMove, undosUsed, endGame };
+  return { state, seed, startNewGame, clearGame, handleMove, isInitialized, lastDirection, canUndo, undoLastMove, undosUsed, endGame, restoredRun, bestAtStart };
 }

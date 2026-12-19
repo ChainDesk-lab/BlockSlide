@@ -64,6 +64,6 @@ describe("Pip motion stays under 600 ms and turns off for reduced motion", () =>
   });
 
   it("the game-over sheet stays on the celebration once a confirmed save exists", () => {
-    expect(app).toMatch(/const sheetStage = gameEnded\s*\?\s*\(celeb \? "done"/);
+    expect(app).toMatch(/const sheetStage = gameEnded && !restoreHold\s*\?\s*\(celeb \? "done"/);
   });
 });
