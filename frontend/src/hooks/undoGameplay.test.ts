@@ -164,7 +164,7 @@ describe("Credits, submission and reload", () => {
 
   it("the undo count survives a reload with the saved game; the balance is re-read from the chain", () => {
     const g = src("./useGame.ts");
-    expect(g).toMatch(/const data: PersistedGame = \{ seed, state, undosUsed \};/);
+    expect(g).toMatch(/const data: PersistedGame = \{ seed, state, undosUsed, bestAtStart \};/);
     expect(g).toMatch(/setUndosUsed\(saved\.undosUsed \?\? 0\);/);
     expect(app).toContain('window.addEventListener("scoreSubmitted", onSubmitted);');
   });

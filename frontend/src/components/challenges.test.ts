@@ -118,7 +118,7 @@ describe("wired into the app", () => {
   });
 
   it("a challenge game goes through the same verification gate as any game", () => {
-    const handler = app.slice(app.indexOf("const handleNewGame = async"), app.indexOf("startSession((newSeed)"));
+    const handler = app.slice(app.indexOf("const handleNewGame = async"), app.indexOf("startSession(async (newSeed)"));
     expect(handler).toContain("await refreshGamesStarted()");
     expect(app).toContain("handleNewGame(next.seed);");
   });

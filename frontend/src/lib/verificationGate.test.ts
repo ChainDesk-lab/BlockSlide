@@ -356,22 +356,22 @@ describe("the 'verify to keep playing' pop-up", () => {
 describe("New Game is gated in the app", () => {
   const app = readFileSync(join(__dirname, "../App.tsx"), "utf8");
   it("re-reads the count and blocks before startSession", () => {
-    const handler = app.slice(app.indexOf("const handleNewGame = async"), app.indexOf("startSession((newSeed)"));
+    const handler = app.slice(app.indexOf("const handleNewGame = async"), app.indexOf("startSession(async (newSeed)"));
     expect(handler).toContain("await refreshGamesStarted()");
     expect(handler).toContain('if (g.kind === "blocked")');
     expect(handler).toMatch(/setVerifyRequired\([\s\S]*?\);\s*return;/);
   });
 
   it("a re-read that fails or times out counts as unknown, not as an older cached count", () => {
-    const handler = app.slice(app.indexOf("const handleNewGame = async"), app.indexOf("startSession((newSeed)"));
+    const handler = app.slice(app.indexOf("const handleNewGame = async"), app.indexOf("startSession(async (newSeed)"));
     expect(handler).toContain("gamesStarted: fresh });");
     expect(handler).not.toContain("fresh ??");
   });
 
   it("counts the game on this device once its seed is ready, for unverified players only", () => {
-    const callback = app.slice(app.indexOf("startSession((newSeed)"), app.indexOf("const handleSubmit"));
+    const callback = app.slice(app.indexOf("startSession(async (newSeed)"), app.indexOf("const handleSubmit"));
     expect(callback).toContain("if (gated && address) recordGameStarted(address, newSeed);");
-    expect(callback.indexOf("recordGameStarted(")).toBeLessThan(callback.indexOf("startNewGame(newSeed)"));
+    expect(callback.indexOf("recordGameStarted(")).toBeLessThan(callback.indexOf("startNewGame(newSeed, bestOnChain)"));
     expect(app).toContain('const gated = !isVerifiedForSubmission && identityStatus !== "loading" && identityStatus !== "no-wallet";');
   });
 });

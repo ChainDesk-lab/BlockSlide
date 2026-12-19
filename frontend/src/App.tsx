@@ -22,6 +22,9 @@ import Notice from "./components/Notice";
 import { BoltIcon, TrophyIcon } from "./components/icons";
 import { useGame, forgetPersistedGame } from "./hooks/useGame";
 import { restoredRunVerdict, isNewBest, type RestoredVerdict } from "./lib/restoredRun";
+import { readBestAtStart } from "./lib/bestAtStart";
+import { TARGET_CHAIN } from "./lib/constants";
+import { usePublicClient } from "wagmi";
 import UnsavedRunPill from "./components/UnsavedRunPill";
 import { useNowSeconds } from "./hooks/useNowSeconds";
 import { endedForSave, expiryView, testAgeOverrideSecs } from "./lib/sessionExpiry";
@@ -48,7 +51,7 @@ import { sounds } from "./lib/sounds";
 import JourneyMap from "./components/JourneyMap";
 import { EMPTY_PROGRESS, isGameFeelV2, readProgress, recordGame, writeProgress, type GameFeelProgress } from "./lib/gameFeel";
 import { capReached, capTitle, christmasDay, pipDayFor, type DailyView } from "./lib/dailyReward";
-import { useDailyProgress, useClaimable, useStreak, useSubmitReward, useBestScore } from "./hooks/useDailyRewards";
+import { useDailyProgress, useClaimable, useStreak, useSubmitReward } from "./hooks/useDailyRewards";
 import DailyChip from "./components/DailyChip";
 import { useClaimDailyRewards } from "./hooks/useClaimDailyRewards";
 import { useGoodDollarIdentity } from "./hooks/useGoodDollarIdentity";
@@ -115,7 +118,8 @@ export default function App() {
     setShowHowToPlay(false);
   };
   const boardWrapperRef = useRef<HTMLDivElement>(null);
-  const { state, seed, startNewGame, clearGame, isInitialized, lastDirection, canUndo, undoLastMove, undosUsed, endGame, restoredRun } = useGame(address, view === "game", boardWrapperRef);
+  const bestClient = usePublicClient({ chainId: TARGET_CHAIN.id });
+  const { state, seed, startNewGame, clearGame, isInitialized, lastDirection, canUndo, undoLastMove, undosUsed, endGame, restoredRun, bestAtStart: startBest } = useGame(address, view === "game", boardWrapperRef);
   const liveNowSecs = useNowSeconds();
   // Test-only: ?sessionAgeMin=N treats the session as N minutes old (Preview and dev builds only; see testOverride.mjs).
   const [ageOverrideSecs, setAgeOverrideSecs] = useState<number | null>(null);
@@ -295,13 +299,17 @@ export default function App() {
     // pre-flight checks pass — prevents wiping localStorage when startSession
     // returns early (e.g. active session on-chain), which would cause a seed
     // mismatch when the user later tries to submit their existing game.
-    startSession((newSeed) => {
+    // The wallet's on-chain best, read as the game starts and stored with it: New best is judged against this,
+    // never against a later value. Read in parallel with the seed; null if it can't be read in time (no badge).
+    const bestRead = address && bestClient ? readBestAtStart(bestClient, address) : Promise.resolve(null);
+    startSession(async (newSeed) => {
+      const bestOnChain = await bestRead;
       console.log(`[App] Callback received newSeed=${newSeed ? newSeed.slice(0, 10) + "..." : "null"}`);
       // Count the game on this device too, so the gate also sees games that are never submitted.
       // Keyed by seed, so resuming a session that's already counted doesn't count it again.
       if (gated && address) recordGameStarted(address, newSeed);
       clearGame();
-      startNewGame(newSeed);
+      startNewGame(newSeed, bestOnChain);
       console.log(`[App] startNewGame completed, seed hook should now have: ${newSeed ? newSeed.slice(0, 10) + "..." : "null"}`);
     }, challengeSeed ? { seed: challengeSeed } : undefined);
   };
@@ -359,8 +367,6 @@ export default function App() {
   const gameFeelV2 = isGameFeelV2(process.env.NEXT_PUBLIC_GAME_FEEL_V2);
   const [feelProgress, setFeelProgress] = useState<GameFeelProgress>(EMPTY_PROGRESS);
   const [journeyOpen, setJourneyOpen] = useState(false);
-  // The wallet's best before this game, from the chain. Null until the chain has answered: no badge, no "better" tier.
-  const [bestBefore, setBestBefore] = useState<number | null>(null);
   const [celeb, setCeleb] = useState<{ txHash: `0x${string}`; line: Line; tierBest: boolean; tier: Tier; recent: string[]; seed: number; run: { score: number; highestTile: number; moves: number } } | null>(null);
   const gamesAtEnd = useRef<number | null>(null);
   const rewardsLeftAtEnd = useRef<number | null>(null);
@@ -373,7 +379,6 @@ export default function App() {
   const { claimable, refetch: refetchClaimable } = useClaimable(feelAddress);
   const { startVerification } = useGoodDollarIdentity();
   const streakInfo = useStreak(feelAddress);
-  const chainBest = useBestScore(feelAddress);
 
   // A finished run restored from storage on load is held until the chain says whether it can still be saved
   // (lib/restoredRun.ts). It never opens the modal by itself: an unsaved run shows the pill above the board.
@@ -392,10 +397,7 @@ export default function App() {
     if (!restoreHold || !state || !seed) return;
     const verdict = restoredRunVerdict({
       seed,
-      score: state.score,
-      highestTile: state.highestTile,
       session: restoreSession ? { active: restoreSession.active, startTime: Number(restoreSession.startTime), seedHash: restoreSession.seedHash } : undefined,
-      chainBestScore: chainBest,
       nowSecs,
       readTimedOut: restoreTimedOut,
     });
@@ -406,12 +408,10 @@ export default function App() {
       if (verdict === "expired") setExpiredNote(true);
       clearGame();
     }
-  }, [restoreHold, state, seed, restoreSession, chainBest, nowSecs, restoreTimedOut, restoreDecision, clearGame]);
+  }, [restoreHold, state, seed, restoreSession, nowSecs, restoreTimedOut, restoreDecision, clearGame]);
   const restorePillVisible = restoreHold && restoreDecision?.seed === seed && restoreDecision.verdict === "pill";
   const submitted = phase === "done" && !!lastSubmit;
   const submitReward = useSubmitReward(gameFeelV2 && submitted ? lastSubmit!.txHash : null, feelAddress);
-  const chainBestRef = useRef<bigint | undefined>(undefined);
-  chainBestRef.current = chainBest;
   const dailyRef = useRef<DailyView | null>(null);
   dailyRef.current = dailyView;
   const verifiedRef = useRef(false);
@@ -421,23 +421,16 @@ export default function App() {
   useEffect(() => {
     if (!gameFeelV2) return;
     if (!gameEnded || feelScore === undefined || feelMoves === undefined || feelTile === undefined) {
-      setBestBefore(null);
       setCeleb(null);
       return;
     }
     const rec = recordGame(readProgress(), { score: feelScore, highestTile: feelTile, moveCount: feelMoves });
     if (rec.recorded) writeProgress(rec.progress);
     setFeelProgress(rec.progress);
-    setBestBefore(chainBestRef.current !== undefined ? Number(chainBestRef.current) : null);
     gamesAtEnd.current = dailyRef.current?.gamesToday ?? null;
     rewardsLeftAtEnd.current = dailyRef.current?.rewardsLeft ?? null;
   }, [gameFeelV2, gameEnded, feelScore, feelMoves, feelTile, feelWon]);
 
-  // The chain's best can arrive after the game ended: take it then, as long as this game isn't saved yet.
-  useEffect(() => {
-    if (!gameFeelV2 || !gameEnded || bestBefore !== null || chainBest === undefined || phase === "done") return;
-    setBestBefore(Number(chainBest));
-  }, [gameFeelV2, gameEnded, bestBefore, chainBest, phase]);
 
   // After a confirmed submit: choose the tier line once (never repeating the last five), then remember it.
   const celebrated = useRef<string | null>(null);
@@ -452,7 +445,7 @@ export default function App() {
     const recent = readRecent();
     const lastSubmitted = readLastSubmitted();
     // Without the chain's best, the tier stays neutral: no "best" and no "better than last" claim.
-    const tier = bestBefore === null ? "lower" : tierFor(lastSubmit.score, bestBefore, lastSubmitted);
+    const tier = startBest === null ? "lower" : tierFor(lastSubmit.score, startBest, lastSubmitted);
     const seed = feelProgress.games + lastSubmit.score;
     // No rewards left today (verified, qualifying score): the all-done pool, which never mentions earning.
     const allDone = verifiedRef.current && rewardsLeftAtEnd.current !== null && rewardsLeftAtEnd.current <= 0
@@ -819,7 +812,7 @@ export default function App() {
                 stage={sheetStage}
                 score={celeb ? celeb.run.score : state.score}
                 highestTile={celeb ? celeb.run.highestTile : state.highestTile}
-                newBest={isNewBest(state.score, bestBefore)}
+                newBest={isNewBest(state.score, startBest)}
                 isEmail={authType === "magic"}
                 hint={sheetHint}
                 verified={isVerifiedForSubmission}
