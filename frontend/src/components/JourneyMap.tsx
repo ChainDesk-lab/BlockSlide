@@ -2,28 +2,34 @@ import { useRef } from "react";
 import Modal from "./Modal";
 import Pip from "./Pip";
 import { CloseIcon, CheckCircleIcon } from "./icons";
-import { journeyStops, nextStop, type GameFeelProgress } from "../lib/gameFeel";
 import { capReached, capTitle, dailyLine, trackStops, type DailyView } from "../lib/dailyReward";
+import { countsRule, explainToday } from "../lib/journeyToday";
+import type { TodayGame } from "../lib/journeyToday";
+import type { JourneyTotals } from "../hooks/useJourneyTotals";
 
 interface JourneyMapProps {
   /** Today's reward progress from the chain. Null while loading: the main track then shows an empty cycle. */
   daily: DailyView | null;
-  /** This device's own record (secondary section). */
-  progress: GameFeelProgress;
+  /** Today's submitted games from the chain (null while loading or unreadable). */
+  today: TodayGame[] | null;
+  /** Lifetime numbers from the chain and the subgraph. Null fields show a dash. */
+  totals: JourneyTotals;
+  /** Whether this wallet is verified; unverified players see why their games aren't counting. */
+  verified: boolean;
   onClose: () => void;
   onPlay: () => void;
 }
 
-/** Your journey. The main track is today's daily reward cycle from the chain; the device record sits below. */
-export default function JourneyMap({ daily, progress, onClose, onPlay }: JourneyMapProps) {
-  const closeRef = useRef<HTMLButtonElement | null>(null);
+const dash = (n: number | null) => (n === null ? "—" : n.toLocaleString("en-US"));
 
+/** Your journey. Every number is from the chain (or the subgraph for games played); nothing is kept on this device. */
+export default function JourneyMap({ daily, today, totals, verified, onClose, onPlay }: JourneyMapProps) {
+  const closeRef = useRef<HTMLButtonElement | null>(null);
 
   const capped = daily ? capReached(daily) : false;
   const track = daily && !capped ? trackStops(daily) : [];
   const nextGame = daily ? (daily.cycleGames >= daily.gamesPerReward ? 1 : daily.cycleGames + 1) : null;
-  const deviceStops = journeyStops(progress);
-  const deviceNext = nextStop(deviceStops);
+  const explanation = daily && today ? explainToday({ games: today, counted: daily.gamesToday, minScore: daily.minScore, verified }) : null;
 
   return (
     <Modal open titleId="journey-title" onRequestClose={onClose} className="journey">
@@ -40,6 +46,8 @@ export default function JourneyMap({ daily, progress, onClose, onPlay }: Journey
           </button>
         </header>
 
+        {daily && <p className="journey__rule">{countsRule(daily.minScore)}</p>}
+
         {daily ? (
           <>
             {!capped && <ol className="journey__track" aria-label="Games toward today's reward">
@@ -51,7 +59,13 @@ export default function JourneyMap({ daily, progress, onClose, onPlay }: Journey
               ))}
             </ol>}
             <p className="journey__daily-line">{dailyLine(daily)}</p>
-            <p className="journey__daily-note">Up to {daily.rewardsPerPlayer} rewards a day. Games need a score of {daily.minScore}+ and a verified identity.</p>
+            {explanation === null && <p className="journey__daily-note">Reading today&apos;s games from Celo…</p>}
+            {explanation && explanation.reasons.length > 0 && (
+              <ul className="journey__reasons" aria-label="Games that didn't count today">
+                {explanation.reasons.map((r) => <li key={r}>{r}</li>)}
+              </ul>
+            )}
+            <p className="journey__daily-note">Up to {daily.rewardsPerPlayer} rewards a day.</p>
           </>
         ) : (
           <p className="journey__daily-note">Reading your daily progress from Celo…</p>
@@ -72,19 +86,15 @@ export default function JourneyMap({ daily, progress, onClose, onPlay }: Journey
           </div>
         )}
 
-        <details className="journey__device">
-          <summary>Your bests on this device</summary>
-          <ol className="journey__stops">
-            {deviceStops.map((s) => (
-              <li key={s.id} className={`journey__stop ${s.done ? "journey__stop--done" : ""} ${deviceNext?.id === s.id ? "journey__stop--next" : ""}`}>
-                <span className="journey__dot" aria-hidden="true">{s.done ? <CheckCircleIcon size={16} /> : null}</span>
-                <span className="journey__stop-label">{s.label}</span>
-                <span className="journey__stop-state">{s.done ? "Reached" : deviceNext?.id === s.id ? "Next" : ""}</span>
-              </li>
-            ))}
-          </ol>
-          <p className="journey__note">Best score {progress.bestScore.toLocaleString("en-US")} · best tile {progress.bestTile.toLocaleString("en-US")} · {progress.games} games. Kept on this device.</p>
-        </details>
+        <section className="journey__totals" aria-label="Your totals from Celo">
+          <p className="journey__eyebrow">Your totals (from Celo)</p>
+          <dl className="journey__totals-grid">
+            <div><dt>Games played</dt><dd>{dash(totals.gamesPlayed)}</dd></div>
+            <div><dt>Best score</dt><dd>{dash(totals.bestScore)}</dd></div>
+            <div><dt>Best tile</dt><dd>{dash(totals.bestTile)}</dd></div>
+            <div><dt>XP</dt><dd>{dash(totals.xp)}</dd></div>
+          </dl>
+        </section>
       </div>
     </Modal>
   );

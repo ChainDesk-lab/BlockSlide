@@ -19,7 +19,12 @@ export function useDailyProgress(address: `0x${string}` | undefined) {
   useEffect(() => {
     const refetch = () => { void q.refetch(); };
     window.addEventListener("scoreSubmitted", refetch);
-    return () => window.removeEventListener("scoreSubmitted", refetch);
+    // A claim changes claimedToday, so the map must re-read after it too.
+    window.addEventListener("dailyRewardsChanged", refetch);
+    return () => {
+      window.removeEventListener("scoreSubmitted", refetch);
+      window.removeEventListener("dailyRewardsChanged", refetch);
+    };
   }, [q.refetch]); // eslint-disable-line react-hooks/exhaustive-deps
   const view: DailyView | null = q.data ? toDailyView(q.data as never) : null;
   return { daily: view, raw: (q.data as DailyProgressV8Raw | undefined) ?? null, error: q.isError };
