@@ -4,6 +4,7 @@ import { readUsernames } from "../../../../src/lib/challengeChain";
 import { getChallenge, getChallengeRedis } from "../../../../src/lib/challengeStore";
 import { NO_STORE, fail, unavailable } from "../../../../src/lib/challengeApi";
 import { scanQuietly } from "../../../../src/lib/challengeScan";
+import { CHALLENGES_ENABLED, challengesOffResponse } from "../../../../src/lib/challengeFlag";
 
 /**
  * GET /api/challenges/<id>: one challenge, with the players' usernames. While it waits for a result, the
@@ -14,6 +15,7 @@ export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 export async function GET(_request: NextRequest, { params }: { params: { id: string } }) {
+  if (!CHALLENGES_ENABLED) return challengesOffResponse();
   if (!ID_RE.test(params.id)) return fail(404, "not_found", "There's no challenge at this link.");
   const client = await getChallengeRedis();
   if (!client) return unavailable();

@@ -4,6 +4,7 @@ import { ADDRESS_RE, ID_RE, SESSION_TIMEOUT_MS, publicChallenge, seedHashOf } fr
 import { readSession } from "../../../../../src/lib/challengeChain";
 import { getChallenge, getChallengeRedis, saveChallenge, withChallengeLock } from "../../../../../src/lib/challengeStore";
 import { NO_STORE, fail, overLimit, unavailable } from "../../../../../src/lib/challengeApi";
+import { CHALLENGES_ENABLED, challengesOffResponse } from "../../../../../src/lib/challengeFlag";
 
 /**
  * POST /api/challenges/<id>/accept { address }: makes `address` the opponent. No signature: the
@@ -15,6 +16,7 @@ export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 export async function POST(request: NextRequest, { params }: { params: { id: string } }) {
+  if (!CHALLENGES_ENABLED) return challengesOffResponse();
   if (!ID_RE.test(params.id)) return fail(404, "not_found", "There's no challenge at this link.");
   const body = (await request.json().catch(() => ({}))) as { address?: string };
   if (!body.address || !ADDRESS_RE.test(body.address)) return fail(400, "bad_request", "Which wallet is playing?");

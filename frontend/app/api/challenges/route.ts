@@ -9,6 +9,7 @@ import { NO_STORE, fail, gameProblemMessage, unavailable } from "../../../src/li
 import { scanQuietly } from "../../../src/lib/challengeScan";
 import { issuedAtIsFresh } from "../../../src/lib/referrals";
 import { verifyWalletSignature } from "../../../src/lib/referralStore";
+import { CHALLENGES_ENABLED, challengesOffResponse } from "../../../src/lib/challengeFlag";
 
 /**
  * POST /api/challenges: create a challenge from one of the caller's submitted games.
@@ -19,6 +20,7 @@ export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 export async function POST(request: NextRequest) {
+  if (!CHALLENGES_ENABLED) return challengesOffResponse();
   const body = (await request.json().catch(() => ({}))) as { address?: string; gameTx?: string; issuedAt?: string; signature?: string };
   const { address, gameTx, signature } = body;
   if (!address || !ADDRESS_RE.test(address) || !gameTx || !BYTES32_RE.test(gameTx) || typeof signature !== "string" || !/^0x[0-9a-fA-F]+$/.test(signature)) {
@@ -92,6 +94,7 @@ export async function POST(request: NextRequest) {
 }
 
 export async function GET(request: NextRequest) {
+  if (!CHALLENGES_ENABLED) return challengesOffResponse();
   const address = request.nextUrl.searchParams.get("address");
   if (!address || !ADDRESS_RE.test(address)) return fail(400, "bad_request", "Which wallet? Pass ?address=0x…");
   const client = await getChallengeRedis();
