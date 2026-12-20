@@ -49,6 +49,8 @@ import { verificationGate, recordGameStarted, FREE_UNVERIFIED_GAMES } from "./li
 import { nextPrompt, isTelegramDue, markTelegramShown, markTelegramJoined, dismissTelegramForWeek, isNewGameStart } from "./lib/promptSequence";
 import { sounds } from "./lib/sounds";
 import JourneyMap from "./components/JourneyMap";
+import { useTodayGames } from "./hooks/useTodayGames";
+import { useJourneyTotals } from "./hooks/useJourneyTotals";
 import { EMPTY_PROGRESS, isGameFeelV2, readProgress, recordGame, writeProgress, type GameFeelProgress } from "./lib/gameFeel";
 import { capReached, capTitle, christmasDay, pipDayFor, type DailyView } from "./lib/dailyReward";
 import { useDailyProgress, useClaimable, useStreak, useSubmitReward } from "./hooks/useDailyRewards";
@@ -373,7 +375,9 @@ export default function App() {
   useEffect(() => { setFeelProgress(readProgress()); }, []);
   const feelScore = state?.score, feelMoves = state?.moveCount, feelTile = state?.highestTile, feelWon = !!state?.won;
   const feelAddress = gameFeelV2 ? (address as `0x${string}` | undefined) : undefined;
-  const { daily: dailyView } = useDailyProgress(feelAddress);
+  const { daily: dailyView, raw: dailyRaw } = useDailyProgress(feelAddress);
+  const { games: todayGames } = useTodayGames(feelAddress, dailyRaw ? Number(dailyRaw.day) : undefined);
+  const journeyTotals = useJourneyTotals(feelAddress);
   // The reward modal claims directly (no trip to the profile).
   const claimer = useClaimDailyRewards();
   const { claimable, refetch: refetchClaimable } = useClaimable(feelAddress);
@@ -830,7 +834,7 @@ export default function App() {
             )}
             <SubmitDebugPanel />
             {gameFeelV2 && journeyOpen && (
-              <JourneyMap daily={dailyView} progress={feelProgress} onClose={() => setJourneyOpen(false)} onPlay={playFromJourney} />
+              <JourneyMap daily={dailyView} today={todayGames} totals={journeyTotals} verified={isVerifiedForSubmission} onClose={() => setJourneyOpen(false)} onPlay={playFromJourney} />
             )}
           </div>
         )}

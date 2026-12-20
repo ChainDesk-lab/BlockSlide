@@ -6,6 +6,7 @@ import {
   decodeFunctionData, encodeAbiParameters, encodeEventTopics, encodeFunctionResult, keccak256, parseTransaction, toFunctionSelector, type Hex,
 } from "viem";
 import { GAME2048_ABI } from "../../frontend/src/lib/abi";
+import { DAILY_REWARD_V8_ABI } from "../../frontend/src/lib/rewardsV8";
 
 export const PLAYER = "0x1111111111111111111111111111111111111111" as const;
 export const GAME = "0xD551317265B9c4D1D453d399D8b8fa0b98D8ceB6" as const;
@@ -64,11 +65,13 @@ export type ChainCalls = {
   session: { active: boolean; startTime: bigint; seedHash: Hex };
   /** The player's on-chain best score (bestScore). */
   bestScore: bigint;
+  /** Today's daily reward progress (dailyProgress). Null answers zeros, as an empty contract would. */
+  daily: Record<string, bigint | boolean> | null;
 };
 
 /** Installs the fake wallet and the RPC mock on the page. Returns the record of what the app sent. */
 export async function installCeloMock(context: BrowserContext): Promise<ChainCalls> {
-  const calls: ChainCalls = { sent: [], holdReceipts: false, staleActiveReads: 0, session: { active: false, startTime: 0n, seedHash: ZERO_WORD as Hex }, bestScore: 0n };
+  const calls: ChainCalls = { sent: [], holdReceipts: false, staleActiveReads: 0, session: { active: false, startTime: 0n, seedHash: ZERO_WORD as Hex }, bestScore: 0n, daily: null };
   let staleLeft = 0;
   const receipts = new Map<Hex, { status: "0x1"; logs: unknown[]; blockNumber: Hex }>();
   let counter = 0;
@@ -133,6 +136,13 @@ export async function installCeloMock(context: BrowserContext): Promise<ChainCal
           return encodeFunctionResult({ abi: MULTICALL3_ABI, functionName: "aggregate3", result: results });
         }
         if (data.startsWith(IS_WHITELISTED)) return encodeAbiParameters([{ type: "bool" }], [true]);
+        // The V8 daily reward read has its own ABI (lib/rewardsV8.ts); answer it from calls.daily when set.
+        try {
+          const d = decodeFunctionData({ abi: DAILY_REWARD_V8_ABI, data });
+          if (d.functionName === "dailyProgress" && calls.daily) {
+            return encodeFunctionResult({ abi: DAILY_REWARD_V8_ABI, functionName: "dailyProgress", result: calls.daily as never });
+          }
+        } catch { /* not the daily read */ }
         try {
           const { functionName } = decodeFunctionData({ abi: GAME2048_ABI, data });
           if (functionName === "bestScore") return encodeFunctionResult({ abi: GAME2048_ABI, functionName, result: calls.bestScore });
