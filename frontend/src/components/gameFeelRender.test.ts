@@ -110,7 +110,7 @@ describe("GameOverSheet: celebration", () => {
 });
 
 describe("JourneyMap", () => {
-  const noTotals = { gamesPlayed: null, bestScore: null, bestTile: null, xp: null };
+  const noTotals = { gamesPlayed: null, bestScore: null, bestTile: null, xp: null, podiums: null };
   const props = (p: Partial<Parameters<typeof JourneyMap>[0]> = {}) =>
     renderToStaticMarkup(createElement(JourneyMap, { daily, today: [{ score: 900 }, { score: 300 }, { score: 700 }, { score: 800 }], totals: noTotals, verified: true, onClose: () => {}, onPlay: () => {}, ...p }));
 
@@ -119,12 +119,12 @@ describe("JourneyMap", () => {
     expect(html).toContain("4 of 7 games");
     expect(html).toContain("Game 1");
     expect(html).toContain("25 G$");
-    expect(html).toContain("Up to 4 rewards a day");
+    expect(html).toContain("Claimed today: 1 of 4 rewards");
     expect(html).toContain("Game 5 of 7");
   });
 
   it("states the counting rule with the on-chain minimum and the reset time", () => {
-    expect(props()).toContain("Counts saved games scoring 500+ (verified players). Resets daily at 1:00 AM.");
+    expect(props()).toMatch(/Counts saved games scoring 500\+ \(verified players\)\. Resets daily at .+ \(00:00 UTC\)\./);
   });
 
   it("explains games that didn't count today", () => {
@@ -141,7 +141,7 @@ describe("JourneyMap", () => {
     expect(html).toContain("Your totals (from Celo)");
     expect(html).toContain("Games played");
     expect(html).not.toContain("Your bests on this device");
-    expect(props({ totals: { gamesPlayed: 12, bestScore: 5736, bestTile: 512, xp: 40 } })).toContain("5,736");
+    expect(props({ totals: { gamesPlayed: 12, bestScore: 5736, bestTile: 512, xp: 40, podiums: 2 } })).toContain("5,736");
   });
 
   it("shows a loading state before the chain read arrives", () => {

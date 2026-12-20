@@ -3,7 +3,7 @@ import Modal from "./Modal";
 import Pip from "./Pip";
 import { CloseIcon, CheckCircleIcon } from "./icons";
 import { capReached, capTitle, dailyLine, trackStops, type DailyView } from "../lib/dailyReward";
-import { countsRule, explainToday } from "../lib/journeyToday";
+import { countsRule, explainToday, resetTimeLabel } from "../lib/journeyToday";
 import type { TodayGame } from "../lib/journeyToday";
 import type { JourneyTotals } from "../hooks/useJourneyTotals";
 
@@ -46,7 +46,7 @@ export default function JourneyMap({ daily, today, totals, verified, onClose, on
           </button>
         </header>
 
-        {daily && <p className="journey__rule">{countsRule(daily.minScore)}</p>}
+        {daily && <p className="journey__rule">{countsRule(daily.minScore, resetTimeLabel())}</p>}
 
         {daily ? (
           <>
@@ -65,7 +65,7 @@ export default function JourneyMap({ daily, today, totals, verified, onClose, on
                 {explanation.reasons.map((r) => <li key={r}>{r}</li>)}
               </ul>
             )}
-            <p className="journey__daily-note">Up to {daily.rewardsPerPlayer} rewards a day.</p>
+            <p className="journey__daily-note">Claimed today: {daily.rewardsPaidToday} of {daily.rewardsPerPlayer} rewards.</p>
           </>
         ) : (
           <p className="journey__daily-note">Reading your daily progress from Celo…</p>
@@ -93,6 +93,7 @@ export default function JourneyMap({ daily, today, totals, verified, onClose, on
             <div><dt>Best score</dt><dd>{dash(totals.bestScore)}</dd></div>
             <div><dt>Best tile</dt><dd>{dash(totals.bestTile)}</dd></div>
             <div><dt>XP</dt><dd>{dash(totals.xp)}</dd></div>
+            <div><dt>Bounty podiums</dt><dd>{dash(totals.podiums)}</dd></div>
           </dl>
         </section>
       </div>

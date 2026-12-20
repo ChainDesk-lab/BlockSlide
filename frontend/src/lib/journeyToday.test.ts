@@ -1,9 +1,38 @@
 import { describe, expect, it } from "vitest";
-import { countsRule, dayStartSecs, explainToday, firstBlockAtOrAfter } from "./journeyToday";
+import { blockRanges, countsRule, dayStartSecs, explainToday, firstBlockAtOrAfter, mergeGameLogs, resetTimeLabel } from "./journeyToday";
 
 describe("countsRule", () => {
   it("states the rule with the on-chain minimum and the reset time", () => {
-    expect(countsRule(500)).toBe("Counts saved games scoring 500+ (verified players). Resets daily at 1:00 AM.");
+    expect(countsRule(500, "1:00 AM GMT+1 (00:00 UTC)")).toBe("Counts saved games scoring 500+ (verified players). Resets daily at 1:00 AM GMT+1 (00:00 UTC).");
+  });
+});
+
+describe("resetTimeLabel", () => {
+  // 00:00 UTC is 1:00 AM in Lagos (UTC+1) and 7:00 PM the day before in New York (EST, UTC-5 in winter).
+  const winter = new Date("2026-12-20T15:30:00Z");
+  it("shows UTC midnight in the player's own timezone", () => {
+    expect(resetTimeLabel(winter, "Africa/Lagos", "en-US")).toBe("1:00 AM GMT+1 (00:00 UTC)");
+    expect(resetTimeLabel(winter, "America/New_York", "en-US")).toBe("7:00 PM EST (00:00 UTC)");
+  });
+  it("uses the same UTC day before and after the player's local midnight", () => {
+    expect(resetTimeLabel(new Date("2026-12-20T00:10:00Z"), "UTC", "en-US")).toBe("12:00 AM UTC (00:00 UTC)");
+  });
+});
+
+describe("mergeGameLogs", () => {
+  it("adds new logs and never removes a game a later read missed", () => {
+    const first = mergeGameLogs(new Map(), [
+      { transactionHash: "0xaa", logIndex: 1, score: 900 },
+      { transactionHash: "0xbb", logIndex: 4, score: 300 },
+    ]);
+    const second = mergeGameLogs(first, [{ transactionHash: "0xbb", logIndex: 4, score: 300 }]);
+    expect([...second.values()]).toEqual([900, 300]);
+    const third = mergeGameLogs(second, [{ transactionHash: "0xcc", logIndex: 0, score: 700 }]);
+    expect([...third.values()]).toEqual([900, 300, 700]);
+  });
+  it("skips a log with no tx hash or index rather than guessing a key", () => {
+    const seen = mergeGameLogs(new Map(), [{ transactionHash: null, logIndex: 0, score: 1 }, { transactionHash: "0xdd", logIndex: null, score: 2 }]);
+    expect(seen.size).toBe(0);
   });
 });
 
@@ -56,5 +85,14 @@ describe("firstBlockAtOrAfter", () => {
 
   it("returns null when nothing in range is at or after the target", async () => {
     expect(await firstBlockAtOrAfter(9_999, 0n, 10n, timeOf)).toBeNull();
+  });
+});
+
+describe("blockRanges", () => {
+  it("covers from..to in inclusive steps with no gaps or overlaps, the last one clipped", () => {
+    expect(blockRanges(1n, 12_000n, 5_000n)).toEqual([[1n, 5_000n], [5_001n, 10_000n], [10_001n, 12_000n]]);
+  });
+  it("is empty when there is nothing new to read", () => {
+    expect(blockRanges(10n, 9n, 5_000n)).toEqual([]);
   });
 });

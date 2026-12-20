@@ -5,12 +5,44 @@
 // verified when it was submitted. The chain counts those games (dailyProgress.gamesToday); this module
 // explains the rest.
 
-/** The contract's day boundary, in the words the player sees on the map. */
-export const RESET_TIME_LABEL = "1:00 AM";
+/**
+ * When the contract's day resets (00:00 UTC), in the player's own timezone, e.g. "1:00 AM GMT+1" for West Africa.
+ * Formatted from `now`'s UTC date so the local time is right on either side of a DST change.
+ */
+export function resetTimeLabel(now: Date = new Date(), timeZone?: string, locale = "en-US"): string {
+  const utcMidnight = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()));
+  const local = new Intl.DateTimeFormat(locale, { hour: "numeric", minute: "2-digit", timeZoneName: "short", timeZone }).format(utcMidnight);
+  return `${local} (00:00 UTC)`;
+}
 
 /** The journey's one-line rule. The minimum comes from the chain (dailyProgress.minScore). */
-export function countsRule(minScore: number): string {
-  return `Counts saved games scoring ${minScore.toLocaleString("en-US")}+ (verified players). Resets daily at ${RESET_TIME_LABEL}.`;
+export function countsRule(minScore: number, resetLabel: string = resetTimeLabel()): string {
+  return `Counts saved games scoring ${minScore.toLocaleString("en-US")}+ (verified players). Resets daily at ${resetLabel}.`;
+}
+
+/**
+ * Inclusive block ranges covering from..to in steps of `size`. Public RPCs cap eth_getLogs at a range (Ankr rejects
+ * a day's worth in one call), so a day is read in ranges like the bounty scan does.
+ */
+export function blockRanges(from: bigint, to: bigint, size: bigint): Array<[bigint, bigint]> {
+  const out: Array<[bigint, bigint]> = [];
+  for (let a = from; a <= to; a += size) {
+    const b = a + size - 1n;
+    out.push([a, b > to ? to : b]);
+  }
+  return out;
+}
+
+/**
+ * Adds this read's ScoreSubmitted logs to the games already seen for the day, keyed by tx hash and log index.
+ * A game is never removed by a later read: a read that misses a log can only undercount, so the union is kept.
+ */
+export function mergeGameLogs(seen: Map<string, number>, logs: { transactionHash: string | null; logIndex: number | null; score: number }[]): Map<string, number> {
+  for (const l of logs) {
+    if (!l.transactionHash || l.logIndex === null) continue;
+    seen.set(`${l.transactionHash}:${l.logIndex}`, l.score);
+  }
+  return seen;
 }
 
 /** Unix seconds at the start of the contract day `day` (UTC midnight, i.e. 1:00 AM WAT). */

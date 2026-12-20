@@ -3,6 +3,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useReadContract } from "wagmi";
 import { GAME2048_ABI } from "../lib/abi";
 import { CONTRACT_DEPLOYED, GAME2048_ADDRESS } from "../lib/constants";
+import { podiumCount } from "../lib/journeyPodiums";
 
 const SUBGRAPH_URL = process.env.NEXT_PUBLIC_SUBGRAPH_URL ?? "";
 
@@ -32,6 +33,8 @@ export interface JourneyTotals {
   bestScore: number | null;
   bestTile: number | null;
   xp: number | null;
+  /** Places won across the bounties in config (confirmedWinners). Null without a wallet. */
+  podiums: number | null;
 }
 
 /** The wallet's lifetime numbers from Celo (best score, best tile, XP) and the subgraph (games played). */
@@ -68,5 +71,6 @@ export function useJourneyTotals(address: `0x${string}` | undefined): JourneyTot
     bestScore: enabled ? num(best.data) : null,
     bestTile: enabled ? num(tile.data) : null,
     xp: enabled ? num(xp.data) : null,
+    podiums: address ? podiumCount(address) : null,
   };
 }

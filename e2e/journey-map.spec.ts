@@ -40,7 +40,7 @@ test("the journey map reads today's progress from the chain and states the count
   await page.getByRole("button", { name: "Your journey" }).first().click({ timeout: 60_000 });
   const modal = page.locator(".journey");
   await expect(modal).toBeVisible({ timeout: 30_000 });
-  await expect(modal.getByText("Counts saved games scoring 500+ (verified players). Resets daily at 1:00 AM.")).toBeVisible();
+  await expect(modal.getByText(/Counts saved games scoring 500\+ \(verified players\)\. Resets daily at .+ \(00:00 UTC\)\./)).toBeVisible();
   await expect(modal.getByText("4 of 7 games")).toBeVisible({ timeout: 30_000 });
   await expect(modal.getByText("Your totals (from Celo)")).toBeVisible();
   await expect(modal.getByText("Your bests on this device")).toHaveCount(0);

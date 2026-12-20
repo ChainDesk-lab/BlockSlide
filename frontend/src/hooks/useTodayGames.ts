@@ -3,13 +3,24 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { usePublicClient } from "wagmi";
 import { GAME2048_ABI } from "../lib/abi";
 import { CONTRACT_DEPLOYED, GAME2048_ADDRESS, TARGET_CHAIN } from "../lib/constants";
-import { dayStartSecs, firstBlockAtOrAfter, type TodayGame } from "../lib/journeyToday";
+import { blockRanges, dayStartSecs, firstBlockAtOrAfter, mergeGameLogs, type TodayGame } from "../lib/journeyToday";
 
 /** How far back from the head the first block of today is searched: about 4 days at 1-second blocks. */
 const SEARCH_BLOCKS = 350_000n;
 
+/** Each range is read this many times and merged, as the bounty activity scan does: a public RPC can drop a log. */
+const REPEATS = 2;
+/** Blocks per eth_getLogs call (public Celo RPCs cap the range), and how many ranges run at once. */
+const CHUNK = 5_000n;
+const PARALLEL = 4;
+
 /** The first block of each contract day, once found. A day's start never moves, so it's cached for the session. */
 const dayStartBlock = new Map<number, bigint>();
+
+/** Games seen so far per wallet and day, kept across refetches so a later read can't drop a game. */
+const seenGames = new Map<string, Map<string, number>>();
+/** The last block fully read per wallet and day, so a refetch reads only the blocks since. */
+const scannedTo = new Map<string, bigint>();
 
 /**
  * Every game this wallet submitted today (ScoreSubmitted logs from the first block of the contract day). The
@@ -37,15 +48,37 @@ export function useTodayGames(address: `0x${string}` | undefined, day: number | 
         from = found;
         dayStartBlock.set(day, from);
       }
-      const logs = await publicClient.getContractEvents({
-        address: GAME2048_ADDRESS,
-        abi: GAME2048_ABI,
-        eventName: "ScoreSubmitted",
-        args: { player: address },
-        fromBlock: from,
-        toBlock: "latest",
-      });
-      return logs.map((l) => ({ score: Number(l.args.score ?? 0) }));
+      // Any failed read rejects the query, so the last full list stays on screen rather than a partial one.
+      const cacheKey = `${address.toLowerCase()}:${day}`;
+      const head = await publicClient.getBlockNumber();
+      const seen = seenGames.get(cacheKey) ?? new Map<string, number>();
+      // Stored before the reads: a batch that fails after earlier batches merged keeps those games, and scannedTo matches them.
+      seenGames.set(cacheKey, seen);
+      const start = scannedTo.get(cacheKey) ?? from - 1n;
+      const ranges = blockRanges(start + 1n, head, CHUNK);
+      for (let i = 0; i < ranges.length; i += PARALLEL) {
+        const batch = ranges.slice(i, i + PARALLEL);
+        const reads = await Promise.all(batch.map(([a, b]) => Promise.all(
+          Array.from({ length: REPEATS }, () =>
+            publicClient.getContractEvents({
+              address: GAME2048_ADDRESS,
+              abi: GAME2048_ABI,
+              eventName: "ScoreSubmitted",
+              args: { player: address },
+              fromBlock: a,
+              toBlock: b,
+            }),
+          ),
+        )));
+        // Only a batch that read fully is merged and counted as scanned.
+        mergeGameLogs(seen, reads.flat(2).map((l) => ({
+          transactionHash: l.transactionHash,
+          logIndex: l.logIndex,
+          score: Number(l.args.score ?? 0),
+        })));
+        scannedTo.set(cacheKey, batch[batch.length - 1][1]);
+      }
+      return [...seen.values()].map((score) => ({ score }));
     },
   });
 
