@@ -90,7 +90,7 @@ contract Game2048DailyRewardTest is Test {
         assertTrue(game.milestoneRewardsEnabled());
         assertEq(game.treasury(), treasury);
         assertEq(game.claimWindowDays(), 7);
-        assertEq(game.IMPLEMENTATION_VERSION(), 8);
+        assertEq(game.IMPLEMENTATION_VERSION(), 9);
     }
 
     function test_Config_OnlyOwner() public {
