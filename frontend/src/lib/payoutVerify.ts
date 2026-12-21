@@ -47,3 +47,37 @@ export function paymentProblem(check: Exclude<PaymentCheck, { ok: true }>, amoun
     }
   }
 }
+
+export interface BatchExpectation { payTo: string; amountG: number }
+export type BatchCheck =
+  | { ok: true }
+  | { ok: false; reason: "not_found" | "failed" }
+  | { ok: false; reason: "partial"; failures: Array<{ payTo: string; amountG: number; paidWei: bigint }> };
+
+/**
+ * For a transaction that pays many receivers at once (a Safe batch): it must have succeeded and sent at
+ * least each receiver's amount of G$. Every receiver is checked; any shortfall is listed.
+ */
+export async function checkBatchPayment(txHash: `0x${string}`, expected: BatchExpectation[]): Promise<BatchCheck> {
+  const client = createPublicClient({
+    chain: celo,
+    transport: fallback((RPC_URLS.length ? RPC_URLS : ["https://forno.celo.org"]).map((u) => http(u, { timeout: 10_000 }))),
+  });
+  const receipt = await client.getTransactionReceipt({ hash: txHash }).catch((e: Error) => {
+    if (/could not be found|not found/i.test(e.message)) return null;
+    throw e;
+  });
+  if (!receipt) return { ok: false, reason: "not_found" };
+  if (receipt.status !== "success") return { ok: false, reason: "failed" };
+
+  const token = G_DOLLAR_ADDRESS.toLowerCase();
+  const transfers = parseEventLogs({ abi: erc20Abi, eventName: "Transfer", logs: receipt.logs })
+    .filter((l) => l.address.toLowerCase() === token);
+  const failures: Array<{ payTo: string; amountG: number; paidWei: bigint }> = [];
+  for (const e of expected) {
+    const to = e.payTo.toLowerCase();
+    const paidWei = transfers.filter((l) => l.args.to.toLowerCase() === to).reduce((n, l) => n + l.args.value, 0n);
+    if (paidWei < gToWei(e.amountG)) failures.push({ payTo: e.payTo, amountG: e.amountG, paidWei });
+  }
+  return failures.length ? { ok: false, reason: "partial", failures } : { ok: true };
+}
