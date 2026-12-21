@@ -132,8 +132,10 @@ describe("CSV", () => {
     const csv = ledgerCsv([{ ...p, address: ALICE, username: "=HYPERLINK(\"x\")", team: false }]);
     const [head, row] = csv.trim().split("\n");
     expect(head.split(",")).toContain("ubi_contribution_g");
+    expect(head.split(",")).toContain("earned_daily_g");
     expect(row).toContain(`"'=HYPERLINK(""x"")"`);
-    expect(row.split(",").slice(3, 11)).toEqual(["5", "5", "0", "0", "2", "0", "", "1"]);
+    // earned total, rewards, prizes, referrals, daily, spent, withdrawn, ubi, purchases
+    expect(row.split(",").slice(3, 12)).toEqual(["5", "5", "0", "0", "0", "2", "0", "0", "1"]);
   });
 });
 
@@ -154,7 +156,7 @@ describe("API feed", () => {
     const merged = allEntries(s, [["10:1", e("referral", ALICE, 2n)]], [["10:1", e("withdrawn", ALICE, 3n)], ["11:0", e("spent", ALICE, 9n)]]);
     expect(merged.map((x) => x.kind).sort()).toEqual(["referral", "reward", "withdrawn"]);
   });
-  it("reports progress, completeness, player figures and the reserved UBI slot", () => {
+  it("reports progress, completeness, and player figures (UBI and daily included)", () => {
     const s = emptyLedger();
     s.headSeen = GENESIS_BLOCK + 999;
     s.checkpointBlock = GENESIS_BLOCK + 499;
@@ -162,9 +164,49 @@ describe("API feed", () => {
     const f = buildFeed(s, entries, TEAMSET, ALICE.toUpperCase().replace("0X", "0x"));
     expect(f.complete).toBe(false);
     expect(f.progress).toBeCloseTo(0.5, 5);
-    expect(f.ubi).toBeNull();
-    expect(f.player).toMatchObject({ address: ALICE, earned: (5n * G).toString(), withdrawn: G.toString(), team: false, ubi: null });
+    expect(f.ubi).toBe("0");
+    expect(f.player).toMatchObject({ address: ALICE, earned: (5n * G).toString(), withdrawn: G.toString(), team: false, ubi: "0", daily: "0" });
     s.checkpointBlock = s.headSeen;
+    expect(buildFeed(s, entries, TEAMSET).complete).toBe(false); // UBI/daily backfill not started yet
+    s.newKinds = { cursor: s.checkpointBlock + 1 };
     expect(buildFeed(s, entries, TEAMSET).complete).toBe(true);
+  });
+});
+
+describe("UBI contribution and daily rewards (events added after the first scan)", () => {
+  const word = (n: bigint) => encodeAbiParameters([{ type: "uint256" }], [n]);
+  const addrTopic = (a: string) => addressTopic(a);
+  const log = (topics: string[], data: string, block = GENESIS_BLOCK + 5): ChainLog => ({
+    address: GAME_ADDRESS, topics, data, blockNumber: block, logIndex: 0, transactionHash: "0x" + "ab".repeat(32),
+  });
+
+  it("counts the contribution word of UbiContribution, for the buyer", () => {
+    // [itemId, quantity, amountPaid, contribution]: 5% of 100 G$ is 5 G$
+    const l = log([TOPICS.ubi, addrTopic(ALICE), addressTopic("0x" + "00".repeat(19) + "02"), addrTopic("0x43d72Ff17701B2DA814620735C39C620Ce0ea4A1")],
+      word(0n) + word(1n).slice(2) + word(100n * G).slice(2) + word(5n * G).slice(2));
+    expect(classifyLog(l, new Set())).toEqual({ kind: "ubi", player: ALICE, wei: 5n * G });
+  });
+
+  it("counts DailyRewardPaid (V7) and DailyRewardsClaimed (V8) amounts as daily rewards", () => {
+    const paid = log([TOPICS.dailyPaid, addrTopic(ALICE)], word(20000n) + word(25n * G).slice(2));
+    expect(classifyLog(paid, new Set())).toEqual({ kind: "daily", player: ALICE, wei: 25n * G });
+    const claimed = log([TOPICS.dailyClaimed, addrTopic(ALICE)], word(2n) + word(50n * G).slice(2));
+    expect(classifyLog(claimed, new Set())).toEqual({ kind: "daily", player: ALICE, wei: 50n * G });
+  });
+
+  it("a zero contribution or claim is not an entry", () => {
+    expect(classifyLog(log([TOPICS.dailyClaimed, addrTopic(ALICE)], word(0n) + word(0n).slice(2)), new Set())).toBeNull();
+  });
+
+  it("UBI is its own figure: it doesn't count as earned, spent or withdrawn", () => {
+    const entries = [e("ubi", ALICE, 5n), e("daily", ALICE, 3n)];
+    const t = totals(entries, new Set());
+    expect(t.ubi).toBe(5n * G);
+    expect(t.daily).toBe(3n * G);
+    expect(t.earned).toBe(3n * G);
+    expect(t.spent).toBe(0n);
+    const w = weekly(entries, new Set(), GENESIS_BLOCK + 5);
+    expect(w.reduce((acc, r) => acc + r.ubi, 0n)).toBe(5n * G);
+    expect(w.reduce((acc, r) => acc + r.earned, 0n)).toBe(3n * G);
   });
 });

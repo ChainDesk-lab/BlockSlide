@@ -10,8 +10,8 @@ import { GAME_ADDRESS, GDOLLAR_ADDRESS, GENESIS_BLOCK, PRIZE_WALLET, TOPICS, add
 
 export const LEDGER_VERSION = 1;
 
-export type EarnSource = "reward" | "prize" | "referral";
-export type LedgerKind = EarnSource | "spent" | "withdrawn";
+export type EarnSource = "reward" | "prize" | "referral" | "daily";
+export type LedgerKind = EarnSource | "spent" | "withdrawn" | "ubi";
 export type ShopItem = "shield" | "boost" | "undo" | "cosmetic";
 
 export interface LedgerEntry {
@@ -41,6 +41,11 @@ export interface LedgerState {
   /** `block:logIndex` -> entry, for the chain-read kinds (reward, prize, spent). */
   entries: Record<string, LedgerEntry>;
   /**
+   * Backfill of the events added after the first scan (NEW_KIND_TOPICS), from NEW_KINDS_FROM_BLOCK up to the
+   * checkpoint. `cursor` is the next block to read; once it passes the checkpoint, forward scans cover them.
+   */
+  newKinds?: { cursor: number };
+  /**
    * Re-read of blocks already scanned, a few chunks per refresh once the scan has caught up. Public
    * Celo RPCs sometimes answer a historical range with an empty list; a re-read adds any log missed
    * that way (keys make it impossible to add one twice).
@@ -68,7 +73,7 @@ export function emptyLedger(): LedgerState {
 export type PriceGetter = "shieldPrice" | "boost2xPrice" | "boost5xPrice";
 
 export type Classified =
-  | { kind: "reward" | "prize"; player: string; wei: bigint }
+  | { kind: "reward" | "prize" | "daily" | "ubi"; player: string; wei: bigint }
   | { kind: "spent"; player: string; item: ShopItem; wei: bigint; price: "event" }
   /** A purchase event from before the V6 upgrade: no price in it. */
   | { kind: "spent"; player: string; item: ShopItem; wei: null; getter: PriceGetter };
@@ -119,6 +124,15 @@ export function classifyLog(log: ChainLog, excluded: ReadonlySet<string>): Class
     case TOPICS.cosmetic: { // itemId indexed; [pricePaid]
       const wei = word(log.data, 0);
       return wei === null ? null : { kind: "spent", player, item: "cosmetic", wei, price: "event" };
+    }
+    case TOPICS.dailyPaid:      // [day, amount]
+    case TOPICS.dailyClaimed: { // [count, amount]
+      const wei = word(log.data, 1);
+      return wei !== null && wei > 0n ? { kind: "daily", player, wei } : null;
+    }
+    case TOPICS.ubi: { // [itemId, quantity, amountPaid, contribution]; buyer indexed
+      const wei = word(log.data, 3);
+      return wei !== null && wei > 0n ? { kind: "ubi", player, wei } : null;
     }
     case TOPICS.shieldLegacy:
       return { kind: "spent", player, item: "shield", wei: null, getter: "shieldPrice" };

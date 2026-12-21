@@ -44,6 +44,7 @@ export function playerCards(read: LedgerRead): { earned: CardText; spent: CardTe
     `Rewards ${formatG(p.rewards)}`,
     `Prizes ${formatG(p.prizes)}`,
     `Referrals ${formatG(p.referrals)}`,
+    `Daily ${formatG(p.daily)}`,
   ].join(" · ");
   return {
     earned: { value: formatG(p.earned), note: partial ?? sources, title: `${sources} (G$)` },
@@ -61,7 +62,7 @@ export function playerCards(read: LedgerRead): { earned: CardText; spent: CardTe
 export interface TotalsRow { label: string; allTime: string; season5: string; sub?: boolean; muted?: boolean }
 
 /** The /stats totals table: Earned (and its three sources), Spent, Withdrawn, and the reserved UBI row. */
-export function totalsRows(feed: Pick<LedgerFeed, "totals" | "ubi">): TotalsRow[] {
+export function totalsRows(feed: Pick<LedgerFeed, "totals">): TotalsRow[] {
   const { allTime: a, season5: s } = feed.totals;
   const row = (label: string, k: keyof typeof a, sub = false): TotalsRow => ({ label, allTime: formatG(a[k] as string), season5: formatG(s[k] as string), sub });
   return [
@@ -69,10 +70,10 @@ export function totalsRows(feed: Pick<LedgerFeed, "totals" | "ubi">): TotalsRow[
     row("Milestone rewards", "rewards", true),
     row("Race prizes", "prizes", true),
     row("Referral payouts", "referrals", true),
+    row("Daily rewards", "daily", true),
     row("Spent in the Shop", "spent"),
     row("Withdrawn with Send G$", "withdrawn"),
-    // The 5% UBI contribution becomes the fourth figure once it is live and counted.
-    { label: "UBI contribution (5%)", allTime: feed.ubi === null ? "Not counted yet" : formatG(feed.ubi), season5: feed.ubi === null ? "Not counted yet" : "", muted: true },
+    row("UBI contribution (5%)", "ubi"),
   ];
 }
 
@@ -84,6 +85,7 @@ export function weeklySeries(feed: Pick<LedgerFeed, "weekly">) {
       { name: "Earned", values: feed.weekly.map((w) => gNumber(w.earned)) },
       { name: "Spent", values: feed.weekly.map((w) => gNumber(w.spent)) },
       { name: "Withdrawn", values: feed.weekly.map((w) => gNumber(w.withdrawn)) },
+      { name: "UBI contribution", values: feed.weekly.map((w) => gNumber(w.ubi)) },
     ],
   };
 }
