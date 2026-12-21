@@ -48,20 +48,28 @@ describe("window", () => {
 
 describe("answers", () => {
   it("requires the required questions and trims the rest", () => {
-    const r = checkAnswers(C, { q1: "  Love the blocks  ", q2: "Faster loading", q3: "" });
-    expect(r).toEqual({ ok: true, answers: { q1: "Love the blocks", q2: "Faster loading" } });
+    const r = checkAnswers(C, { q1: "  Love the blocks and the calm pace  ", q2: "Faster loading on phones", q3: "" });
+    expect(r).toEqual({ ok: true, answers: { q1: "Love the blocks and the calm pace", q2: "Faster loading on phones" } });
   });
 
   it("names the first missing required answer", () => {
-    const r = checkAnswers(C, { q1: "ok" });
+    const r = checkAnswers(C, { q1: "Love the blocks and the calm pace" });
     expect(r.ok).toBe(false);
     if (!r.ok) expect(r.error).toContain("What is the first thing");
   });
 
   it("rejects over-long answers and drops unknown keys", () => {
-    expect(checkAnswers(C, { q1: "a".repeat(501), q2: "b" }).ok).toBe(false);
-    const r = checkAnswers(C, { q1: "a", q2: "b", admin: "yes", __proto__: "x" });
-    expect(r).toEqual({ ok: true, answers: { q1: "a", q2: "b" } });
+    expect(checkAnswers(C, { q1: "a".repeat(501), q2: "b".repeat(30) }).ok).toBe(false);
+    const r = checkAnswers(C, { q1: "a".repeat(25), q2: "b".repeat(25), admin: "yes" });
+    expect(r).toEqual({ ok: true, answers: { q1: "a".repeat(25), q2: "b".repeat(25) } });
+  });
+
+  it("needs at least 20 characters for every answer given", () => {
+    const short = checkAnswers(C, { q1: "Too short", q2: "This one is long enough to count" });
+    expect(short.ok).toBe(false);
+    if (!short.ok) expect(short.error).toContain("at least 20 characters");
+    expect(checkAnswers(C, { q1: "This one is long enough to count", q2: "This one is long enough to count", q3: "meh" }).ok).toBe(false);
+    expect(checkAnswers(C, { q1: "This one is long enough to count", q2: "This one is long enough to count", q3: "" }).ok).toBe(true);
   });
 
   it("rejects a non-object body", () => {

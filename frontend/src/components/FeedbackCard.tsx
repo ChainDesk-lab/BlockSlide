@@ -2,6 +2,8 @@
 
 import { useState } from "react";
 import { useFeedback, type FeedbackStatus, type SubmitState } from "../hooks/useFeedback";
+import { endsCopy, opensCopy } from "../lib/campaignCopy";
+import { MIN_ANSWER_CHARS } from "../lib/feedbackBounty";
 
 /** Pure view: every state the profile card can show. */
 export function FeedbackCardView({ status, submit, isOwn, verified, onSubmit }: {
@@ -12,49 +14,51 @@ export function FeedbackCardView({ status, submit, isOwn, verified, onSubmit }: 
   onSubmit: (answers: Record<string, string>) => void;
 }) {
   const [answers, setAnswers] = useState<Record<string, string>>({});
-  const head = <h3 className="fb__title">Feedback</h3>;
   if (!isOwn) return null;
+  const head = <h3 className="fb__title">Feedback</h3>;
   if (!status) return <section id="feedback" className="fb" aria-label="Feedback">{head}<p className="fb__note">Loading…</p></section>;
 
-  const start = new Date(status.startsAt);
-  const end = new Date(status.endsAt);
-  const when = (d: Date) => d.toLocaleString("en-GB", { timeZone: "Africa/Lagos", weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }) + " WAT";
-
-  if (submit.status === "sent" || status.submitted) {
-    return (
-      <section id="feedback" className="fb" aria-label="Feedback">
-        {head}
-        <p className="fb__note">{submit.status === "sent" && submit.rewardG > 0 ? `Thanks! ${submit.rewardG} G$ is queued and will be paid to your wallet in the next payout run.` : "Thank you for your feedback."}</p>
-      </section>
-    );
+  const mine = status.mine;
+  if (mine || submit.status === "sent") {
+    const text = (() => {
+      if (submit.status === "sent" && !mine) return "Thanks! Your feedback is in. We review it before any reward is queued.";
+      switch (mine?.status) {
+        case "pending": return "Thanks! Your feedback is in. We review it before any reward is queued.";
+        case "approved": return mine.rewardG > 0
+          ? `Approved as place ${mine.place}: ${mine.rewardG} G$ is queued for the next payout run.`
+          : "Thanks, it's approved. The reward pool is finished, so there's no G$ for this one.";
+        case "paid": return `Paid: ${mine.rewardG} G$ was sent to your wallet.`;
+        case "rejected": return `Thanks for the feedback. It wasn't approved${mine.reason ? `: ${mine.reason}` : "."}`;
+        default: return "Thank you for your feedback.";
+      }
+    })();
+    return <section id="feedback" className="fb" aria-label="Feedback">{head}<p className="fb__note">{text}</p></section>;
+  }
+  if (status.submitted) {
+    return <section id="feedback" className="fb" aria-label="Feedback">{head}<p className="fb__note">Thank you for your feedback.</p></section>;
   }
   if (!status.open) {
-    const before = Date.now() < start.getTime();
+    const before = Date.now() < Date.parse(status.startsAt);
     return (
       <section id="feedback" className="fb" aria-label="Feedback">
         {head}
-        <p className="fb__note">{before ? `Feedback opens ${when(start)}.` : "The feedback round has closed."}</p>
+        <p className="fb__note">{before ? `${opensCopy(status.startsAt)}.` : "The feedback round has closed."}</p>
       </section>
     );
   }
   if (!verified) {
-    return (
-      <section id="feedback" className="fb" aria-label="Feedback">
-        {head}
-        <p className="fb__note">Feedback is for verified GoodDollar players. Verify your identity to join.</p>
-      </section>
-    );
+    return <section id="feedback" className="fb" aria-label="Feedback">{head}<p className="fb__note">Feedback is for verified GoodDollar players. Verify your identity to join.</p></section>;
   }
 
   const poolDone = status.rewardsLeft === 0;
   const sending = submit.status === "sending";
   const questions = status.questions;
-  const canSend = questions.every((q) => !q.required || (answers[q.id] ?? "").trim().length > 0) && !sending;
+  const canSend = questions.every((q) => !q.required || (answers[q.id] ?? "").trim().length >= MIN_ANSWER_CHARS) && !sending;
   return (
     <section id="feedback" className="fb" aria-label="Feedback">
       {head}
       <p className="fb__note">
-        {poolDone ? "Rewards pool finished. Feedback is still welcome." : status.nextRewardG ? `Next reward: ${status.nextRewardG} G$. Ends ${when(end)}.` : `Ends ${when(end)}.`}
+        {poolDone ? "Rewards pool finished. Feedback is still welcome." : status.nextRewardG ? `Next reward: ${status.nextRewardG} G$. ${endsCopy(status.endsAt)}.` : `${endsCopy(status.endsAt)}.`}
       </p>
       <form className="fb__form" onSubmit={(e) => { e.preventDefault(); if (canSend) onSubmit(answers); }}>
         {questions.map((q) => (
@@ -68,6 +72,7 @@ export function FeedbackCardView({ status, submit, isOwn, verified, onSubmit }: 
               value={answers[q.id] ?? ""}
               onChange={(e) => setAnswers((a) => ({ ...a, [q.id]: e.target.value }))}
             />
+            <span className="fb__hint">At least {MIN_ANSWER_CHARS} characters{q.required ? "" : " if you answer"}.</span>
           </label>
         ))}
         {submit.status === "error" && <p className="fb__error" role="alert">{submit.message}</p>}

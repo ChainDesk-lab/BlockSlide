@@ -37,6 +37,9 @@ export function feedbackOpen(c: FeedbackCampaign, now: number): boolean {
   return now >= Date.parse(c.startsAt) && now < Date.parse(c.endsAt);
 }
 
+/** The shortest answer that counts (a required answer, and any optional answer that is given). */
+export const MIN_ANSWER_CHARS = 20;
+
 export type AnswerCheck = { ok: true; answers: Record<string, string> } | { ok: false; error: string };
 
 /** Keeps only the configured questions, trimmed. Missing required answers or over-long answers fail. */
@@ -51,6 +54,7 @@ export function checkAnswers(c: FeedbackCampaign, raw: unknown): AnswerCheck {
       if (q.required) return { ok: false, error: `Please answer: ${q.label}` };
       continue;
     }
+    if (text.length < MIN_ANSWER_CHARS) return { ok: false, error: `Write at least ${MIN_ANSWER_CHARS} characters for "${q.label}".` };
     if (text.length > q.maxLength) return { ok: false, error: `Keep "${q.label}" under ${q.maxLength} characters.` };
     answers[q.id] = text;
   }

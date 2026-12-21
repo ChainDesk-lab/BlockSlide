@@ -16,6 +16,7 @@ export interface FeedbackStatus {
   nextRewardG: number | null;
   /** Whether this wallet has already sent feedback; null when unknown or no wallet. */
   submitted: boolean | null;
+  mine: { status: "pending" | "approved" | "paid" | "rejected"; place: number | null; rewardG: number; reason: string | null } | null;
 }
 
 export type SubmitState =

@@ -5,17 +5,19 @@ import { FEEDBACK_CAMPAIGN } from "../../../src/config/campaigns";
 import { checkAnswers, feedbackMessage, feedbackOpen, maxPeople, rewardFor } from "../../../src/lib/feedbackBounty";
 import { issuedAtIsFresh, normalizeAddress } from "../../../src/lib/referrals";
 import { verifyWalletSignature } from "../../../src/lib/referralStore";
-import { addCampaignPayout } from "../../../src/lib/campaignPayoutStore";
+import { getCampaignPayouts } from "../../../src/lib/campaignPayoutStore";
 import { COUNT_KEY, RESPONSES_KEY } from "../../../src/lib/feedbackKeys";
+import type { FeedbackRecord } from "../../../src/lib/feedbackApprove";
 
 /**
  * The feedback bounty (config: src/config/campaigns.ts).
  *
- * GET  /api/feedback[?address=0x…]  campaign state: open, the questions, pool left, the next reward, and
- *                                  whether this wallet has already sent feedback (no answers are returned).
- * POST /api/feedback { address, issuedAt, signature, answers }  one submission per wallet. The wallet signs
- *                                  feedbackMessage; it must be a verified GoodDollar player (isWhitelisted).
- *                                  Its reward is decided by its place in line, and creates a pending payout.
+ * GET  /api/feedback[?address=0x…]  campaign state: open, the questions, the pool left, the next reward, and
+ *                                  this wallet's entry (status, place and reward once approved). No answers.
+ * POST /api/feedback { address, issuedAt, signature, answers }
+ *      one entry per wallet. The wallet signs feedbackMessage; it must be a verified GoodDollar player
+ *      (isWhitelisted). The entry is pending until the team approves it. A place, and so the reward, is
+ *      assigned at approval (src/lib/feedbackApprove.ts), so rejected entries take no place.
  */
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -31,8 +33,19 @@ export async function GET(request: NextRequest) {
   const client = await getRedis();
   const now = Date.now();
   const count = client ? Number((await client.get(COUNT_KEY)) ?? 0) : null;
-  const submitted = client && wallet ? (await client.hExists(RESPONSES_KEY, wallet)) === true : null;
-  const cap = maxPeople(c);
+  let mine: { status: string; place: number | null; rewardG: number; reason: string | null } | null = null;
+  if (client && wallet) {
+    const raw = await client.hGet(RESPONSES_KEY, wallet);
+    if (raw) {
+      const rec = JSON.parse(raw) as FeedbackRecord;
+      let status: string = rec.status;
+      if (rec.status === "approved" && rec.rewardG) {
+        const [p] = await getCampaignPayouts(client, [`feedback:${wallet}`]);
+        if (p?.status === "paid") status = "paid";
+      }
+      mine = { status, place: rec.place ?? null, rewardG: rec.rewardG ?? 0, reason: rec.status === "rejected" ? (rec.reason ?? null) : null };
+    }
+  }
   return json({
     open: feedbackOpen(c, now),
     startsAt: c.startsAt,
@@ -40,9 +53,10 @@ export async function GET(request: NextRequest) {
     poolG: c.poolG,
     questions: c.questions,
     count,
-    rewardsLeft: count === null ? null : Math.max(0, cap - count),
+    rewardsLeft: count === null ? null : Math.max(0, maxPeople(c) - count),
     nextRewardG: count === null ? null : rewardFor(count + 1, c),
-    submitted,
+    submitted: client && wallet ? (await client.hExists(RESPONSES_KEY, wallet)) === true : null,
+    mine,
   });
 }
 
@@ -78,16 +92,9 @@ export async function POST(request: NextRequest) {
   const client = await getRedis();
   if (!client) return json({ error: "unavailable" }, 503);
 
-  // The wallet's slot is claimed first (HSETNX), so one wallet can't submit twice even if requests race.
-  const createdAt = new Date(now).toISOString();
-  const claimed = await client.hSetNX(RESPONSES_KEY, address, JSON.stringify({ wallet: address, answers: checked.answers, submittedAt: createdAt, seq: null, rewardG: 0 }));
+  // One entry per wallet: HSETNX claims the wallet's slot atomically, so requests that race can't both win.
+  const rec: FeedbackRecord = { wallet: address, answers: checked.answers, submittedAt: new Date(now).toISOString(), status: "pending" };
+  const claimed = await client.hSetNX(RESPONSES_KEY, address, JSON.stringify(rec));
   if (!claimed) return json({ error: "already sent", message: "You've already sent feedback. Thank you!" }, 409);
-
-  const seq = await client.incr(COUNT_KEY);
-  const rewardG = rewardFor(seq, FEEDBACK_CAMPAIGN);
-  await client.hSet(RESPONSES_KEY, address, JSON.stringify({ wallet: address, answers: checked.answers, submittedAt: createdAt, seq, rewardG }));
-  if (rewardG > 0) {
-    await addCampaignPayout(client, { id: `feedback:${address}`, kind: "feedback", payTo: address, amountG: rewardG, status: "pending", createdAt: now });
-  }
-  return json({ ok: true, rewardG, poolFinished: rewardG === 0 });
+  return json({ ok: true, status: "pending" });
 }

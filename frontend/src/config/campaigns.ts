@@ -1,7 +1,7 @@
 /**
  * Campaign settings: times, pools and the feedback questions. Change them here, not in code.
  *
- * Times are ISO instants (UTC). `startsAt` is 12:00 WAT on Wednesday 23 Dec 2026.
+ * Times are ISO instants (UTC). `startsAt` is 2:00 PM WAT on Wednesday 23 Dec 2026 (13:00 UTC).
  * The end dates are placeholders until the team confirms them.
  */
 export interface FeedbackQuestion {
@@ -26,7 +26,7 @@ export interface FeedbackCampaign {
 }
 
 export const FEEDBACK_CAMPAIGN: FeedbackCampaign = {
-  startsAt: "2026-12-23T11:00:00.000Z",
+  startsAt: "2026-12-23T13:00:00.000Z",
   endsAt: "2027-01-06T22:59:00.000Z",
   poolG: 5000,
   firstCount: 10,

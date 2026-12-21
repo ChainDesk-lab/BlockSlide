@@ -1,36 +1,68 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getRedis } from "../../_lib/redis";
-import { adminFromRequest } from "../../../../src/lib/adminSession";
+import { adminFromRequest, adminLabel } from "../../../../src/lib/adminSession";
 import { FEEDBACK_CAMPAIGN } from "../../../../src/config/campaigns";
 import { csvLine } from "../../../../src/lib/feedbackBounty";
 import { RESPONSES_KEY } from "../../../../src/lib/feedbackKeys";
+import { approveFeedback, rejectFeedback, type FeedbackRecord } from "../../../../src/lib/feedbackApprove";
+import { normalizeAddress } from "../../../../src/lib/referrals";
 
 /**
- * GET /api/admin/feedback[?format=csv]   every feedback submission with its answers, in place order (admins only).
+ * Feedback review (admins only; /admin/payouts).
+ *
+ * GET  /api/admin/feedback[?format=csv]   every entry with its answers, oldest first.
+ * POST /api/admin/feedback { wallet, decision: "approve" | "reject", reason? }
+ *      approve: takes the next place (and reward) and creates the pending payout. reject: no place, no reward;
+ *      the reason is optional. Only a pending entry can be decided.
  */
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 const NO_STORE = { "Cache-Control": "no-store" };
-
-interface Row { wallet: string; answers: Record<string, string>; submittedAt: string; seq: number | null; rewardG: number }
+const json = (body: unknown, status = 200) => NextResponse.json(body, { status, headers: NO_STORE });
 
 export async function GET(request: NextRequest) {
   const client = await getRedis();
-  if (!(await adminFromRequest(client, request.headers.get("authorization")))) return NextResponse.json({ error: "unauthorized" }, { status: 401, headers: NO_STORE });
-  if (!client) return NextResponse.json({ error: "unavailable" }, { status: 503, headers: NO_STORE });
+  if (!(await adminFromRequest(client, request.headers.get("authorization")))) return json({ error: "unauthorized" }, 401);
+  if (!client) return json({ error: "unavailable" }, 503);
 
   const raw = await client.hGetAll(RESPONSES_KEY);
-  const rows: Row[] = Object.values(raw).map((v) => JSON.parse(v) as Row)
-    .sort((a, b) => (a.seq ?? Infinity) - (b.seq ?? Infinity) || a.submittedAt.localeCompare(b.submittedAt));
+  const rows = Object.values(raw).map((v) => JSON.parse(v) as FeedbackRecord)
+    .sort((a, b) => a.submittedAt.localeCompare(b.submittedAt));
 
   if (request.nextUrl.searchParams.get("format") === "csv") {
     const ids = FEEDBACK_CAMPAIGN.questions.map((q) => q.id);
-    const lines = [csvLine(["place", "wallet", "submitted_at", "reward_g", ...FEEDBACK_CAMPAIGN.questions.map((q) => q.label)])];
-    for (const r of rows) lines.push(csvLine([r.seq ?? "", r.wallet, r.submittedAt, r.rewardG, ...ids.map((id) => r.answers[id] ?? "")]));
+    const lines = [csvLine(["place", "wallet", "submitted_at", "status", "reward_g", "reason", ...FEEDBACK_CAMPAIGN.questions.map((q) => q.label)])];
+    for (const r of rows) lines.push(csvLine([r.place ?? "", r.wallet, r.submittedAt, r.status, r.rewardG ?? "", r.reason ?? "", ...ids.map((id) => r.answers[id] ?? "")]));
     return new NextResponse(lines.join("\n") + "\n", {
       headers: { ...NO_STORE, "Content-Type": "text/csv; charset=utf-8", "Content-Disposition": 'attachment; filename="feedback.csv"' },
     });
   }
-  return NextResponse.json({ questions: FEEDBACK_CAMPAIGN.questions, rows }, { headers: NO_STORE });
+  return json({ questions: FEEDBACK_CAMPAIGN.questions, rows });
+}
+
+export async function POST(request: NextRequest) {
+  const client = await getRedis();
+  const who = await adminFromRequest(client, request.headers.get("authorization"));
+  if (!who) return json({ error: "unauthorized" }, 401);
+  if (!client) return json({ error: "unavailable" }, 503);
+
+  const body = (await request.json().catch(() => ({}))) as { wallet?: string; decision?: string; reason?: string };
+  const wallet = normalizeAddress(body.wallet);
+  if (!wallet) return json({ error: "invalid wallet" }, 400);
+  const now = Date.now();
+  const by = adminLabel(who);
+  const reason = typeof body.reason === "string" ? body.reason.trim().slice(0, 200) : "";
+  const result = body.decision === "approve"
+    ? await approveFeedback(client, wallet, by, now)
+    : body.decision === "reject"
+      ? await rejectFeedback(client, wallet, reason, by, now)
+      : null;
+  if (!result) return json({ error: "decision must be approve or reject" }, 400);
+  if (!result.ok) {
+    if (result.error === "not_found") return json({ error: "Not found." }, 404);
+    if (result.error === "busy") return json({ error: "Another decision is being saved. Try again." }, 409);
+    return json({ error: "Only a pending entry can be decided." }, 409);
+  }
+  return json(result);
 }
