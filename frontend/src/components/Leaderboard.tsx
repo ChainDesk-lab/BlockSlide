@@ -51,7 +51,7 @@ export default function Leaderboard() {
   const [editingAddress, setEditingAddress] = useState<string | null>(null);
   const [editValue, setEditValue] = useState("");
   const [currentPage, setCurrentPage] = useState(0);
-  // Today (UTC day, resets 1:00 AM Lagos) or Overall. The choice is remembered on this device.
+  // Today (UTC day, resets at 00:00 UTC) or Overall. The choice is remembered on this device.
   const [scope, chooseScope] = useSavedScope();
 
   // After a score submit, bypass the server-side cache once so the new XP shows
