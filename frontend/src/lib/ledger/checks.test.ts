@@ -249,12 +249,13 @@ describe("display", () => {
   it("shows the earned sources, and says when history is still being read", () => {
     const s = emptyLedger();
     s.headSeen = s.checkpointBlock = s.genesisBlock + 10;
+    s.newKinds = { cursor: s.checkpointBlock + 1 }; // the UBI / daily backfill has caught up
     const entries = [
       { kind: "reward" as const, player: PLAYER, wei: (5n * G).toString(), block: s.genesisBlock + 1, tx: null },
       { kind: "prize" as const, player: PLAYER, wei: (100n * G).toString(), block: s.genesisBlock + 2, tx: null },
     ];
     const cards = playerCards({ state: "ok", feed: buildFeed(s, entries, new Set(), PLAYER) })!;
-    expect(cards.earned).toMatchObject({ value: "105", note: "Rewards 5 · Prizes 100 · Referrals 0" });
+    expect(cards.earned).toMatchObject({ value: "105", note: "Rewards 5 · Prizes 100 · Referrals 0 · Daily 0" });
     expect(cards.spent.note).toBe("No Shop purchases yet");
     s.headSeen = s.genesisBlock + 1000;
     expect(playerCards({ state: "ok", feed: buildFeed(s, entries, new Set(), PLAYER) })!.earned.note).toMatch(/Still counting past games/);
@@ -263,7 +264,7 @@ describe("display", () => {
   });
   it("keeps a row for the UBI contribution", () => {
     const rows = totalsRows(buildFeed(emptyLedger(), [], new Set()));
-    expect(rows.map((r) => r.label)).toEqual(["Earned", "Milestone rewards", "Race prizes", "Referral payouts", "Spent in the Shop", "Withdrawn with Send G$", "UBI contribution (5%)"]);
-    expect(rows[6]).toMatchObject({ allTime: "Not counted yet", muted: true });
+    expect(rows.map((r) => r.label)).toEqual(["Earned", "Milestone rewards", "Race prizes", "Referral payouts", "Daily rewards", "Spent in the Shop", "Withdrawn with Send G$", "UBI contribution (5%)"]);
+    expect(rows[7]).toMatchObject({ allTime: "0", season5: "0" });
   });
 });

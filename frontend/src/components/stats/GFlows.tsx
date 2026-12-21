@@ -43,7 +43,7 @@ function Body({ feed }: { feed: Extract<ReturnType<typeof useGLedger>, { state: 
           <StatTile label="G$ earned by players" value={`${formatG(t.allTime.earned)} G$`} sub={`Since ${S5_LABEL}: ${formatG(t.season5.earned)} G$`} tone="green" />
           <StatTile label="G$ spent in the Shop" value={`${formatG(t.allTime.spent)} G$`} sub={`Since ${S5_LABEL}: ${formatG(t.season5.spent)} G$`} />
           <StatTile label="G$ withdrawn" value={`${formatG(t.allTime.withdrawn)} G$`} sub={`Since ${S5_LABEL}: ${formatG(t.season5.withdrawn)} G$`} />
-          <StatTile label="UBI contribution" value="Not counted yet" tone="muted" sub="The 5% Shop contribution, once it is live" />
+          <StatTile label="UBI contribution" value={`${formatG(t.allTime.ubi)} G$`} sub={`5% of Shop purchases, to GoodDollar's UBI pool · Since ${S5_LABEL}: ${formatG(t.season5.ubi)} G$`} />
         </div>
         <div className="stats2__grid">
           <figure className="stats-chart">
@@ -67,7 +67,7 @@ function Body({ feed }: { feed: Extract<ReturnType<typeof useGLedger>, { state: 
           <MultiLineChart
             title="G$ per week: earned, spent, withdrawn"
             subtitle={range ? `Weekly · ${range}` : "Weekly"}
-            note="ISO weeks (Monday start, UTC); the last week is still filling. Earned = milestone rewards + race prizes + referral payouts. Withdrawn counts only sends made with Send G$ in the app."
+            note="ISO weeks (Monday start, UTC); the last week is still filling. Earned = milestone rewards + race prizes + referral payouts + daily rewards. UBI = the 5% Shop contribution. Withdrawn counts only sends made with Send G$ in the app."
             labels={weeks.map(shortWeek)}
             series={series}
             unit="G$"
