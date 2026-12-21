@@ -35,7 +35,6 @@ import { useUsername } from "./hooks/useUsername";
 import { usePlayerRegistration } from "./hooks/usePlayerRegistration";
 import { useUndoCredits } from "./hooks/useUndoCredits";
 import { useUndoAvailability } from "./hooks/useUndoAvailability";
-import { usableUndoCredits } from "./lib/undoAvailability";
 import { useFeatureNotifications } from "./hooks/useFeatureNotifications";
 import { useFlowstateVotingContext } from "./contexts/FlowstateVotingContext";
 import { logSubmit } from "./lib/submitLog";
@@ -122,7 +121,7 @@ export default function App() {
   };
   const boardWrapperRef = useRef<HTMLDivElement>(null);
   const bestClient = usePublicClient({ chainId: TARGET_CHAIN.id });
-  const { state, seed, startNewGame, clearGame, isInitialized, lastDirection, canUndo, undoLastMove, undosUsed, endGame, restoredRun, bestAtStart: startBest } = useGame(address, view === "game", boardWrapperRef);
+  const { state, seed, startNewGame, clearGame, isInitialized, lastDirection, canUndo, undoLastMove, setMovesLocked, undosUsed, endGame, restoredRun, bestAtStart: startBest } = useGame(address, view === "game", boardWrapperRef);
   const liveNowSecs = useNowSeconds();
   // Test-only: ?sessionAgeMin=N treats the session as N minutes old (Preview and dev builds only; see testOverride.mjs).
   const [ageOverrideSecs, setAgeOverrideSecs] = useState<number | null>(null);
@@ -153,6 +152,7 @@ export default function App() {
     issue,
     startSession,
     submitScore,
+    spendUndoCredit,
     reset,
     onChainSession,
     sessionExpiresAt,
@@ -179,22 +179,26 @@ export default function App() {
   usePlayerRegistration(username);
 
   // ── Undo ──────────────────────────────────────────────────────────────────
-  // Like an XP boost: taking a move back is instant and local, and this game's tally is deducted
-  // with the score (submitScoreWithUndos). Available only when the operator switch is on AND the
-  // live contract supports undo-at-submit (lib/undoAvailability). The app never calls consumeUndo.
+  // One on-chain credit per undo: consumeUndo(player) is confirmed first, and only then is the move taken
+  // back. A failed, rejected or reverted transaction leaves the board and the credit as they were. The
+  // board takes no moves while the transaction confirms.
   const { undoCredits, refetchUndoCredits } = useUndoCredits(address as `0x${string}` | undefined);
   const undo = useUndoAvailability();
-  const undosLeft = usableUndoCredits(undoCredits, undosUsed);
-  const handleUndo = () => {
-    if (!undo.available || !canUndo || undosLeft === null || undosLeft <= 0n) return;
-    if (undoLastMove({ countCredit: true })) sounds.slide();
+  const [undoPending, setUndoPending] = useState(false);
+  const undosLeft = undoCredits ?? null;
+  const handleUndo = async () => {
+    if (!undo.available || !canUndo || undoPending || undosLeft === null || undosLeft <= 0n) return;
+    setUndoPending(true);
+    setMovesLocked(true);
+    try {
+      const spent = await spendUndoCredit();
+      if (spent && undoLastMove()) sounds.slide();
+    } finally {
+      setMovesLocked(false);
+      setUndoPending(false);
+      refetchUndoCredits();
+    }
   };
-  // Credits change on-chain when a score is submitted with undos.
-  useEffect(() => {
-    const onSubmitted = () => refetchUndoCredits();
-    window.addEventListener("scoreSubmitted", onSubmitted);
-    return () => window.removeEventListener("scoreSubmitted", onSubmitted);
-  }, [refetchUndoCredits]);
 
   useEffect(() => {
     // On wallet change, read the dismiss state from storage.
@@ -363,6 +367,7 @@ export default function App() {
     state, phase: controlPhase, isPending, isWrongChain, identityStatus, canSubmitScore: isVerifiedForSubmission,
     onNewGame: newOrdinaryGame, onSubmit: handleSubmit, undoAvailable: undo.available, undoCredits: undosLeft, canUndo,
     onUndo: handleUndo,
+    undoPending,
   } as const;
 
   // ── Game feel v2 (NEXT_PUBLIC_GAME_FEEL_V2): game-over sheet, celebration, daily progress ──

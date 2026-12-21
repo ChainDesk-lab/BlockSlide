@@ -1,4 +1,5 @@
 import { useAuth } from "../auth/AuthContext";
+import Pip from "./Pip";
 import { SessionPhase } from "../hooks/useGameSession";
 import { IdentityStatus } from "../hooks/useIdentity";
 import { GameState } from "../lib/gameLogic";
@@ -23,6 +24,8 @@ interface GameControlsProps {
   /** There is a move to take back (and the game wasn't won). */
   canUndo?: boolean;
   onUndo?: () => void;
+  /** An undo's transaction is confirming: Pip rewinds while the credit is spent. */
+  undoPending?: boolean;
   /** Which controls to render: the board's (new game, undo, move hints), the submit card's
    * (submit, submitting, finalizing and their hints), or both (default, unchanged). */
   part?: "all" | "board" | "submit";
@@ -40,6 +43,7 @@ export default function GameControls({
   undoCredits,
   canUndo,
   onUndo,
+  undoPending,
   part = "all",
 }: GameControlsProps) {
   const { isConnected } = useAuth();
@@ -91,12 +95,12 @@ export default function GameControls({
       )}
 
       {/* Undo — during play and after a game-over (take back the losing move), not after a win.
-          Instant and local; the credits used are deducted when the score is submitted. */}
+          Each undo spends one credit on-chain first; the move is taken back only after that confirms. */}
       {board && undoAvailable && phase === "active" && !state?.won && onUndo && (
         <button
           className="btn btn--tertiary undo-btn"
           onClick={onUndo}
-          disabled={!canUndo || undoCredits === null || undoCredits === undefined || undoCredits === 0n || isPending}
+          disabled={!canUndo || undoPending || undoCredits === null || undoCredits === undefined || undoCredits === 0n || isPending}
           title={
             undoCredits === null || undoCredits === undefined
               ? "Checking your Undo credits…"
@@ -104,10 +108,14 @@ export default function GameControls({
                 ? "No undo credits left for this game — get some in the shop"
                 : !canUndo
                   ? "Make a move first — Undo takes back your last move"
-                  : `Take back your last move (${Number(undoCredits)} credit${undoCredits === 1n ? "" : "s"} left; charged when you submit)`
+                  : `Take back your last move (${Number(undoCredits)} credit${undoCredits === 1n ? "" : "s"} left; one credit, charged on-chain now)`
           }
         >
-          {`↶ Undo (${undoCredits === null || undoCredits === undefined ? "…" : Number(undoCredits)})`}
+          {undoPending ? (
+            <span className="undo-btn__pending"><Pip mood="focus" size={22} action="saving" /> Rewinding…</span>
+          ) : (
+            `↶ Undo (${undoCredits === null || undoCredits === undefined ? "…" : Number(undoCredits)})`
+          )}
         </button>
       )}
 

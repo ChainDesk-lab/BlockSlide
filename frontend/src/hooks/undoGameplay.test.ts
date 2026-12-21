@@ -142,11 +142,11 @@ describe("useGame: one take-back per move, never double-counted", () => {
 describe("Credits, submission and reload", () => {
   const app = src("../App.tsx");
 
-  it("Undo spends nothing on the spot: it's counted, and the count rides with the score", () => {
-    const handle = app.slice(app.indexOf("const handleUndo = () => {"), app.indexOf("// Credits change on-chain"));
-    expect(handle).toContain("if (!undo.available || !canUndo || undosLeft === null || undosLeft <= 0n) return;");
-    expect(handle).toContain("undoLastMove({ countCredit: true })");
-    expect(handle).not.toMatch(/writeContract|signAndBroadcast|consumeUndo|await/);
+  it("Undo spends one on-chain credit first, then takes the move back; the score is submitted with no undo count", () => {
+    const handle = app.slice(app.indexOf("const handleUndo = async () => {"), app.indexOf("const handleUndo = async () => {") + 800);
+    expect(handle).toContain("if (!undo.available || !canUndo || undoPending || undosLeft === null || undosLeft <= 0n) return;");
+    expect(handle).toContain("await spendUndoCredit();");
+    expect(handle).toContain("undoLastMove()");
     expect(app).toContain("submitScore(state, (seed as `0x${string}` | null) ?? null, undosUsed, undo.available);");
   });
 

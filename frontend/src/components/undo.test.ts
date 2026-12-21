@@ -1,7 +1,7 @@
 /**
  * Undo Step: the button is on the game screen when the player can use it, the
- * undo is instant and local with the credits charged at submit (like a boost),
- * and the board's undo restores the exact pre-move state including the tile RNG.
+ * each undo spends one credit on-chain first (consumeUndo), and the board's undo then restores the exact
+ * pre-move state including the tile RNG.
  */
 import { describe, expect, it, vi } from "vitest";
 
@@ -91,8 +91,8 @@ describe("Undo button on the game screen", () => {
     expect(undoButton(controls({ undoAvailable: false }))).toBeNull();
   });
 
-  it("tells the player the credit is charged at submit", () => {
-    expect(undoButton(controls())).toMatch(/charged when you submit/);
+  it("tells the player the credit is charged on-chain now", () => {
+    expect(undoButton(controls())).toMatch(/charged on-chain now/);
   });
 
   it("is not offered after a win, or outside active play", () => {
@@ -115,16 +115,17 @@ describe("credits are never spent one by one (consumeUndo)", () => {
     expect(data.slice(0, 10)).toBe("0xe4809329"); // consumeUndo(address)
   });
 
-  it("the app never calls it: on the deployed contract anyone could burn anyone's credits with it", () => {
+  it("consumeUndo is called from one place only, and only with the player's own address", () => {
     const callers = sourceFiles(SRC).filter((f) => /functionName:\s*["']consumeUndo["']/.test(readFileSync(f, "utf8")));
-    expect(callers).toEqual([]);
-    expect(sourceFiles(SRC).filter((f) => /spendUndoCredit/.test(readFileSync(f, "utf8")))).toEqual([]);
+    expect(callers.map((f) => f.split("/").pop())).toEqual(["useGameSession.ts"]);
+    const session = readFileSync(join(SRC, "hooks/useGameSession.ts"), "utf8");
+    expect(session).toContain("const args = [address] as const;");
   });
 
-  it("the board is rewound only through the guarded handler, never before a check", () => {
+  it("the board is rewound only after the on-chain spend confirms", () => {
     const app = readFileSync(join(SRC, "App.tsx"), "utf8");
     expect(app.match(/undoLastMove\(/g)).toHaveLength(1);
-    expect(app).toMatch(/if \(!undo\.available \|\| !canUndo \|\| undosLeft === null \|\| undosLeft <= 0n\) return;\s*if \(undoLastMove\(\{ countCredit: true \}\)\)/);
+    expect(app).toMatch(/const spent = await spendUndoCredit\(\);\s*if \(spent && undoLastMove\(\)\)/);
   });
 });
 
@@ -201,12 +202,13 @@ describe("undo at submit (after the contract upgrade)", () => {
     expect(undosAvailable(3n, 1, "per_use")).toBe(3n); // per-use credits drop on-chain each time
   });
 
-  it("is instant: no transaction, just the local undo counted against credits", () => {
+  it("waits for the transaction, locks the board meanwhile, and refetches the credit count", () => {
     const app = readFileSync(join(SRC, "App.tsx"), "utf8");
-    const instant = app.slice(app.indexOf("const handleUndo = () => {"), app.indexOf("// Credits change on-chain"));
-    expect(instant).toMatch(/undoLastMove\(\{ countCredit: true \}\)/);
-    expect(instant).not.toMatch(/writeContract|signAndBroadcast|await/);
-    expect(app).toContain("const undosLeft = usableUndoCredits(undoCredits, undosUsed);");
+    const handle = app.slice(app.indexOf("const handleUndo = async () => {"), app.indexOf("const handleUndo = async () => {") + 800);
+    expect(handle).toContain("setMovesLocked(true);");
+    expect(handle).toContain("await spendUndoCredit();");
+    expect(handle).toContain("refetchUndoCredits();");
+    expect(handle).not.toMatch(/countCredit/);
   });
 
   it("sends the game's undo count with the score only when the contract supports it", () => {

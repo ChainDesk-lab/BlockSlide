@@ -214,7 +214,7 @@ export default function Shop() {
             price={priceLabel(prices.undo)}
             priceNote={ubiShare(prices.undo.value !== undefined ? prices.undo.value * BigInt(undoQuantity) : undefined)}
             description={undo.available
-              ? "Take back your last move — tap Undo under the board. One credit per undo, charged when you submit the score."
+              ? "Take back your last move — tap Undo under the board. One credit per undo, charged on-chain as you undo."
               : undoUnavailableMessage(undo.reason)}
             extra={
               <label className="shop-card__qty">

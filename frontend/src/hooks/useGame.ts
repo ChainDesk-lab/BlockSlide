@@ -142,10 +142,14 @@ export function useGame(
     if (address) removeUserStorage(address, STORAGE_KEY);
   }, [address]);
 
+  // Set while an Undo transaction is confirming: no move can land between the tap and the revert.
+  const movesLockedRef = useRef(false);
+  const setMovesLocked = useCallback((locked: boolean) => { movesLockedRef.current = locked; }, []);
+
   const handleMove = useCallback((dir: Direction) => {
     const counted = rngRef.current;
     const prev = stateRef.current;
-    if (!counted || !prev || prev.over || prev.won) return;
+    if (!counted || !prev || prev.over || prev.won || movesLockedRef.current) return;
     setLastDirection(dir);
     const { next, snapshot } = moveWithUndo(prev, dir, counted);
     stateRef.current = next;
@@ -262,5 +266,5 @@ export function useGame(
     return ended;
   }, []);
 
-  return { state, seed, startNewGame, clearGame, handleMove, isInitialized, lastDirection, canUndo, undoLastMove, undosUsed, endGame, restoredRun, bestAtStart };
+  return { state, seed, startNewGame, clearGame, handleMove, isInitialized, lastDirection, canUndo, undoLastMove, setMovesLocked, undosUsed, endGame, restoredRun, bestAtStart };
 }
