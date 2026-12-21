@@ -4,6 +4,7 @@ import { BYTES32_RE, ID_RE, applyGame, publicChallenge } from "../../../../../sr
 import { readSubmittedGame } from "../../../../../src/lib/challengeChain";
 import { getChallenge, getChallengeRedis, saveChallenge, withChallengeLock } from "../../../../../src/lib/challengeStore";
 import { NO_STORE, fail, gameProblemMessage, overLimit, unavailable } from "../../../../../src/lib/challengeApi";
+import { CHALLENGES_ENABLED, challengesOffResponse } from "../../../../../src/lib/challengeFlag";
 
 /**
  * POST /api/challenges/<id>/result { txHash }: records the opponent's game. The transaction must be
@@ -17,6 +18,7 @@ export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 export async function POST(request: NextRequest, { params }: { params: { id: string } }) {
+  if (!CHALLENGES_ENABLED) return challengesOffResponse();
   if (!ID_RE.test(params.id)) return fail(404, "not_found", "There's no challenge at this link.");
   const body = (await request.json().catch(() => ({}))) as { txHash?: string };
   if (!body.txHash || !BYTES32_RE.test(body.txHash)) return fail(400, "bad_request", "Which game? Send its transaction hash.");

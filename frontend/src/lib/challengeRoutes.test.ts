@@ -11,6 +11,9 @@ import { CHALLENGE_TTL_MS, MAX_CREATES_PER_WINDOW, challengeCreateMessage } from
 import { GAME2048_ADDRESS } from "./constants";
 import { CHALLENGE_GAME_ABI } from "./challengeChain";
 
+// The routes are tested as if the feature flag is on; the off state is covered in challengeFlag.test.ts.
+vi.mock("./challengeFlag", async (importOriginal) => ({ ...(await importOriginal<typeof import("./challengeFlag")>()), CHALLENGES_ENABLED: true }));
+
 // Well-known Hardhat dev keys: throwaway, never real funds.
 const ALICE = privateKeyToAccount("0x59c6995e998f97a5a0044966f0945389dc9e86dae88c7a8412f4603b6b78690d");
 const BOB = privateKeyToAccount("0x5de4111afa1a4b94908f83103eb1f1706367c2e68ca870fc3fb9a804cdab365a");

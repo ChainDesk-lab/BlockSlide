@@ -1,5 +1,7 @@
 import type { Metadata } from "next";
 import { parseLinkClaims } from "../../../src/lib/challenges";
+import { notFound } from "next/navigation";
+import { CHALLENGES_ENABLED } from "../../../src/lib/challengeFlag";
 import ChallengeView from "./ChallengeView";
 
 interface PageProps {
@@ -12,6 +14,7 @@ interface PageProps {
  * The page itself always shows the stored challenge (ChallengeView checks the link against it).
  */
 export function generateMetadata({ searchParams }: PageProps): Metadata {
+  if (!CHALLENGES_ENABLED) return { title: "BlockSlide", robots: "noindex" };
   const { score } = parseLinkClaims(searchParams);
   const title = score !== null ? `Beat ${score.toLocaleString("en-US")} on BlockSlide` : "A BlockSlide challenge";
   const description = "Same board, same tiles, 48 hours. Can you beat it?";
@@ -25,5 +28,6 @@ export function generateMetadata({ searchParams }: PageProps): Metadata {
 }
 
 export default function ChallengePage({ params, searchParams }: PageProps) {
+  if (!CHALLENGES_ENABLED) notFound();
   return <ChallengeView id={params.id} claims={parseLinkClaims(searchParams)} />;
 }

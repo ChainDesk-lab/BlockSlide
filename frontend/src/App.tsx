@@ -45,6 +45,7 @@ import { useGamesStarted } from "./hooks/useGamesStarted";
 import { useChallenge, useChallengePlay, readActiveChallenge, writeActiveChallenge, type ActiveChallenge } from "./hooks/useChallenges";
 import { ChallengeBanner, ChallengeShareCard, canPlay } from "./components/Challenges";
 import { ID_RE } from "./lib/challenges";
+import { CHALLENGES_ENABLED } from "./lib/challengeFlag";
 import { verificationGate, recordGameStarted, FREE_UNVERIFIED_GAMES } from "./lib/verificationGate";
 import { nextPrompt, isTelegramDue, markTelegramShown, markTelegramJoined, dismissTelegramForWeek, isNewGameStart } from "./lib/promptSequence";
 import { sounds } from "./lib/sounds";
@@ -234,9 +235,9 @@ export default function App() {
   // player taps Play, the challenge is also kept on the device for this wallet, so leaving the game
   // tab (which drops ?challenge=) doesn't lose it, and its result is reported when the game is submitted.
   const challengeParam = searchParams.get("challenge");
-  const paramChallengeId = challengeParam && ID_RE.test(challengeParam) ? challengeParam : null;
+  const paramChallengeId = CHALLENGES_ENABLED && challengeParam && ID_RE.test(challengeParam) ? challengeParam : null;
   const [activeChallenge, setActiveChallenge] = useState<ActiveChallenge | null>(null);
-  useEffect(() => { setActiveChallenge(readActiveChallenge(address)); }, [address]);
+  useEffect(() => { setActiveChallenge(CHALLENGES_ENABLED ? readActiveChallenge(address) : null); }, [address]);
   const [challengeClosed, setChallengeClosed] = useState<string | null>(null);
   const challengeId = paramChallengeId ?? activeChallenge?.id ?? null;
   const { data: challengeData } = useChallenge(challengeId);
@@ -680,7 +681,7 @@ export default function App() {
         {view === "game" && (
           <div className="play-layout">
             <div className="play-layout__main">
-              {challenge && challengeClosed !== challenge.id && (
+              {CHALLENGES_ENABLED && challenge && challengeClosed !== challenge.id && (
                 <ChallengeBanner
                   c={challenge}
                   names={challengeData?.names ?? {}}
@@ -786,7 +787,7 @@ export default function App() {
                 {!(controlPhase === "active" && gameEnded) && controlPhase !== "submitting" && controlPhase !== "finalizing" && (
                   <button className="btn btn--primary btn--block" disabled>Submit Run</button>
                 )}
-                {phase === "done" && lastSubmit && <ChallengeShareCard gameTx={lastSubmit.txHash} score={lastSubmit.score} />}
+                {CHALLENGES_ENABLED && phase === "done" && lastSubmit && <ChallengeShareCard gameTx={lastSubmit.txHash} score={lastSubmit.score} />}
               </SubmitScoreCard>
               )}
             </aside>
@@ -829,7 +830,7 @@ export default function App() {
                 onPlayAgain={newOrdinaryGame}
                 onJourney={() => { setSheetCollapsed(true); setJourneyOpen(true); }}
               >
-                {phase === "done" && lastSubmit && <ChallengeShareCard gameTx={lastSubmit.txHash} score={lastSubmit.score} />}
+                {CHALLENGES_ENABLED && phase === "done" && lastSubmit && <ChallengeShareCard gameTx={lastSubmit.txHash} score={lastSubmit.score} />}
               </GameOverSheet>
             )}
             <SubmitDebugPanel />

@@ -8,6 +8,7 @@ import { NextResponse } from "next/server";
 import { timingSafeEqual } from "node:crypto";
 import { getChallengeRedis } from "../../../../src/lib/challengeStore";
 import { celoScanChain, scanForResults } from "../../../../src/lib/challengeScan";
+import { CHALLENGES_ENABLED, challengesOffResponse } from "../../../../src/lib/challengeFlag";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -23,6 +24,7 @@ function bearerMatches(header: string | null, secret: string): boolean {
 }
 
 export async function GET(req: Request) {
+  if (!CHALLENGES_ENABLED) return challengesOffResponse();
   const secret = process.env.CRON_SECRET;
   if (!secret) return NextResponse.json({ error: "cron_secret_unset" }, { status: 503 });
   if (!bearerMatches(req.headers.get("authorization"), secret)) return NextResponse.json({ error: "unauthorised" }, { status: 401 });

@@ -124,7 +124,7 @@ describe("wired into the app", () => {
   });
 
   it("the share card appears only after a confirmed submit", () => {
-    expect(app).toContain('{phase === "done" && lastSubmit && <ChallengeShareCard gameTx={lastSubmit.txHash} score={lastSubmit.score} />}');
+    expect(app).toContain('{CHALLENGES_ENABLED && phase === "done" && lastSubmit && <ChallengeShareCard gameTx={lastSubmit.txHash} score={lastSubmit.score} />}');
   });
 
   it("startSession commits the challenge seed, and refuses to replace a live game on another seed", () => {
