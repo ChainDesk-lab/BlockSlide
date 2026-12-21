@@ -38,3 +38,22 @@ export const FEEDBACK_CAMPAIGN: FeedbackCampaign = {
     { id: "q3", label: "Anything else we should know? (optional)", maxLength: 500, required: false },
   ],
 };
+
+/** The X campaign: post a BlockSlide post on X and send the link and a screenshot. */
+export interface XCampaign {
+  startsAt: string;
+  endsAt: string;
+  /** G$ per approved entry, and the total for the campaign. The number of approvals is poolG / rewardG. */
+  rewardG: number;
+  poolG: number;
+  /** Largest screenshot, in bytes (checked on the server). */
+  maxBytes: number;
+}
+
+export const X_CAMPAIGN: XCampaign = {
+  startsAt: "2026-12-23T11:00:00.000Z",
+  endsAt: "2027-01-06T22:59:00.000Z",
+  rewardG: 100,
+  poolG: 5000,
+  maxBytes: 2 * 1024 * 1024,
+};
