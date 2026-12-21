@@ -31,7 +31,7 @@ upgrade script prints it for the deployed implementation.
 
 ## 2. Deploy the implementation (the user; any wallet, gets no rights)
 
-Deploy `Game2048` from the production build with constructor argument `ubiRecipient = 0x43d7…a0e4`, the same as the
+Deploy `Game2048` from the production build with constructor argument `ubiRecipient = 0x43d72Ff17701B2DA814620735C39C620Ce0ea4A1`, the same as the
 live V8 implementation. Record the address.
 
 ## 3. Upgrade batch (the Safe: 2 sign, 1 executes)
