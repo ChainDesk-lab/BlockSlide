@@ -5,15 +5,8 @@
 // verified when it was submitted. The chain counts those games (dailyProgress.gamesToday); this module
 // explains the rest.
 
-/**
- * When the contract's day resets (00:00 UTC), in the player's own timezone, e.g. "1:00 AM GMT+1" for West Africa.
- * Formatted from `now`'s UTC date so the local time is right on either side of a DST change.
- */
-export function resetTimeLabel(now: Date = new Date(), timeZone?: string, locale = "en-US"): string {
-  const utcMidnight = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()));
-  const local = new Intl.DateTimeFormat(locale, { hour: "numeric", minute: "2-digit", timeZoneName: "short", timeZone }).format(utcMidnight);
-  return `${local} (00:00 UTC)`;
-}
+export { resetTimeLabel } from "./resetTime";
+import { resetTimeLabel } from "./resetTime";
 
 /** The journey's one-line rule. The minimum comes from the chain (dailyProgress.minScore). */
 export function countsRule(minScore: number, resetLabel: string = resetTimeLabel()): string {

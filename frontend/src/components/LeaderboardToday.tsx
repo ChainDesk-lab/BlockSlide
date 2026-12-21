@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { isNewPlayer, resetsIn } from "../lib/rewardsV8";
+import { resetTimeLabel } from "../lib/resetTime";
 import type { TodayResponse } from "../lib/leaderboardToday";
 
 export type LeaderboardScope = "today" | "overall";
@@ -86,7 +87,7 @@ export function LeaderboardTodayView({ data, address, now }: { data: TodayRespon
 
   return (
     <div className="lbt">
-      <p className="lbt__reset">{reset} · Resets at 1:00 AM Lagos time</p>
+      <p className="lbt__reset">{reset} · Resets at {resetTimeLabel(new Date(now))}</p>
 
       {address && (
         <div className="lbt__pinned" aria-label="Your position today">

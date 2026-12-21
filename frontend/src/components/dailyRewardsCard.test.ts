@@ -120,7 +120,8 @@ describe("Today leaderboard view", () => {
   it("the list shows the claimed column and the reset countdown", () => {
     const html = renderToStaticMarkup(createElement(LeaderboardTodayView, { data, address: null, now: NOW_MS }));
     expect(html).toContain("2 claimed");
-    expect(html).toContain("Resets at 1:00 AM Lagos time");
+    expect(html).toMatch(/Resets at .+ \(00:00 UTC\)/);
+    expect(html).not.toContain("Lagos");
     expect(html).not.toContain("Your position today");
   });
 
