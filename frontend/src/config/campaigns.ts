@@ -51,7 +51,7 @@ export interface XCampaign {
 }
 
 export const X_CAMPAIGN: XCampaign = {
-  startsAt: "2026-12-23T11:00:00.000Z",
+  startsAt: "2026-12-23T13:00:00.000Z",
   endsAt: "2027-01-06T22:59:00.000Z",
   rewardG: 100,
   poolG: 5000,

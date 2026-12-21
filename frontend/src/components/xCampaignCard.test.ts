@@ -22,7 +22,7 @@ describe("XCampaignCardView states", () => {
     expect(html).toContain('type="file"');
   });
   it("before the start and after the end", () => {
-    expect(render({ status: { ...base, open: false, startsAt: "2999-01-01T00:00:00Z", endsAt: "2999-02-01T00:00:00Z" } })).toContain("opens");
+    expect(render({ status: { ...base, open: false, startsAt: "2999-01-01T00:00:00Z", endsAt: "2999-02-01T00:00:00Z" } })).toContain("Opens ");
     expect(render({ status: { ...base, open: false, startsAt: "2020-01-01T00:00:00Z", endsAt: "2020-02-01T00:00:00Z" } })).toContain("The X campaign has closed.");
   });
   it("pool used up: closed with no form", () => {

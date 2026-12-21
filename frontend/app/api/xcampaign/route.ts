@@ -7,7 +7,7 @@ import { countedEntries, maxApprovals, parsePostUrl, sniffImage, xCampaignOpen, 
 import { issuedAtIsFresh, normalizeAddress } from "../../../src/lib/referrals";
 import { claimEntry, claimPost, getEntry, listEntries, postOwner, releasePost, replaceRejected, type XEntry } from "../../../src/lib/xCampaignStore";
 import { playerView } from "../../../src/lib/xCampaignView";
-import { verifyWalletSignature } from "../../../src/lib/referralStore";
+import { verifyWalletSignature, withLock } from "../../../src/lib/referralStore";
 
 /**
  * The X campaign (config: src/config/campaigns.ts).
@@ -78,34 +78,39 @@ export async function POST(request: NextRequest) {
 
   const client = await getRedis();
   if (!client) return json({ error: "unavailable" }, 503);
-  const all = await listEntries(client);
-  if (countedEntries(all.map((e) => e.status)) >= maxApprovals(X_CAMPAIGN)) {
-    return json({ error: "closed", message: "The X campaign pool is used up." }, 403);
-  }
-  const existing = await getEntry(client, address);
-  if (existing && existing.status !== "rejected") return json({ error: "already sent", message: "You've already sent your X post." }, 409);
+  // One submit or replace per wallet at a time: the check-then-save below must not race a second request.
+  const result = await withLock(client, `xcampaign:${address}`, async () => {
+    const all = await listEntries(client);
+    if (countedEntries(all.map((e) => e.status)) >= maxApprovals(X_CAMPAIGN)) {
+      return json({ error: "closed", message: "The X campaign pool is used up." }, 403);
+    }
+    const existing = await getEntry(client, address);
+    if (existing && existing.status !== "rejected") return json({ error: "already sent", message: "You've already sent your X post." }, 409);
 
-  const owner = await postOwner(client, post.statusId);
-  if (owner && owner !== address) return json({ error: "post used", message: "That post has already been sent by another player." }, 409);
-  if (!owner && !(await claimPost(client, post.statusId, address))) {
-    return json({ error: "post used", message: "That post has already been sent by another player." }, 409);
-  }
+    const owner = await postOwner(client, post.statusId);
+    if (owner && owner !== address) return json({ error: "post used", message: "That post has already been sent by another player." }, 409);
+    if (!owner && !(await claimPost(client, post.statusId, address))) {
+      return json({ error: "post used", message: "That post has already been sent by another player." }, 409);
+    }
 
-  let pathname: string;
-  try {
-    const blob = await put(`xcampaign/${address}/screenshot.${kind.ext}`, Buffer.from(bytes), { access: "private", contentType: kind.mime, addRandomSuffix: true });
-    pathname = blob.pathname;
-  } catch (e) {
-    console.warn("[xcampaign] screenshot upload failed:", e instanceof Error ? e.message : e);
-    if (!owner) await releasePost(client, post.statusId);
-    return json({ error: "unavailable", message: "Couldn't save your screenshot. Try again in a moment." }, 503);
-  }
+    let pathname: string;
+    try {
+      const blob = await put(`xcampaign/${address}/screenshot.${kind.ext}`, Buffer.from(bytes), { access: "private", contentType: kind.mime, addRandomSuffix: true });
+      pathname = blob.pathname;
+    } catch (e) {
+      console.warn("[xcampaign] screenshot upload failed:", e instanceof Error ? e.message : e);
+      if (!owner) await releasePost(client, post.statusId);
+      return json({ error: "unavailable", message: "Couldn't save your screenshot. Try again in a moment." }, 503);
+    }
 
-  const entry: XEntry = { wallet: address, postUrl: post.url, statusId: post.statusId, screenshot: pathname, mime: kind.mime, status: "pending", createdAt: now };
-  const saved = existing ? await replaceRejected(client, entry) : await claimEntry(client, entry);
-  if (!saved) {
-    await releasePost(client, post.statusId);
-    return json({ error: "already sent", message: "You've already sent your X post." }, 409);
-  }
-  return json({ ok: true, status: "pending" });
+    const entry: XEntry = { wallet: address, postUrl: post.url, statusId: post.statusId, screenshot: pathname, mime: kind.mime, status: "pending", createdAt: now };
+    const saved = existing ? await replaceRejected(client, entry) : await claimEntry(client, entry);
+    if (!saved) {
+      await releasePost(client, post.statusId);
+      return json({ error: "already sent", message: "You've already sent your X post." }, 409);
+    }
+    return json({ ok: true, status: "pending" });
+  });
+  if (result === "busy") return json({ error: "busy", message: "Your post is already being saved. Try again in a moment." }, 409);
+  return result;
 }

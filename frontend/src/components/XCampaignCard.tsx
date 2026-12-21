@@ -3,10 +3,10 @@
 import { useState } from "react";
 import { useXCampaign, type XStatus, type XSubmitState } from "../hooks/useXCampaign";
 import { X_CAMPAIGN } from "../config/campaigns";
+import { opensCopy } from "../lib/campaignCopy";
 
 const MAX_MB = X_CAMPAIGN.maxBytes / (1024 * 1024);
 
-const when = (iso: string) => new Date(iso).toLocaleString("en-GB", { timeZone: "Africa/Lagos", weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }) + " WAT";
 
 /** Pure view of every state the card shows. */
 export function XCampaignCardView({ status, submit, isOwn, verified, onSubmit }: {
@@ -42,7 +42,7 @@ export function XCampaignCardView({ status, submit, isOwn, verified, onSubmit }:
 
   if (!status.open) {
     const before = Date.now() < Date.parse(status.startsAt);
-    return <section id="x-campaign" className="fb" aria-label="X campaign">{head}<p className="fb__note">{before ? `The X campaign opens ${when(status.startsAt)}.` : "The X campaign has closed."}</p></section>;
+    return <section id="x-campaign" className="fb" aria-label="X campaign">{head}<p className="fb__note">{before ? `${opensCopy(status.startsAt)}.` : "The X campaign has closed."}</p></section>;
   }
   if (status.slotsLeft === 0) {
     return <section id="x-campaign" className="fb" aria-label="X campaign">{head}<p className="fb__note">The X campaign pool is used up.</p></section>;

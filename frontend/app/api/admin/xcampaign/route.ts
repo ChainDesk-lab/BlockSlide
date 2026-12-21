@@ -5,6 +5,7 @@ import { X_CAMPAIGN } from "../../../../src/config/campaigns";
 import { addCampaignPayout } from "../../../../src/lib/campaignPayoutStore";
 import { getEntry, listEntries, releasePost, saveEntry } from "../../../../src/lib/xCampaignStore";
 import { normalizeAddress } from "../../../../src/lib/referrals";
+import { withLock } from "../../../../src/lib/referralStore";
 
 /**
  * X campaign review (admins only; /admin/payouts).
@@ -37,22 +38,24 @@ export async function POST(request: NextRequest) {
   const body = (await request.json().catch(() => ({}))) as { wallet?: string; decision?: string; reason?: string };
   const wallet = normalizeAddress(body.wallet);
   if (!wallet) return json({ error: "invalid wallet" }, 400);
-  const entry = await getEntry(client, wallet);
-  if (!entry) return json({ error: "not found" }, 404);
-  if (entry.status !== "pending") return json({ error: "Only a pending entry can be decided." }, 409);
-
-  const now = Date.now();
-  if (body.decision === "approve") {
-    await saveEntry(client, { ...entry, status: "approved", decidedAt: now, decidedBy: adminLabel(who) });
-    await addCampaignPayout(client, { id: `xcampaign:${wallet}`, kind: "xcampaign", payTo: wallet, amountG: X_CAMPAIGN.rewardG, status: "pending", createdAt: now });
-    return json({ ok: true, status: "approved" });
-  }
-  if (body.decision === "reject") {
-    const reason = typeof body.reason === "string" ? body.reason.trim() : "";
-    if (!reason || reason.length > 200) return json({ error: "Give a reason of up to 200 characters. The player sees it." }, 400);
+  if (body.decision !== "approve" && body.decision !== "reject") return json({ error: "decision must be approve or reject" }, 400);
+  const reason = typeof body.reason === "string" ? body.reason.trim() : "";
+  if (body.decision === "reject" && (!reason || reason.length > 200)) return json({ error: "Give a reason of up to 200 characters. The player sees it." }, 400);
+  // Same per-wallet lock as the player submit: a decision and a replace cannot interleave.
+  const result = await withLock(client, `xcampaign:${wallet}`, async () => {
+    const entry = await getEntry(client, wallet);
+    if (!entry) return json({ error: "not found" }, 404);
+    if (entry.status !== "pending") return json({ error: "Only a pending entry can be decided." }, 409);
+    const now = Date.now();
+    if (body.decision === "approve") {
+      await saveEntry(client, { ...entry, status: "approved", decidedAt: now, decidedBy: adminLabel(who) });
+      await addCampaignPayout(client, { id: `xcampaign:${wallet}`, kind: "xcampaign", payTo: wallet, amountG: X_CAMPAIGN.rewardG, status: "pending", createdAt: now });
+      return json({ ok: true, status: "approved" });
+    }
     await saveEntry(client, { ...entry, status: "rejected", reason, decidedAt: now, decidedBy: adminLabel(who) });
     await releasePost(client, entry.statusId);
     return json({ ok: true, status: "rejected" });
-  }
-  return json({ error: "decision must be approve or reject" }, 400);
+  });
+  if (result === "busy") return json({ error: "Another decision is being saved. Try again." }, 409);
+  return result;
 }

@@ -9,6 +9,11 @@ import { X_CAMPAIGN } from "../config/campaigns";
 
 class FakeRedis {
   hashes = new Map<string, Map<string, string>>();
+  strings = new Map<string, string>();
+  /** SET with NX, as the lock helper uses it. */
+  async set(k: string, v: string, opts?: { NX?: boolean }) { if (opts?.NX && this.strings.has(k)) return null; this.strings.set(k, v); return "OK"; }
+  async get(k: string) { return this.strings.get(k) ?? null; }
+  async del(k: string) { return this.strings.delete(k) ? 1 : 0; }
   private h(k: string) { let m = this.hashes.get(k); if (!m) { m = new Map(); this.hashes.set(k, m); } return m; }
   async hGet(k: string, f: string) { return this.h(k).get(f) ?? undefined; }
   async hSetNX(k: string, f: string, v: string) { const m = this.h(k); if (m.has(f)) return false; m.set(f, v); return true; }
@@ -28,7 +33,10 @@ const get = vi.fn(async () => ({ statusCode: 200, stream: new ReadableStream({ s
 vi.mock("@vercel/blob", () => ({ put: (...a: unknown[]) => put(...(a as [string])), get: (...a: unknown[]) => get(...(a as [])) }));
 vi.mock("../../app/api/_lib/redis", () => ({ getRedis: async () => redis }));
 vi.mock("../../app/api/_lib/verification", () => ({ getVerifications: async (a: string[]) => Object.fromEntries(a.map((x) => [x, verifiedAs])) }));
-vi.mock("./referralStore", () => ({ verifyWalletSignature: async () => sigValid }));
+vi.mock("./referralStore", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("./referralStore")>()),
+  verifyWalletSignature: async () => sigValid,
+}));
 vi.mock("./adminSession", () => ({
   adminFromRequest: async () => (adminAuth ? { address: "0xadmin" } : null),
   adminLabel: () => "0xadmin",
@@ -100,6 +108,14 @@ describe("POST /api/xcampaign", () => {
     expect(put).toHaveBeenCalledWith(expect.stringMatching(/^xcampaign\//), expect.anything(), expect.objectContaining({ access: "private", contentType: "image/png" }));
     const entry = JSON.parse(redis.hashes.get("xcampaign:v1:entries")!.get(W(1))!);
     expect(entry).toMatchObject({ status: "pending", statusId: "1234567890123", postUrl: "https://x.com/someone/status/1234567890123" });
+  });
+
+  it("a second submit while the first is being saved is refused, not raced", async () => {
+    redis.strings.set(`payouts:v1:lock:xcampaign:${W(1)}`, "other-request"); // another request holds this wallet's lock
+    const r = await submit(req(form(W(1))));
+    expect(r.status).toBe(409);
+    expect(await r.json()).toMatchObject({ error: "busy" });
+    expect(redis.hashes.get("xcampaign:v1:entries")?.get(W(1))).toBeUndefined();
   });
 
   it("one entry per wallet, and one per post link", async () => {
