@@ -368,6 +368,10 @@ export default function App() {
     // session and seed on-chain before sending, so this can't send a bad score.
     (gameEnded && onChainSession?.active && (phase === "starting" || phase === "idle")) ? "active" :
     phase;
+  // The board's one contextual button (lib/boardButton.ts). Out of moves, the Undo/Rewind popup decides what it shows.
+  const getMore = () => router.push("/?tab=shop&category=power-ups&from=game");
+  // Discard the unsaved game: its local run and the phase go back to idle, so New Game is available.
+  const discardUnsaved = () => { clearGame(); reset(); };
   const controlProps = {
     state, phase: controlPhase, isPending, isWrongChain, identityStatus, canSubmitScore: isVerifiedForSubmission,
     onNewGame: newOrdinaryGame, onSubmit: handleSubmit, undoAvailable: undo.available, undoCredits: undosLeft, canUndo,
@@ -875,7 +879,7 @@ export default function App() {
                     )}
                   </div>
                 )}
-                <GameControls {...controlProps} part="board" />
+                <GameControls {...controlProps} reminderOpen={reminderOpen} onGetMore={getMore} onDiscard={discardUnsaved} part="board" />
                 {reminderOpen && openReminder && openReminder.kind !== "tight-board" && (
                   <UndoReminderModal
                     kind={openReminder.kind}
@@ -914,7 +918,7 @@ export default function App() {
               >
                 <span>Score {state.score.toLocaleString()} · {dailyView && capReached(dailyView) ? capTitle(dailyView.rewardsPerPlayer) : `${Math.min(gamesAtEnd.current ?? dailyView?.gamesToday ?? 0, dailyView?.gamesPerReward ?? 7)}/${dailyView?.gamesPerReward ?? 7}`}</span>
                 {(sheetStage === "ready" || sheetStage === "rejected" || sheetStage === "error") && (
-                  <span className="gos-pill__unsaved">Not saved</span>
+                  <span className="gos-pill__unsaved">Unsaved game · Save it</span>
                 )}
               </button>
             )}

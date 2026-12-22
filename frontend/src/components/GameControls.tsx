@@ -3,6 +3,8 @@ import Pip from "./Pip";
 import { SessionPhase } from "../hooks/useGameSession";
 import { IdentityStatus } from "../hooks/useIdentity";
 import { GameState } from "../lib/gameLogic";
+import { boardButton } from "../lib/boardButton";
+import { useState } from "react";
 
 interface GameControlsProps {
   state: GameState | null;
@@ -26,6 +28,12 @@ interface GameControlsProps {
   onUndo?: () => void;
   /** An undo's transaction is confirming: Pip rewinds while the credit is spent. */
   undoPending?: boolean;
+  /** The Rewind/Undo popup is open: the board button keeps its in-play state meanwhile. */
+  reminderOpen?: boolean;
+  /** Undo · Get more: open the Shop on Undo (the run is kept). */
+  onGetMore?: () => void;
+  /** Discard the unsaved game after the player confirms. */
+  onDiscard?: () => void;
   /** Which controls to render: the board's (new game, undo, move hints), the submit card's
    * (submit, submitting, finalizing and their hints), or both (default, unchanged). */
   part?: "all" | "board" | "submit";
@@ -44,29 +52,70 @@ export default function GameControls({
   canUndo,
   onUndo,
   undoPending,
+  reminderOpen,
+  onGetMore,
+  onDiscard,
   part = "all",
 }: GameControlsProps) {
   const { isConnected } = useAuth();
+  const [confirmDiscard, setConfirmDiscard] = useState(false);
   const gameEnded = state && (state.over || state.won);
   const board = part !== "submit", submit = part !== "board";
+  const bb = boardButton({
+    phase,
+    hasGame: !!state,
+    gameEnded: !!gameEnded,
+    undoOn: !!undoAvailable && !!onUndo,
+    credits: undoCredits,
+    canUndo: !!canUndo,
+    undoPending: !!undoPending,
+    isPending,
+    reminderOpen: !!reminderOpen,
+  });
+  const undoTitle =
+    undoCredits === null || undoCredits === undefined
+      ? "Checking your Undo credits…"
+      : undoCredits === 0n
+        ? "No undo credits left for this game — get some in the shop"
+        : !canUndo
+          ? "Make a move first — Undo takes back your last move"
+          : `Take back your last move (${Number(undoCredits)} credit${undoCredits === 1n ? "" : "s"} left; one credit, charged on-chain now)`;
 
   return (
     <div className={`controls controls--${part}`}>
-      {/* New Game — always available, no wallet required */}
-      {board && (phase === "idle" || phase === "done") && (
-        <button
-          className="btn btn--primary"
-          onClick={onNewGame}
-          disabled={isPending}
-        >
-          {isPending ? <Spinner /> : phase === "done" ? "Play Again" : "New Game"}
+      {/* The one board button: New Game, Undo · N, Undo · Get more, Unsaved game, or nothing (see lib/boardButton.ts). */}
+      {board && bb.kind === "new-game" && (
+        <button className="btn btn--primary" onClick={onNewGame} disabled={bb.disabled}>
+          {isPending ? <Spinner /> : bb.label}
         </button>
       )}
 
-      {board && phase === "starting" && (
+      {board && bb.kind === "starting" && (
         <button className="btn btn--primary" disabled>
-          <Spinner /> Starting…
+          <Spinner /> {bb.label}
         </button>
+      )}
+
+      {board && bb.kind === "saving" && (
+        <button className="btn btn--secondary" disabled>
+          <Spinner /> {bb.label}
+        </button>
+      )}
+
+      {board && bb.kind === "unsaved" && (
+        <>
+          <button className="btn btn--secondary" disabled>{bb.label}</button>
+          {onDiscard && !confirmDiscard && (
+            <button className="btn btn--xs" onClick={() => setConfirmDiscard(true)}>Discard game</button>
+          )}
+          {onDiscard && confirmDiscard && (
+            <p className="controls__hint">
+              Discard this game? Its score won&apos;t be saved.{" "}
+              <button className="btn btn--xs" onClick={onDiscard}>Discard</button>{" "}
+              <button className="btn btn--xs" onClick={() => setConfirmDiscard(false)}>Keep it</button>
+            </p>
+          )}
+        </>
       )}
 
       {/* Submit Score button is always shown once the game ends — the contract
@@ -94,28 +143,19 @@ export default function GameControls({
         </button>
       )}
 
-      {/* Undo — during play and after a game-over (take back the losing move), not after a win.
-          Each undo spends one credit on-chain first; the move is taken back only after that confirms. */}
-      {board && undoAvailable && phase === "active" && !state?.won && onUndo && (
-        <button
-          className="btn btn--tertiary undo-btn"
-          onClick={onUndo}
-          disabled={!canUndo || undoPending || undoCredits === null || undoCredits === undefined || undoCredits === 0n || isPending}
-          title={
-            undoCredits === null || undoCredits === undefined
-              ? "Checking your Undo credits…"
-              : undoCredits === 0n
-                ? "No undo credits left for this game — get some in the shop"
-                : !canUndo
-                  ? "Make a move first — Undo takes back your last move"
-                  : `Take back your last move (${Number(undoCredits)} credit${undoCredits === 1n ? "" : "s"} left; one credit, charged on-chain now)`
-          }
-        >
+      {board && bb.kind === "undo" && (
+        <button className="btn btn--tertiary undo-btn" onClick={onUndo} disabled={bb.disabled} title={undoTitle}>
           {undoPending ? (
             <span className="undo-btn__pending"><Pip mood="focus" size={22} action="saving" /> Rewinding…</span>
           ) : (
-            `↶ Undo (${undoCredits === null || undoCredits === undefined ? "…" : Number(undoCredits)})`
+            bb.label
           )}
+        </button>
+      )}
+
+      {board && bb.kind === "get-more" && (
+        <button className="btn btn--tertiary undo-btn" onClick={onGetMore} title="Buy Undo credits in the Shop. Your run is kept.">
+          {bb.label}
         </button>
       )}
 

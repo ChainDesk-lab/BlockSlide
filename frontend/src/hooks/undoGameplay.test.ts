@@ -176,11 +176,11 @@ describe("Credits, submission and reload", () => {
       createElement(GameControls, { state: { over: false, won: false } as any, phase: "active", isPending: false, isWrongChain: false, identityStatus: "verified" as any, canSubmitScore: true,
         onNewGame: () => {}, onSubmit: () => {}, undoAvailable: true, undoCredits: 2n, canUndo: true, onUndo: () => {}, ...over } as any)));
     const btn = (html: string) => html.match(/<button[^>]*undo-btn[^>]*>.*?<\/button>/)?.[0] ?? null;
-    expect(btn(render({}))).toContain("Undo (2)");
+    expect(btn(render({}))).toContain("Undo · 2");
     expect(btn(render({}))).not.toMatch(/disabled/);
     expect(btn(render({ undoAvailable: false }))).toBeNull();
-    expect(btn(render({ undoCredits: null }))).toMatch(/disabled=""[^>]*>↶ Undo \(…\)/);
-    expect(btn(render({ undoCredits: 0n }))).toMatch(/disabled/);
+    expect(btn(render({ undoCredits: null }))).toMatch(/disabled=""[^>]*>Undo · …/);
+    expect(btn(render({ undoCredits: 0n }))).toContain("Undo · Get more");
     expect(btn(render({ canUndo: false }))).toMatch(/disabled/);
   });
 });

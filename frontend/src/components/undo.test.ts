@@ -67,23 +67,33 @@ describe("Undo button on the game screen", () => {
 
   it("shows, enabled, with the credit count during play", () => {
     const b = undoButton(controls());
-    expect(b).toContain("Undo (2)");
+    expect(b).toContain("Undo · 2");
     expect(b).not.toMatch(/disabled/);
   });
 
-  it("is still offered after a game over, to take back the losing move", () => {
-    expect(undoButton(controls({ state: { over: true, won: false } }))).not.toMatch(/disabled/);
+  it("after a game over (unsaved) the board shows Unsaved game, not Undo", () => {
+    expect(undoButton(controls({ state: { over: true, won: false } }))).toBeNull();
+    expect(controls({ state: { over: true, won: false } })).toContain("Unsaved game");
   });
 
-  it("is disabled with no credits, or with no move to take back", () => {
-    expect(undoButton(controls({ undoCredits: 0n }))).toMatch(/disabled/);
+  it("with the Rewind/Undo popup open after a game over, the button stays as it was in play", () => {
+    expect(undoButton(controls({ state: { over: true, won: false }, reminderOpen: true }))).not.toMatch(/disabled/);
+  });
+
+  it("with no credits it becomes Undo · Get more, which opens the Shop", () => {
+    const b = undoButton(controls({ undoCredits: 0n }));
+    expect(b).toContain("Undo · Get more");
+    expect(b).not.toMatch(/disabled/);
+  });
+
+  it("is disabled with no move to take back", () => {
     expect(undoButton(controls({ canUndo: false }))).toMatch(/disabled/);
     expect(undoButton(controls({ isPending: true }))).toMatch(/disabled/); // a transaction in flight
   });
 
   it("while the balance is still loading, shows … and stays disabled (never a fake 0 or a guess)", () => {
     const b = undoButton(controls({ undoCredits: null }));
-    expect(b).toContain("Undo (…)");
+    expect(b).toContain("Undo · …");
     expect(b).toMatch(/disabled/);
   });
 
