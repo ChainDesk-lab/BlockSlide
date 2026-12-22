@@ -18,6 +18,8 @@ import { CatchingUpNotice, CloserLook, Funnel, StatTile } from "../../src/compon
 import TopInviters from "../../src/components/stats/TopInviters";
 import GFlows from "../../src/components/stats/GFlows";
 import { usePrizePayouts } from "../../src/hooks/usePrizePayouts";
+import { useOnchainTx } from "../../src/hooks/useOnchainTx";
+import OnchainTxPanel from "../../src/components/stats/OnchainTxPanel";
 import { paidToPlayers } from "../../src/lib/prizeDisplay";
 import { catchingUp, shortWeek, utcDayEvents, weekRangeLabel } from "../../src/lib/stats/statsView";
 import "../../src/styles/stats.css";
@@ -65,6 +67,7 @@ function Shell({ children }: { children: React.ReactNode }) {
 
 export default function StatsPage() {
   const [data, setData] = useState<StatsFeed | null>(null);
+  const onchain = useOnchainTx();
   const [error, setError] = useState<string | null>(null);
   const prizes = usePrizePayouts();
   const [now, setNow] = useState(() => Date.now());
@@ -124,6 +127,8 @@ export default function StatsPage() {
         <p>Auto-refreshes every {REFRESH_MS / 1000} seconds{error ? " · last refresh failed, showing the previous snapshot" : ""}</p>
       </div>
       {behind && <CatchingUpNotice />}
+
+      <OnchainTxPanel data={onchain.data} error={onchain.error} />
 
       <section aria-label="Headline numbers" className="stats2__tiles">
         <StatTile label="Player wallets" value={fmt.format(data.playerWallets)} sub="All time" />
