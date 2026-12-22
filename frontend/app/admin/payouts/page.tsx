@@ -14,6 +14,9 @@ import { ManualPayoutLabel } from "../../../src/components/ManualPayoutLabel";
 import { isUserRejection } from "../../../src/hooks/useReferrals";
 import { FundingCheck } from "./FundingCheck";
 import { BountyExportPanel } from "./BountyExportPanel";
+import { CampaignPayoutsPanel } from "./CampaignPayoutsPanel";
+import { FeedbackAdminPanel } from "./FeedbackAdminPanel";
+import { XCampaignAdminPanel } from "./XCampaignAdminPanel";
 import "../../../src/styles/admin.css";
 
 /**
@@ -362,6 +365,9 @@ export default function AdminPayoutsPage() {
               <button type="button" className="admin__ghost" onClick={downloadLedger} disabled={exporting}>{exporting ? "Preparing CSV…" : "Download G$ ledger (CSV)"}</button>
             </div>
             <BountyExportPanel token={session.token} onUnauthorized={signOut} />
+            <CampaignPayoutsPanel token={session.token} onUnauthorized={signOut} />
+            <FeedbackAdminPanel token={session.token} onUnauthorized={signOut} />
+            <XCampaignAdminPanel token={session.token} onUnauthorized={signOut} />
             {error && <p className="admin__error" role="alert">{error}</p>}
             {requests === null && !error && <p className="admin__hint">Loading…</p>}
             {requests !== null && shown.length === 0 && <p className="card admin__empty">{filter === "pending" ? "No requests waiting for review." : "No requests yet."}</p>}

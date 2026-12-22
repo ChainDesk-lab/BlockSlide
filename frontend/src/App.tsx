@@ -58,6 +58,8 @@ import { useTodayGames } from "./hooks/useTodayGames";
 import { useJourneyTotals } from "./hooks/useJourneyTotals";
 import { EMPTY_PROGRESS, isGameFeelV2, readProgress, recordGame, writeProgress, type GameFeelProgress } from "./lib/gameFeel";
 import { capReached, capTitle, christmasDay, pipDayFor, type DailyView } from "./lib/dailyReward";
+import FeedbackPip from "./components/FeedbackPip";
+import { feedbackPopupDue } from "./lib/feedbackPopup";
 import { useDailyProgress, useClaimable, useStreak, useSubmitReward } from "./hooks/useDailyRewards";
 import DailyChip from "./components/DailyChip";
 import { useClaimDailyRewards } from "./hooks/useClaimDailyRewards";
@@ -790,6 +792,7 @@ export default function App() {
         )}
 
         {gameFeelV2 && <ChristmasPip show={popupDue({ christmasDue: !!(showChristmas && christmasArmed && !gameEnded), sheetOpen: !!gameEnded && !!state && !!sheetStage && !sheetCollapsed, journeyOpen })} day={christmasDayKey} />}
+        {gameFeelV2 && <FeedbackPip show={feedbackPopupDue({ feedbackDue: !!(gameEnded && state), christmasShowing: popupDue({ christmasDue: !!(showChristmas && christmasArmed && !gameEnded), sheetOpen: !!gameEnded && !!state && !!sheetStage && !sheetCollapsed, journeyOpen }), sheetOpen: !!gameEnded && !!state && !!sheetStage && !sheetCollapsed, journeyOpen })} address={address} verified={!!isVerifiedForSubmission} />}
 
         {/* ── Play screen ───────────────────────────────────────────────── */}
         {view === "game" && (

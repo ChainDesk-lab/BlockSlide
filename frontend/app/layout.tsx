@@ -5,6 +5,7 @@ import "./globals.css";
 // above (mirrors the original Vite bundle order — no visual change).
 import "../src/index.css";
 import "../src/styles/game-feel.css";
+import "../src/styles/feedback.css";
 import "../src/styles/undo-reminder.css";
 import "../src/styles/notifications.css";
 import PwaRegister from "./components/PwaRegister";

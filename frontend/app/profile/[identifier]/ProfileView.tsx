@@ -17,6 +17,8 @@ import { useInviteCounts, useMyInvitees, useRequestPayout, type InviteCounts } f
 import ReferralRewards from "../../../src/components/ReferralRewards";
 import { BadgesCard } from "../../../src/components/BadgesCard";
 import DailyRewardsCard from "../../../src/components/DailyRewardsCard";
+import FeedbackCard from "../../../src/components/FeedbackCard";
+import XCampaignCard from "../../../src/components/XCampaignCard";
 import { useBadges } from "../../../src/hooks/useBadges";
 import { useGLedger, useLiveGBalance } from "../../../src/hooks/useGLedger";
 import { formatG, playerCards } from "../../../src/lib/ledger/display";
@@ -239,7 +241,11 @@ export default function ProfileView({ identifier }: { identifier: string }) {
       </div>
 
       {isOwnProfile && (
-        <DailyRewardsCard address={profileAddress as `0x${string}`} verified={!!isVerified} />
+        <>
+          <DailyRewardsCard address={profileAddress as `0x${string}`} verified={!!isVerified} />
+          <FeedbackCard address={profileAddress ?? undefined} isOwn={!!isOwnProfile} verified={!!isVerified} />
+          <XCampaignCard address={profileAddress ?? undefined} isOwn={!!isOwnProfile} verified={!!isVerified} />
+        </>
       )}
 
       <ProfileBadges address={profileAddress} isOwn={!!isOwnProfile} />
