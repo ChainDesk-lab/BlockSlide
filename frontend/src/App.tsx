@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { useSearchParams, useRouter } from "next/navigation";
 import { useAuth } from "./auth/AuthContext";
 import { popupDue } from "./lib/modalControl";
@@ -23,7 +23,6 @@ import Shop from "./components/Shop";
 import { ComboMeter, LiveStanding, PodiumTeaser, ReadyToClimb, RunStatsBar, SubmitScoreCard, YourStats, useRunTimer } from "./components/PlayPanels";
 import UsernameEditor from "./components/UsernameEditor";
 import UsernameModal from "./components/UsernameModal";
-import FeatureNotification from "./components/FeatureNotification";
 import Notice from "./components/Notice";
 import { BoltIcon, TrophyIcon } from "./components/icons";
 import { useGame, forgetPersistedGame } from "./hooks/useGame";
@@ -45,7 +44,7 @@ import { useFeatureNotifications } from "./hooks/useFeatureNotifications";
 import { useFlowstateVotingContext } from "./contexts/FlowstateVotingContext";
 import { logSubmit } from "./lib/submitLog";
 import SubmitDebugPanel from "./components/SubmitDebugPanel";
-import { VerifyPromptModal, TelegramPromptModal } from "./components/PromptModals";
+import { VerifyPromptModal, TELEGRAM_URL } from "./components/PromptModals";
 import { useGamesStarted } from "./hooks/useGamesStarted";
 import { useChallenge, useChallengePlay, readActiveChallenge, writeActiveChallenge, type ActiveChallenge } from "./hooks/useChallenges";
 import { ChallengeBanner, ChallengeShareCard, canPlay } from "./components/Challenges";
@@ -392,7 +391,7 @@ export default function App() {
     credits: undosLeft,
     pendingCharges,
   });
-  const reminderKind = undoReminderKind({ enabled: undo.available, state, sessionExpired, stuckActive, credits: undosLeft, rewindOffer: rewindOfferNow });
+  const reminderKind = undoReminderKind({ enabled: undo.available, state, sessionExpired, stuckActive, credits: undosLeft, rewindOffer: rewindOfferNow, rewindUsed });
   const remindedRef = useRef<Set<string>>(new Set());
   const [openReminder, setOpenReminder] = useState<{ key: string; kind: UndoReminderKind } | null>(null);
   const { showToast, setNotificationsGated } = useToast();
@@ -645,6 +644,33 @@ export default function App() {
     return () => clearTimeout(t);
   }, [address, hasOpenModal, isGameActive, anyPromptOpen, isVerifiedForSubmission, identityStatus, triggerVotingReminder, promptTick]);
   const closePrompt = () => { setPrompt(null); setPromptTick((n) => n + 1); };
+
+  // Non-modal notifications: the Telegram invite and the feature notices become toasts in the queue.
+  // Each toast shows once; its actions do what the old pop-up's buttons did.
+  useEffect(() => {
+    if (prompt !== "telegram" || !address) return;
+    showToast(
+      <><strong>Join the BlockSlide Telegram.</strong> Get bounty announcements, winners, new shop items and help from the team and other players.</>,
+      "info",
+      undefined,
+      [
+        { label: "Join Telegram", onClick: () => { window.open(TELEGRAM_URL, "_blank", "noopener,noreferrer"); markTelegramJoined(address); } },
+        { label: "Not this week", onClick: () => dismissTelegramForWeek(address) },
+      ],
+    );
+    closePrompt();
+  }, [prompt, address, showToast, markTelegramJoined, dismissTelegramForWeek]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const shownNotifRef = useRef<Set<string>>(new Set());
+  useEffect(() => {
+    for (const n of visibleNotifications) {
+      if (shownNotifRef.current.has(n.id)) continue;
+      shownNotifRef.current.add(n.id);
+      const toast = featureToast(n, () => router.push("/?tab=shop"));
+      showToast(toast.message, toast.type, undefined, toast.actions);
+      dismissNotification(n.id);
+    }
+  }, [visibleNotifications, showToast, dismissNotification, router]);
 
   // Auth gate — 3-state, to avoid a login loop. The two signals are independent
   // (see MagicBridge): `isConnected` is the SDK's auth truth; `address` is
@@ -971,117 +997,42 @@ export default function App() {
       {prompt === "verify" && (
         <VerifyPromptModal verifiedElsewhere={identityStatus === "verified"} onClose={closePrompt} onStarted={() => { markIdentityPending(); closePrompt(); }} />
       )}
-      {prompt === "telegram" && address && (
-        <TelegramPromptModal
-          onJoin={() => { markTelegramJoined(address); closePrompt(); }}
-          onClose={closePrompt}
-          onDismissWeek={() => { dismissTelegramForWeek(address); closePrompt(); }}
-        />
-      )}
-      {visibleNotifications.map((notif) => (
-        <FeatureNotificationRenderer
-          key={notif.id}
-          type={notif.type}
-          onDismiss={() => dismissNotification(notif.id)}
-          bountyId={notif.bountyId}
-          placement={notif.placement}
-          week={notif.week}
-          prizeAmount={notif.prizeAmount}
-        />
-      ))}
     </>
   );
 }
 
-/**
- * Renders the appropriate notification content based on type.
- */
-function FeatureNotificationRenderer({
-  type,
-  onDismiss,
-  placement,
-  week,
-  prizeAmount,
-}: {
-  type: "undoStep" | "cosmetics" | "flowStateVoting" | "bountyWinner";
-  onDismiss: () => void;
-  bountyId?: string;
-  placement?: number;
-  week?: number;
-  prizeAmount?: number;
-}) {
-  if (type === "undoStep") {
-    return (
-      <FeatureNotification
-        type="undoStep"
-        title="Undo Step"
-        message="Made a mistake? Buy Undo Step credits in the shop, then tap Undo under the board to take back your last move. Each undo uses one credit."
-        actionLabel="Check it out"
-        onAction={() => {
-          // Could navigate to shop here if needed
-          window.location.hash = "#shop";
-        }}
-        onDismiss={onDismiss}
-      />
-    );
+/** What a feature notice says and what its actions do, as a toast. Undo and cosmetics open the Shop. */
+function featureToast(
+  n: { type: "undoStep" | "cosmetics" | "flowStateVoting" | "bountyWinner"; placement?: number; week?: number; prizeAmount?: number },
+  openShop: () => void,
+): { message: ReactNode; type: "info" | "success"; actions: { label: string; onClick: () => void }[] } {
+  const shop = [{ label: "Open the Shop", onClick: openShop }];
+  switch (n.type) {
+    case "undoStep":
+      return {
+        message: <><strong>Undo Step.</strong> Made a mistake? Buy Undo Step credits in the Shop, then tap Undo under the board to take back your last move. Each undo uses one credit.</>,
+        type: "info",
+        actions: shop,
+      };
+    case "cosmetics":
+      return {
+        message: <><strong>Customize your look.</strong> Personalize your game with tile skins, avatars, leaderboard flair and more from the Shop.</>,
+        type: "info",
+        actions: shop,
+      };
+    case "flowStateVoting":
+      return {
+        message: <>Support BlockSlide by voting on Flow States. Verified players can vote to help BlockSlide thrive.</>,
+        type: "info",
+        actions: [{ label: "Vote", onClick: () => window.open("https://flowstate.network/flow-councils/42220/0x889e0aadaa3f8b28a794ef70da147827c620a590", "_blank", "noopener,noreferrer") }],
+      };
+    case "bountyWinner":
+      return {
+        message: <><strong>Bounty winner!</strong> Congrats! You placed #{n.placement} in the Week {n.week} Bounty and won ${n.prizeAmount}. Check Telegram or DM us to claim your reward.</>,
+        type: "success",
+        actions: [],
+      };
   }
-
-  if (type === "cosmetics") {
-    return (
-      <FeatureNotification
-        type="cosmetics"
-        title="Customize Your Look"
-        message="Did you know? You can personalize your game with cosmetics — tile skins, avatars, leaderboard flair, and more from the shop. Make BlockSlide uniquely yours!"
-        actionLabel="Browse cosmetics"
-        onAction={() => {
-          window.location.hash = "#shop";
-        }}
-        onDismiss={onDismiss}
-      />
-    );
-  }
-
-  if (type === "flowStateVoting") {
-    return (
-      <FeatureNotification
-        type="flowStateVoting"
-        title="Vote for BlockSlide"
-        message={
-          <>
-            Support BlockSlide by voting on{" "}
-            <a
-              href="https://flowstate.network/flow-councils/42220/0x889e0aadaa3f8b28a794ef70da147827c620a590"
-              target="_blank"
-              rel="noopener noreferrer"
-              style={{ color: "inherit", textDecoration: "underline" }}
-            >
-              Flow States
-            </a>
-            . Your verified account can vote to help BlockSlide thrive! (Verified
-            players only.)
-          </>
-        }
-        autoHideDuration={0}
-        onDismiss={onDismiss}
-      />
-    );
-  }
-
-  if (type === "bountyWinner") {
-    return (
-      <FeatureNotification
-        type="bountyWinner"
-        title="Bounty Winner!"
-        message={`Congrats! You placed #${placement} in the Week ${week} Bounty and won $${prizeAmount}. Check Telegram/DM us to claim your reward.`}
-        actionLabel="Got it"
-        onAction={onDismiss}
-        autoHideDuration={0}
-        onDismiss={onDismiss}
-      />
-    );
-  }
-
-  return null;
 }
 
 function SessionCountdown({ expiresAt }: { expiresAt: number }) {

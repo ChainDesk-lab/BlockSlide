@@ -1,13 +1,20 @@
-import { createContext, useContext, useState, useCallback } from "react";
+import { createContext, useContext, useState, useCallback, type ReactNode } from "react";
 import { TOAST_DEFAULT_MS } from "../lib/toastQueue";
 
 export type ToastType = "success" | "error" | "info" | "warning";
 
+export interface ToastAction {
+  label: string;
+  onClick: () => void;
+}
+
 export interface Toast {
   id: string;
   type: ToastType;
-  message: string;
+  message: ReactNode;
   duration?: number;
+  /** Buttons under the message (at most two). Using one dismisses the toast. */
+  actions?: ToastAction[];
 }
 
 interface ToastContextValue {
@@ -15,7 +22,7 @@ interface ToastContextValue {
   /** Notifications are held back (a move is in progress). Queued toasts wait until this clears. */
   gated: boolean;
   setNotificationsGated: (gated: boolean) => void;
-  showToast: (message: string, type: ToastType, duration?: number) => void;
+  showToast: (message: ReactNode, type: ToastType, duration?: number, actions?: ToastAction[]) => void;
   removeToast: (id: string) => void;
 }
 
@@ -39,9 +46,9 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const showToast = useCallback(
-    (message: string, type: ToastType, duration: number = TOAST_DEFAULT_MS) => {
+    (message: ReactNode, type: ToastType, duration: number = TOAST_DEFAULT_MS, actions?: ToastAction[]) => {
       const id = Math.random().toString(36).substring(7);
-      setToasts((prev) => [...prev, { id, message, type, duration }]);
+      setToasts((prev) => [...prev, { id, message, type, duration, actions: actions?.slice(0, 2) }]);
     },
     []
   );

@@ -232,7 +232,7 @@ describe("undo at submit (after the contract upgrade)", () => {
   it("counts an undo used and keeps the count through a reload (persisted with the game)", () => {
     const g = readFileSync(join(SRC, "hooks/useGame.ts"), "utf8");
     expect(g).toMatch(/if \(options\?\.countCredit\) setUndosUsed\(\(n\) => n \+ 1\);/);
-    expect(g).toMatch(/const data: PersistedGame = \{ seed, state, undosUsed, bestAtStart \};/);
+    expect(g).toMatch(/const data: PersistedGame = \{ seed, state, undosUsed, bestAtStart, checkpoints: \[\.\.\.checkpointsRef\.current\.entries\(\)\] \};/);
     expect(g).toMatch(/setUndosUsed\(saved\.undosUsed \?\? 0\);/);
   });
 });

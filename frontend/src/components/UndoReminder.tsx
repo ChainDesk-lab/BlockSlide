@@ -19,7 +19,7 @@ interface ModalProps {
 }
 
 /** Centred Pip popup shown once per game when the board is out of moves (before the game-over modal). */
-export function UndoReminderModal({ kind, price, busy, pendingCharges, onRewind, onGetUndo, onEndGame }: ModalProps) {
+export function UndoReminderModal({ kind, credits, price, busy, pendingCharges, onRewind, onGetUndo, onEndGame }: ModalProps) {
   const primaryRef = useRef<HTMLButtonElement>(null);
   useEffect(() => { primaryRef.current?.focus(); }, []);
   useEffect(() => {
@@ -30,10 +30,16 @@ export function UndoReminderModal({ kind, price, busy, pendingCharges, onRewind,
 
   if (typeof document === "undefined") return null;
   const withCredits = kind === "out-of-moves-credits";
+  const need = REWIND_CREDIT_COST - Number(credits);
   const priceText = undoPriceText(price);
   const body = withCredits
     ? `Out of moves! Rewind to halfway and try again. It costs ${REWIND_CREDIT_COST} Undo credits.`
-    : `Undo lets you take back a move.${priceText ? ` Get one for ${priceText}.` : " Get one in the Shop."}`;
+    : kind === "out-of-moves-short"
+      ? `You have ${Number(credits)} Undo${Number(credits) === 1 ? "" : "s"}. Rewind needs ${REWIND_CREDIT_COST}. `
+        + (priceText && price !== undefined
+          ? `Get ${need} more for ${undoPriceText(price * BigInt(need))}.`
+          : `Get ${need} more in the Shop.`)
+      : `Undo lets you take back a move.${priceText ? ` Get one for ${priceText}.` : " Get one in the Shop."}`;
   const rewindLabel = busy ? "Rewinding…" : pendingCharges > 0 ? "Finish rewind" : "Rewind to halfway and try again";
 
   return createPortal(

@@ -26,13 +26,21 @@ describe("undoReminderKind", () => {
     expect(undoReminderKind({ ...base, rewindOffer: true, state: game({ over: true }), credits: 2n })).toBe("out-of-moves-credits");
   });
 
-  it("out of moves with credits but no Rewind on offer: straight to game over", () => {
-    expect(undoReminderKind({ ...base, state: game({ over: true }), credits: 1n })).toBeNull();
-    expect(undoReminderKind({ ...base, state: game({ over: true }), credits: 5n })).toBeNull();
+  it("out of moves with 1 credit (short of a Rewind): the get-more popup", () => {
+    expect(undoReminderKind({ ...base, state: game({ over: true }), credits: 1n })).toBe("out-of-moves-short");
   });
 
-  it("out of moves with no credits: the Get Undo popup", () => {
-    expect(undoReminderKind({ ...base, state: game({ over: true }), credits: 0n })).toBe("out-of-moves-no-credits");
+  it("out of moves with enough credits but no Rewind on offer: straight to game over", () => {
+    expect(undoReminderKind({ ...base, state: game({ over: true }), credits: 5n, rewindUsed: true })).toBeNull();
+  });
+
+  it("after a Rewind was used, 0 credits still gets the Get Undo popup, and 1 credit gets nothing", () => {
+    expect(undoReminderKind({ ...base, state: game({ over: true }), credits: 0n, rewindUsed: true })).toBe("out-of-moves-no-credits");
+    expect(undoReminderKind({ ...base, state: game({ over: true }), credits: 1n, rewindUsed: true })).toBeNull();
+  });
+
+  it("out of moves with no credits and no Rewind used: the get-two popup (Rewind needs 2)", () => {
+    expect(undoReminderKind({ ...base, state: game({ over: true }), credits: 0n })).toBe("out-of-moves-short");
   });
 
   it("a won game never gets a reminder", () => {

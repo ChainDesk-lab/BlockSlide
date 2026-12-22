@@ -38,6 +38,16 @@ function ToastSlot({ toast, onDone }: { toast: Toast; onDone: () => void }) {
         floating
         onDismiss={() => doneRef.current()}
         dismissLabel="Close"
+        actions={toast.actions?.length ? toast.actions.map((a) => (
+          <button
+            key={a.label}
+            type="button"
+            className="btn btn--xs"
+            onClick={(e) => { e.stopPropagation(); a.onClick(); doneRef.current(); }}
+          >
+            {a.label}
+          </button>
+        )) : undefined}
       >
         <p className="toast__message">{toast.message}</p>
       </Notice>

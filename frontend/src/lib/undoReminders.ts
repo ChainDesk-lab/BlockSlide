@@ -7,9 +7,10 @@
  *
  * Each reminder shows at most once per game. The caller records that; these rules only say what applies.
  */
+import { REWIND_CREDIT_COST } from "../config/rewind";
 import type { GameState } from "./gameLogic";
 
-export type UndoReminderKind = "out-of-moves-credits" | "out-of-moves-no-credits" | "tight-board";
+export type UndoReminderKind = "out-of-moves-credits" | "out-of-moves-no-credits" | "out-of-moves-short" | "tight-board";
 
 export function emptyCellCount(board: readonly number[]): number {
   let n = 0;
@@ -26,11 +27,15 @@ export function undoReminderKind(i: {
   credits: bigint | null;
   /** A Rewind is on offer for this game (see lib/rewind.ts). */
   rewindOffer: boolean;
+  /** A Rewind was already used this game. */
+  rewindUsed?: boolean;
 }): UndoReminderKind | null {
   if (!i.enabled || !i.state || i.sessionExpired || i.stuckActive || i.credits === null) return null;
   if (i.state.won) return null;
   if (i.state.over) {
     if (i.rewindOffer) return "out-of-moves-credits";
+    // Not enough credits for a Rewind (and none used yet): say how many more to get.
+    if (!i.rewindUsed && i.credits < BigInt(REWIND_CREDIT_COST)) return "out-of-moves-short";
     return i.credits === 0n ? "out-of-moves-no-credits" : null;
   }
   if (i.credits > 0n) {

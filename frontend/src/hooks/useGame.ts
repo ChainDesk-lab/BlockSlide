@@ -26,6 +26,8 @@ interface PersistedGame {
   undosUsed?: number;
   /** The wallet's on-chain best when this game started; null if it wasn't read. */
   bestAtStart?: number | null;
+  /** Rewind checkpoints, by move count (see Checkpoint). Missing in saves from before Rewind. */
+  checkpoints?: Array<[number, Checkpoint]>;
 }
 
 export function useGame(
@@ -98,7 +100,8 @@ export function useGame(
         maxCombo:     saved.state.maxCombo     ?? 0,
       };
       stateRef.current = restored;
-      checkpointsRef.current = new Map();
+      // Checkpoints from before the reload keep the RNG position they were taken at, so a Rewind to one is exact.
+      checkpointsRef.current = new Map(saved.checkpoints ?? []);
       setState(restored);
       setRestoredRun(!!(restored.over || restored.won));
       setBestAtStart(saved.bestAtStart ?? null);
@@ -114,7 +117,7 @@ export function useGame(
   // Persist game state whenever it changes
   useEffect(() => {
     if (!address || !state || !seed) return;
-    const data: PersistedGame = { seed, state, undosUsed, bestAtStart };
+    const data: PersistedGame = { seed, state, undosUsed, bestAtStart, checkpoints: [...checkpointsRef.current.entries()] };
     setUserStorage(address, STORAGE_KEY, JSON.stringify(data));
   }, [address, state, seed, undosUsed, bestAtStart]);
 
