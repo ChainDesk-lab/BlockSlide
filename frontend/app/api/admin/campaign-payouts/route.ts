@@ -1,8 +1,9 @@
+import { randomUUID } from "node:crypto";
 import { NextRequest, NextResponse } from "next/server";
 import { getRedis } from "../../_lib/redis";
 import { adminFromRequest, adminLabel } from "../../../../src/lib/adminSession";
-import { safeCsv, TX_HASH_RE, type CampaignPayout } from "../../../../src/lib/campaignPayouts";
-import { getCampaignPayouts, listCampaignPayouts, saveCampaignPayout } from "../../../../src/lib/campaignPayoutStore";
+import { campusPayoutId, safeCsv, TX_HASH_RE, validateCampusPayout, type CampaignPayout } from "../../../../src/lib/campaignPayouts";
+import { addCampaignPayout, getCampaignPayouts, listCampaignPayouts, saveCampaignPayout } from "../../../../src/lib/campaignPayoutStore";
 import { checkBatchPayment } from "../../../../src/lib/payoutVerify";
 
 /**
@@ -13,6 +14,8 @@ import { checkBatchPayment } from "../../../../src/lib/payoutVerify";
  * POST /api/admin/campaign-payouts { txHash, ids }
  *      marks these pending payouts paid. The transaction must have succeeded and sent each one's G$ to its
  *      wallet (every receiver is checked; any shortfall is listed and nothing is marked).
+ * POST /api/admin/campaign-payouts { action: "create", payTo, amountG, note }
+ *      adds a pending campus ambassador payout (validated by validateCampusPayout). Nothing is sent here.
  */
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -44,7 +47,14 @@ export async function POST(request: NextRequest) {
   if (!who) return json({ error: "unauthorized" }, 401);
   if (!client) return json({ error: "unavailable" }, 503);
 
-  const body = (await request.json().catch(() => ({}))) as { txHash?: string; ids?: unknown };
+  const body = (await request.json().catch(() => ({}))) as { action?: unknown; txHash?: string; ids?: unknown; payTo?: unknown; amountG?: unknown; note?: unknown };
+  if (body.action === "create") {
+    const v = validateCampusPayout({ payTo: body.payTo, amountG: body.amountG, note: body.note });
+    if (!v.ok) return json({ error: v.error }, 400);
+    const item: CampaignPayout = { id: campusPayoutId(randomUUID()), kind: "campus", payTo: v.payTo, amountG: v.amountG, note: v.note, status: "pending", createdAt: Date.now() };
+    await addCampaignPayout(client, item);
+    return json({ ok: true, item });
+  }
   if (typeof body.txHash !== "string" || !TX_HASH_RE.test(body.txHash)) return json({ error: "Enter the transaction hash (0x + 64 hex characters)." }, 400);
   if (!Array.isArray(body.ids) || !body.ids.length || body.ids.length > MAX_BATCH || !body.ids.every((i) => typeof i === "string")) {
     return json({ error: "Select the payouts to mark paid." }, 400);
