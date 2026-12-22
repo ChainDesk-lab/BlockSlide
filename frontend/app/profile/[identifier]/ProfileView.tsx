@@ -19,6 +19,7 @@ import { BadgesCard } from "../../../src/components/BadgesCard";
 import DailyRewardsCard from "../../../src/components/DailyRewardsCard";
 import FeedbackCard from "../../../src/components/FeedbackCard";
 import XCampaignCard from "../../../src/components/XCampaignCard";
+import ProfileRewards from "../../../src/components/ProfileRewards";
 import { useBadges } from "../../../src/hooks/useBadges";
 import { useGLedger, useLiveGBalance } from "../../../src/hooks/useGLedger";
 import { formatG, playerCards } from "../../../src/lib/ledger/display";
@@ -247,6 +248,8 @@ export default function ProfileView({ identifier }: { identifier: string }) {
           <XCampaignCard address={profileAddress ?? undefined} isOwn={!!isOwnProfile} verified={!!isVerified} />
         </>
       )}
+
+      <ProfileRewards address={profileAddress} />
 
       <ProfileBadges address={profileAddress} isOwn={!!isOwnProfile} />
 
