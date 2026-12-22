@@ -1,0 +1,21 @@
+/* Non-modal notifications: top-right on desktop, under the header on phones. Never over the board. */
+.toast-container {
+  position: fixed;
+  top: 16px;
+  right: 16px;
+  z-index: 900;
+  width: min(340px, calc(100vw - 32px));
+  pointer-events: none;
+}
+.toast-slot {
+  pointer-events: auto;
+  cursor: pointer;
+}
+@media (max-width: 600px) {
+  .toast-container {
+    top: 72px;
+    left: 16px;
+    right: 16px;
+    width: auto;
+  }
+}

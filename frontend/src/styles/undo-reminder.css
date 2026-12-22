@@ -45,33 +45,6 @@
   gap: 8px;
   width: 100%;
 }
-.undo-hint {
-  position: absolute;
-  top: -12px;
-  left: 50%;
-  transform: translate(-50%, -100%);
-  z-index: 5;
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  max-width: 90%;
-  padding: 6px 10px;
-  border-radius: 999px;
-  background: var(--card, #1d2030);
-  border: 1px solid rgba(255, 255, 255, 0.14);
-  font-size: 13px;
-  white-space: nowrap;
-  pointer-events: auto;
-}
-.undo-hint__close {
-  background: none;
-  border: 0;
-  color: inherit;
-  font-size: 16px;
-  cursor: pointer;
-  opacity: 0.7;
-}
-
 .undo-btn__pending {
   display: inline-flex;
   align-items: center;

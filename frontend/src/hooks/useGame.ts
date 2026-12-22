@@ -6,6 +6,9 @@ import {
   initGame,
 } from "../lib/gameLogic";
 import { canUndoFrom, countedRng, moveWithUndo, undoTo, type CountedRng, type UndoSnapshot } from "../lib/undoHistory";
+
+/** The board and PRNG position after `moveCount` moves, kept in memory for Rewind. */
+interface Checkpoint { state: GameState; rngCalls: number }
 import { getUserStorage, setUserStorage, removeUserStorage } from "../lib/unifiedStorage";
 import { UNDO_ENABLED } from "../lib/constants";
 
@@ -35,6 +38,8 @@ export function useGame(
   const [isInitialized, setIsInitialized] = useState(false);
   // Counted PRNG (lib/undoHistory.ts) so an undo can rewind it exactly.
   const rngRef = useRef<CountedRng | null>(null);
+  // One checkpoint per move count (key = moveCount), in memory only. A restored run has none before the reload.
+  const checkpointsRef = useRef<Map<number, Checkpoint>>(new Map());
   // Latest state, read synchronously by moves so the RNG is drawn once per
   // move (never inside a React state updater, which can run twice).
   const stateRef = useRef<GameState | null>(null);
@@ -93,6 +98,7 @@ export function useGame(
         maxCombo:     saved.state.maxCombo     ?? 0,
       };
       stateRef.current = restored;
+      checkpointsRef.current = new Map();
       setState(restored);
       setRestoredRun(!!(restored.over || restored.won));
       setBestAtStart(saved.bestAtStart ?? null);
@@ -119,6 +125,7 @@ export function useGame(
     rngRef.current = countedRng(s);
     setSeed(s);
     stateRef.current = initial;
+    checkpointsRef.current = new Map([[initial.moveCount, { state: initial, rngCalls: 0 }]]);
     setState(initial);
     setSnapshot(null);
     setUndosUsed(0);
@@ -131,6 +138,7 @@ export function useGame(
 
   const clearGame = useCallback(() => {
     stateRef.current = null;
+    checkpointsRef.current = new Map();
     setState(null);
     setSeed(null);
     setSnapshot(null);
@@ -154,7 +162,10 @@ export function useGame(
     const { next, snapshot } = moveWithUndo(prev, dir, counted);
     stateRef.current = next;
     setState(next);
-    if (snapshot) setSnapshot(snapshot);
+    if (snapshot) {
+      setSnapshot(snapshot);
+      checkpointsRef.current.set(next.moveCount, { state: next, rngCalls: counted.calls() });
+    }
   }, []);
 
   /**
@@ -170,6 +181,8 @@ export function useGame(
     if (!seed || !snapshot || !canUndoFrom(stateRef.current, snapshot)) return false;
     undoSnapshotRef.current = null; // claimed now: a second call before re-render finds nothing
     const { state: restored, counted } = undoTo(seed, snapshot);
+    // The move being taken back no longer has a checkpoint.
+    if (stateRef.current) checkpointsRef.current.delete(stateRef.current.moveCount);
     rngRef.current = counted;
     stateRef.current = restored;
     setState(restored);
@@ -178,6 +191,26 @@ export function useGame(
     if (options?.countCredit) setUndosUsed((n) => n + 1);
     return true;
   }, [seed, setSnapshot]);
+
+  /**
+   * Rewind: put the board, score and PRNG position back to the checkpoint after `target` moves.
+   * Returns false when there is no checkpoint for that move count (for example, before a reload).
+   */
+  const rewindTo = useCallback((target: number): boolean => {
+    const cp = checkpointsRef.current.get(target);
+    if (!seed || !cp) return false;
+    for (const k of [...checkpointsRef.current.keys()]) if (k > target) checkpointsRef.current.delete(k);
+    rngRef.current = countedRng(seed, cp.rngCalls);
+    const restored: GameState = { ...cp.state, newTiles: [], mergedTiles: [] };
+    stateRef.current = restored;
+    undoSnapshotRef.current = null;
+    setState(restored);
+    setSnapshot(null);
+    setLastDirection(null);
+    return true;
+  }, [seed, setSnapshot]);
+
+  const hasCheckpoint = useCallback((target: number): boolean => checkpointsRef.current.has(target), []);
 
   // Keyboard controls
   useEffect(() => {
@@ -266,5 +299,5 @@ export function useGame(
     return ended;
   }, []);
 
-  return { state, seed, startNewGame, clearGame, handleMove, isInitialized, lastDirection, canUndo, undoLastMove, setMovesLocked, undosUsed, endGame, restoredRun, bestAtStart };
+  return { state, seed, startNewGame, clearGame, handleMove, isInitialized, lastDirection, canUndo, undoLastMove, setMovesLocked, rewindTo, hasCheckpoint, undosUsed, endGame, restoredRun, bestAtStart };
 }

@@ -6,6 +6,7 @@ import "./globals.css";
 import "../src/index.css";
 import "../src/styles/game-feel.css";
 import "../src/styles/undo-reminder.css";
+import "../src/styles/notifications.css";
 import PwaRegister from "./components/PwaRegister";
 import ClientLayout from "./ClientLayout";
 import { THEME_INIT_SCRIPT } from "../src/lib/themeInit";

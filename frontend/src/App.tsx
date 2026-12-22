@@ -8,9 +8,12 @@ import { getDeviceStorage, setDeviceStorage, getUserStorage, setUserStorage } fr
 import { migrateStorageKeys } from "./lib/storageMigration";
 import Board from "./components/Board";
 import GameControls from "./components/GameControls";
-import { TightBoardHint, UndoReminderModal } from "./components/UndoReminder";
+import { UndoReminderModal } from "./components/UndoReminder";
+import { useToast } from "./contexts/ToastContext";
+import { MOVE_PAUSE_MS } from "./lib/toastQueue";
 import { useUndoPrice } from "./hooks/useUndoPrice";
-import { undoReminderKind, type UndoReminderKind } from "./lib/undoReminders";
+import { tightBoardText, undoReminderKind, type UndoReminderKind } from "./lib/undoReminders";
+import { chargeRewind, rewindOffer as canOfferRewind, rewindTarget } from "./lib/rewind";
 import Home from "./components/Home";
 import HowToPlay from "./components/HowToPlay";
 import IdentityGate from "./components/IdentityGate";
@@ -124,7 +127,7 @@ export default function App() {
   };
   const boardWrapperRef = useRef<HTMLDivElement>(null);
   const bestClient = usePublicClient({ chainId: TARGET_CHAIN.id });
-  const { state, seed, startNewGame, clearGame, isInitialized, lastDirection, canUndo, undoLastMove, setMovesLocked, undosUsed, endGame, restoredRun, bestAtStart: startBest } = useGame(address, view === "game", boardWrapperRef);
+  const { state, seed, startNewGame, clearGame, isInitialized, lastDirection, canUndo, undoLastMove, setMovesLocked, rewindTo, hasCheckpoint, undosUsed, endGame, restoredRun, bestAtStart: startBest } = useGame(address, view === "game", boardWrapperRef);
   const liveNowSecs = useNowSeconds();
   // Test-only: ?sessionAgeMin=N treats the session as N minutes old (Preview and dev builds only; see testOverride.mjs).
   const [ageOverrideSecs, setAgeOverrideSecs] = useState<number | null>(null);
@@ -376,22 +379,64 @@ export default function App() {
   // ── Undo reminders (Pip, only when Undo is on). Each kind at most once per game; the popup never
   // stacks on another popup, and the game-over sheet waits until the out-of-moves popup is closed.
   const undoPrice = useUndoPrice();
-  const reminderKind = undoReminderKind({ enabled: undo.available, state, sessionExpired, stuckActive, credits: undosLeft });
+  // Rewind: once per game. A failed second charge is kept, so the retry pays only the rest.
+  const [rewoundSeed, setRewoundSeed] = useState<string | null>(null);
+  const [rewindPending, setRewindPending] = useState<{ seed: string; charged: number } | null>(null);
+  const rewindUsed = !!seed && rewoundSeed === seed;
+  const pendingCharges = rewindPending && rewindPending.seed === seed ? rewindPending.charged : 0;
+  const rewindTargetNow = state ? rewindTarget(state.moveCount) : null;
+  const rewindOfferNow = canOfferRewind({
+    moveCount: state?.moveCount ?? 0,
+    usedThisGame: rewindUsed,
+    hasCheckpoint: rewindTargetNow !== null && hasCheckpoint(rewindTargetNow),
+    credits: undosLeft,
+    pendingCharges,
+  });
+  const reminderKind = undoReminderKind({ enabled: undo.available, state, sessionExpired, stuckActive, credits: undosLeft, rewindOffer: rewindOfferNow });
   const remindedRef = useRef<Set<string>>(new Set());
   const [openReminder, setOpenReminder] = useState<{ key: string; kind: UndoReminderKind } | null>(null);
-  const [hintKey, setHintKey] = useState<string | null>(null);
+  const { showToast, setNotificationsGated } = useToast();
   useEffect(() => {
     if (!reminderKind || !seed) return;
     const key = `${seed}:${reminderKind}`;
     if (remindedRef.current.has(key)) return;
     remindedRef.current.add(key);
-    if (reminderKind === "tight-board") setHintKey(key);
+    // The tight-board hint is a non-modal toast: it queues behind any move in progress.
+    if (reminderKind === "tight-board") showToast(tightBoardText(undosLeft ?? 0n), "info");
     else setOpenReminder({ key, kind: reminderKind });
-  }, [reminderKind, seed]);
+  }, [reminderKind, seed, showToast, undosLeft]);
+  // Notifications wait while a move sequence is in progress; they release after a pause or when the game ends.
+  const [lastMoveAt, setLastMoveAt] = useState<number | null>(null);
+  useEffect(() => {
+    if (state && !gameEnded) setLastMoveAt(Date.now());
+  }, [state?.moveCount, gameEnded]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    if (lastMoveAt === null) return;
+    setNotificationsGated(!gameEnded);
+    const t = setTimeout(() => setNotificationsGated(false), MOVE_PAUSE_MS);
+    return () => clearTimeout(t);
+  }, [lastMoveAt, gameEnded, setNotificationsGated]);
+  useEffect(() => () => setNotificationsGated(false), [setNotificationsGated]);
   const reminderOpen = !!openReminder && reminderKind === openReminder.kind;
-  const hintOpen = !!hintKey && reminderKind === "tight-board";
   const closeReminder = useCallback(() => setOpenReminder(null), []);
-  const hideHint = useCallback(() => setHintKey(null), []);
+  const handleRewind = async () => {
+    if (!seed || !state || undoPending || rewindUsed || !undo.available) return;
+    const target = rewindTarget(state.moveCount);
+    if (target === null || !hasCheckpoint(target)) return;
+    setUndoPending(true);
+    setMovesLocked(true);
+    try {
+      // The rewind happens only after every charge has confirmed.
+      const { done, charged } = await chargeRewind({ alreadyCharged: pendingCharges, spend: spendUndoCredit });
+      if (!done) { setRewindPending({ seed, charged }); return; }
+      setRewindPending(null);
+      if (rewindTo(target)) { setRewoundSeed(seed); sounds.slide(); }
+    } finally {
+      setMovesLocked(false);
+      setUndoPending(false);
+      refetchUndoCredits();
+    }
+  };
 
   // ── Game feel v2 (NEXT_PUBLIC_GAME_FEEL_V2): game-over sheet, celebration, daily progress ──
   // Reads and records only; the submit hook is unchanged.
@@ -746,9 +791,6 @@ export default function App() {
               <div className="card board-card">
                 <div className="board-wrapper" ref={boardWrapperRef}>
                   {gameFeelV2 && <ScoreGain score={state?.score ?? 0} />}
-                  {hintOpen && undosLeft !== null && undosLeft !== undefined && (
-                    <TightBoardHint credits={undosLeft} onDone={hideHint} />
-                  )}
                   {state ? (
                     <>
                       <Board state={state} lastDirection={lastDirection} />
@@ -814,7 +856,8 @@ export default function App() {
                     credits={undosLeft ?? 0n}
                     price={undoPrice}
                     busy={undoPending}
-                    onUseUndo={() => void handleUndo()}
+                    pendingCharges={pendingCharges}
+                    onRewind={() => void handleRewind()}
                     onGetUndo={() => { closeReminder(); router.push("/?tab=shop&category=power-ups&from=game"); }}
                     onEndGame={closeReminder}
                   />

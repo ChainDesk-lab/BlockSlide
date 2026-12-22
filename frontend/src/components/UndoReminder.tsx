@@ -1,22 +1,25 @@
 "use client";
 
-import { useCallback, useEffect, useRef } from "react";
+import { useEffect, useRef } from "react";
 import { createPortal } from "react-dom";
 import Pip from "./Pip";
-import { TIGHT_HINT_MS, tightBoardText, undoPriceText, type UndoReminderKind } from "../lib/undoReminders";
+import { REWIND_CREDIT_COST } from "../config/rewind";
+import { undoPriceText, type UndoReminderKind } from "../lib/undoReminders";
 
 interface ModalProps {
   kind: Exclude<UndoReminderKind, "tight-board">;
   credits: bigint;
   price: bigint | undefined;
   busy: boolean;
-  onUseUndo: () => void;
+  /** Credits already paid toward a Rewind that has not finished (a failed second charge). */
+  pendingCharges: number;
+  onRewind: () => void;
   onGetUndo: () => void;
   onEndGame: () => void;
 }
 
 /** Centred Pip popup shown once per game when the board is out of moves (before the game-over modal). */
-export function UndoReminderModal({ kind, credits, price, busy, onUseUndo, onGetUndo, onEndGame }: ModalProps) {
+export function UndoReminderModal({ kind, price, busy, pendingCharges, onRewind, onGetUndo, onEndGame }: ModalProps) {
   const primaryRef = useRef<HTMLButtonElement>(null);
   useEffect(() => { primaryRef.current?.focus(); }, []);
   useEffect(() => {
@@ -29,8 +32,9 @@ export function UndoReminderModal({ kind, credits, price, busy, onUseUndo, onGet
   const withCredits = kind === "out-of-moves-credits";
   const priceText = undoPriceText(price);
   const body = withCredits
-    ? "Out of moves! Use an Undo to step back and keep going."
+    ? `Out of moves! Rewind to halfway and try again. It costs ${REWIND_CREDIT_COST} Undo credits.`
     : `Undo lets you take back a move.${priceText ? ` Get one for ${priceText}.` : " Get one in the Shop."}`;
+  const rewindLabel = busy ? "Rewinding…" : pendingCharges > 0 ? "Finish rewind" : "Rewind to halfway and try again";
 
   return createPortal(
     <div className="undo-reminder-backdrop">
@@ -40,8 +44,8 @@ export function UndoReminderModal({ kind, credits, price, busy, onUseUndo, onGet
         <p id="undo-reminder-title" className="undo-reminder__text">{body}</p>
         <div className="undo-reminder__actions">
           {withCredits ? (
-            <button ref={primaryRef} type="button" className="btn btn--primary" onClick={onUseUndo} disabled={busy}>
-              {busy ? "Rewinding…" : `Use Undo (${Number(credits)} left)`}
+            <button ref={primaryRef} type="button" className="btn btn--primary" onClick={onRewind} disabled={busy}>
+              {rewindLabel}
             </button>
           ) : (
             <button ref={primaryRef} type="button" className="btn btn--primary" onClick={onGetUndo}>Get Undo</button>
@@ -51,21 +55,5 @@ export function UndoReminderModal({ kind, credits, price, busy, onUseUndo, onGet
       </div>
     </div>,
     document.body,
-  );
-}
-
-/** A small, non-blocking Pip hint above the board. Hides itself after a few seconds, or when dismissed. */
-export function TightBoardHint({ credits, onDone }: { credits: bigint; onDone: () => void }) {
-  const stable = useCallback(onDone, [onDone]);
-  useEffect(() => {
-    const t = setTimeout(stable, TIGHT_HINT_MS);
-    return () => clearTimeout(t);
-  }, [stable]);
-  return (
-    <div className="undo-hint" role="status">
-      <Pip mood="focus" size={32} action="idle" />
-      <span>{tightBoardText(credits)}</span>
-      <button type="button" className="undo-hint__close" aria-label="Dismiss" onClick={stable}>×</button>
-    </div>
   );
 }

@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { GameState } from "./gameLogic";
-import { TIGHT_HINT_MS, emptyCellCount, tightBoardText, undoPriceText, undoReminderKind } from "./undoReminders";
+import { emptyCellCount, tightBoardText, undoPriceText, undoReminderKind } from "./undoReminders";
 
 const src = (f: string) => readFileSync(join(__dirname, f), "utf8");
 
@@ -12,7 +12,7 @@ function game(over: Partial<GameState> & { empty?: number }): GameState {
   const board = Array.from({ length: size }, (_, i) => (i < empty ? 0 : 2));
   return { board, score: 0, highestTile: 2, moveCount: 5, over: false, won: false, newTiles: [], mergedTiles: [], currentCombo: 0, maxCombo: 0, ...over } as GameState;
 }
-const base = { enabled: true, sessionExpired: false, stuckActive: false };
+const base = { enabled: true, sessionExpired: false, stuckActive: false, rewindOffer: false };
 
 describe("undoReminderKind", () => {
   it("is off when Undo is off, while credits load, or in an expired or stuck session", () => {
@@ -22,8 +22,13 @@ describe("undoReminderKind", () => {
     expect(undoReminderKind({ ...base, stuckActive: true, state: game({ over: true }), credits: 2n })).toBeNull();
   });
 
-  it("out of moves with credits: the Use Undo popup", () => {
-    expect(undoReminderKind({ ...base, state: game({ over: true }), credits: 1n })).toBe("out-of-moves-credits");
+  it("out of moves with a Rewind on offer: the Rewind popup", () => {
+    expect(undoReminderKind({ ...base, rewindOffer: true, state: game({ over: true }), credits: 2n })).toBe("out-of-moves-credits");
+  });
+
+  it("out of moves with credits but no Rewind on offer: straight to game over", () => {
+    expect(undoReminderKind({ ...base, state: game({ over: true }), credits: 1n })).toBeNull();
+    expect(undoReminderKind({ ...base, state: game({ over: true }), credits: 5n })).toBeNull();
   });
 
   it("out of moves with no credits: the Get Undo popup", () => {
@@ -57,10 +62,6 @@ describe("copy and counts", () => {
     expect(undoPriceText(50n * 10n ** 18n)).toBe("50 G$");
   });
 
-  it("the hint hides after 4 seconds", () => {
-    expect(TIGHT_HINT_MS).toBe(4000);
-  });
-
   it("no emoji in any reminder copy", () => {
     const copy = [tightBoardText(2n), "Out of moves! Use an Undo to step back and keep going.", "Undo lets you take back a move."];
     for (const c of copy) expect(/\p{Extended_Pictographic}/u.test(c)).toBe(false);
@@ -80,9 +81,15 @@ describe("wiring in App", () => {
     expect(app.match(/sheetStage && !reminderOpen/g)).toHaveLength(2);
   });
 
-  it("the popup and hint are rendered from the same record, and the hint is not a modal", () => {
+  it("the tight-board hint is a queued toast, never an overlay on the board", () => {
+    expect(app).toContain("showToast(tightBoardText(undosLeft ?? 0n), \"info\")");
+    expect(app).not.toContain("TightBoardHint");
     expect(app).toContain("openReminder.kind !== \"tight-board\"");
-    expect(app).toContain("<TightBoardHint credits={undosLeft} onDone={hideHint} />");
+  });
+
+  it("notifications wait while a move is in progress", () => {
+    expect(app).toContain("setNotificationsGated(!gameEnded);");
+    expect(app).toContain("setTimeout(() => setNotificationsGated(false), MOVE_PAUSE_MS);");
   });
 
   it("Get Undo opens the Shop on the power-ups tab and marks the way back", () => {

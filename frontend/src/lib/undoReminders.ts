@@ -1,7 +1,7 @@
 /**
  * Pip reminders about Undo (only when Undo is on). Pure rules, so they can be tested without the board.
  *
- *  - out-of-moves-credits: the game is over and the player holds credits: offer Use Undo before the game-over modal.
+ *  - out-of-moves-credits: the game is over and a Rewind is on offer: offer Rewind before the game-over modal.
  *  - out-of-moves-no-credits: the game is over and the player holds none: offer Get Undo (the Shop) once.
  *  - tight-board: 1 or 2 empty cells and credits in hand: a small hint above the board, not a popup.
  *
@@ -10,8 +10,6 @@
 import type { GameState } from "./gameLogic";
 
 export type UndoReminderKind = "out-of-moves-credits" | "out-of-moves-no-credits" | "tight-board";
-
-export const TIGHT_HINT_MS = 4000;
 
 export function emptyCellCount(board: readonly number[]): number {
   let n = 0;
@@ -26,10 +24,15 @@ export function undoReminderKind(i: {
   stuckActive: boolean;
   /** Credits the player holds; null while the balance is still loading. */
   credits: bigint | null;
+  /** A Rewind is on offer for this game (see lib/rewind.ts). */
+  rewindOffer: boolean;
 }): UndoReminderKind | null {
   if (!i.enabled || !i.state || i.sessionExpired || i.stuckActive || i.credits === null) return null;
   if (i.state.won) return null;
-  if (i.state.over) return i.credits > 0n ? "out-of-moves-credits" : "out-of-moves-no-credits";
+  if (i.state.over) {
+    if (i.rewindOffer) return "out-of-moves-credits";
+    return i.credits === 0n ? "out-of-moves-no-credits" : null;
+  }
   if (i.credits > 0n) {
     const empty = emptyCellCount(i.state.board);
     if (empty >= 1 && empty <= 2) return "tight-board";
