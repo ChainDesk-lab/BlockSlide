@@ -1,4 +1,6 @@
 import { describe, expect, it } from "vitest";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { boardButton, type BoardButtonInput } from "./boardButton";
 
 // Base: a game in progress with Undo on and credits. Each test changes one thing.
@@ -12,18 +14,25 @@ describe("no game in progress: New Game", () => {
     expect(boardButton({ ...playing, phase: "idle", hasGame: false, undoOn: false, credits: null, canUndo: false }))
       .toEqual({ kind: "new-game", label: "New Game", disabled: false });
   });
-  it("after a confirmed save (done) it is New Game again, not Play Again", () => {
+  it("after a confirmed save (done) it is New Game, not Play Again", () => {
     expect(boardButton({ ...playing, phase: "done", gameEnded: true }))
       .toEqual({ kind: "new-game", label: "New Game", disabled: false });
   });
   it("is disabled while a transaction is pending", () => {
     expect(boardButton({ ...playing, phase: "idle", hasGame: false, isPending: true })).toMatchObject({ kind: "new-game", disabled: true });
   });
-  it("an expired session unlocks New Game (idle) even with a board", () => {
-    expect(boardButton({ ...playing, phase: "idle" })).toMatchObject({ kind: "new-game", disabled: false });
-  });
   it("with the Undo flag off, New Game is always the idle button", () => {
     expect(boardButton({ ...playing, phase: "idle", hasGame: false, undoOn: false })).toMatchObject({ kind: "new-game" });
+  });
+});
+
+describe("expired session: New Game directly, no save", () => {
+  // App maps an expired session to phase "idle" (controlPhase), so the board offers New Game and never a save.
+  it("a finished unsaved game past the 2 h window shows New Game, not Save & new game", () => {
+    expect(boardButton({ ...playing, phase: "idle", gameEnded: true })).toEqual({ kind: "new-game", label: "New Game", disabled: false });
+  });
+  it("a game in progress past the window also shows New Game", () => {
+    expect(boardButton({ ...playing, phase: "idle" })).toMatchObject({ kind: "new-game", disabled: false });
   });
 });
 
@@ -61,51 +70,60 @@ describe("zero credits: Undo · Get more", () => {
   });
 });
 
-describe("out of moves", () => {
+describe("game over and not saved: Save & new game", () => {
   const over = { ...playing, gameEnded: true };
-  it("game over and unsaved: disabled Unsaved game until saved or discarded", () => {
-    expect(boardButton(over)).toEqual({ kind: "unsaved", label: "Unsaved game", disabled: true });
+  it("out of moves, unsaved: Save & new game, enabled", () => {
+    expect(boardButton(over)).toEqual({ kind: "save-new", label: "Save & new game", disabled: false });
   });
-  it("won and unsaved is also Unsaved game", () => {
-    expect(boardButton({ ...over, credits: 0n })).toMatchObject({ kind: "unsaved", disabled: true });
+  it("won and unsaved: also Save & new game", () => {
+    expect(boardButton({ ...over, credits: 0n })).toMatchObject({ kind: "save-new", disabled: false });
+  });
+  it("disabled while a transaction is pending", () => {
+    expect(boardButton({ ...over, isPending: true })).toMatchObject({ kind: "save-new", disabled: true });
   });
   it("while the Rewind/Undo popup is open the button stays as it was in play", () => {
     expect(boardButton({ ...over, reminderOpen: true })).toEqual({ kind: "undo", label: "Undo · 3", disabled: false });
     expect(boardButton({ ...over, reminderOpen: true, credits: 0n })).toMatchObject({ kind: "get-more" });
   });
-  it("with the Undo flag off, a game over is still Unsaved game, not New Game", () => {
-    expect(boardButton({ ...over, undoOn: false })).toMatchObject({ kind: "unsaved", disabled: true });
+  it("with the Undo flag off, a game over still offers Save & new game", () => {
+    expect(boardButton({ ...over, undoOn: false })).toMatchObject({ kind: "save-new" });
   });
 });
 
 describe("transitions across a whole game", () => {
-  it("fresh load -> play -> out of moves -> save -> New Game", () => {
-    const fresh: BoardButtonInput = { ...playing, phase: "idle", hasGame: false, gameEnded: false };
-    expect(boardButton(fresh).kind).toBe("new-game");
+  it("fresh load -> play -> out of moves -> save & new game -> starting", () => {
+    expect(boardButton({ ...playing, phase: "idle", hasGame: false }).kind).toBe("new-game");
     expect(boardButton({ ...playing, phase: "starting", hasGame: false }).kind).toBe("starting");
     expect(boardButton(playing).kind).toBe("undo");
-    expect(boardButton({ ...playing, gameEnded: true }).kind).toBe("unsaved");
+    expect(boardButton({ ...playing, gameEnded: true }).kind).toBe("save-new");
     expect(boardButton({ ...playing, phase: "submitting", gameEnded: true }).kind).toBe("saving");
     expect(boardButton({ ...playing, phase: "done", gameEnded: true }).kind).toBe("new-game");
   });
-  it("discard returns an unsaved game to New Game (idle)", () => {
-    expect(boardButton({ ...playing, phase: "idle", hasGame: false, gameEnded: false }).kind).toBe("new-game");
-  });
 });
 
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
-
-describe("App wiring for the board button", () => {
+describe("App wiring", () => {
   const app = readFileSync(join(__dirname, "../App.tsx"), "utf8");
-  it("the board passes the popup state, Get more and discard", () => {
-    expect(app).toContain("<GameControls {...controlProps} reminderOpen={reminderOpen} onGetMore={getMore} onDiscard={discardUnsaved} part=\"board\" />");
+  const controls = readFileSync(join(__dirname, "../components/GameControls.tsx"), "utf8");
+
+  it("the board passes the popup state, Get more, Save & new game and End & save", () => {
+    expect(app).toContain('<GameControls {...controlProps} reminderOpen={reminderOpen} onGetMore={getMore} onSaveAndNew={saveAndNew} onEndAndSave={saveNow} part="board" />');
     expect(app).toContain('const getMore = () => router.push("/?tab=shop&category=power-ups&from=game");');
   });
-  it("discard clears the local run and returns the session phase to idle", () => {
-    expect(app).toContain("const discardUnsaved = () => { clearGame(); reset(); };");
+  it("Save & new game submits through the normal submit flow, then starts a new game once the save is confirmed", () => {
+    expect(app).toContain("setStartAfterSave(true);");
+    expect(app).toContain('if (startAfterSave && phase === "done" && lastSubmit) { setStartAfterSave(false); void newOrdinaryGame(); }');
+  });
+  it("a failed save cancels the pending new game", () => {
+    expect(app).toContain("if (startAfterSave && error) setStartAfterSave(false);");
+  });
+  it("an expired session is shown as idle, so New Game starts directly", () => {
+    expect(app).toContain('(stuckActive || sessionExpired) ? "idle" :');
   });
   it("the collapsed result pill says Unsaved game · Save it", () => {
     expect(app).toContain('<span className="gos-pill__unsaved">Unsaved game · Save it</span>');
+  });
+  it("discard is removed everywhere, and nothing leaves a session open without a save", () => {
+    expect(app).not.toMatch(/discard/i);
+    expect(controls).not.toMatch(/discard/i);
   });
 });

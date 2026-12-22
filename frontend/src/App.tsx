@@ -343,6 +343,19 @@ export default function App() {
     submitScore(state, (seed as `0x${string}` | null) ?? null, undosUsed, undo.available);
   };
 
+  // Save & new game: submit the finished run through the normal submit flow. Once that save is confirmed,
+  // start a new session. A failed save clears the request, so nothing starts later by surprise.
+  const [startAfterSave, setStartAfterSave] = useState(false);
+  const saveAndNew = () => {
+    if (!state || !(state.over || state.won)) return;
+    setStartAfterSave(true);
+    handleSubmit();
+  };
+  useEffect(() => { if (startAfterSave && error) setStartAfterSave(false); }, [startAfterSave, error]);
+  useEffect(() => {
+    if (startAfterSave && phase === "done" && lastSubmit) { setStartAfterSave(false); void newOrdinaryGame(); }
+  }, [startAfterSave, phase, lastSubmit]); // eslint-disable-line react-hooks/exhaustive-deps
+
   // Auto-clear stale error messages when the session expires so the user
   // isn't stuck seeing "Your session expired" with no way to dismiss it.
   // Keeps a shown reason (e.g. "session expired, start a new game") instead of clearing it.
@@ -370,8 +383,6 @@ export default function App() {
     phase;
   // The board's one contextual button (lib/boardButton.ts). Out of moves, the Undo/Rewind popup decides what it shows.
   const getMore = () => router.push("/?tab=shop&category=power-ups&from=game");
-  // Discard the unsaved game: its local run and the phase go back to idle, so New Game is available.
-  const discardUnsaved = () => { clearGame(); reset(); };
   const controlProps = {
     state, phase: controlPhase, isPending, isWrongChain, identityStatus, canSubmitScore: isVerifiedForSubmission,
     onNewGame: newOrdinaryGame, onSubmit: handleSubmit, undoAvailable: undo.available, undoCredits: undosLeft, canUndo,
@@ -879,7 +890,7 @@ export default function App() {
                     )}
                   </div>
                 )}
-                <GameControls {...controlProps} reminderOpen={reminderOpen} onGetMore={getMore} onDiscard={discardUnsaved} part="board" />
+                <GameControls {...controlProps} reminderOpen={reminderOpen} onGetMore={getMore} onSaveAndNew={saveAndNew} onEndAndSave={saveNow} part="board" />
                 {reminderOpen && openReminder && openReminder.kind !== "tight-board" && (
                   <UndoReminderModal
                     kind={openReminder.kind}

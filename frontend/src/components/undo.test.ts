@@ -71,9 +71,9 @@ describe("Undo button on the game screen", () => {
     expect(b).not.toMatch(/disabled/);
   });
 
-  it("after a game over (unsaved) the board shows Unsaved game, not Undo", () => {
+  it("after a game over (unsaved) the board shows Save & new game, not Undo", () => {
     expect(undoButton(controls({ state: { over: true, won: false } }))).toBeNull();
-    expect(controls({ state: { over: true, won: false } })).toContain("Unsaved game");
+    expect(controls({ state: { over: true, won: false } })).toContain("Save &amp; new game");
   });
 
   it("with the Rewind/Undo popup open after a game over, the button stays as it was in play", () => {

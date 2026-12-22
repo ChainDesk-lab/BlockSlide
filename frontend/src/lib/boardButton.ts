@@ -4,7 +4,7 @@
  *  - No game in progress (idle, or after a confirmed save): "New Game".
  *  - Starting or saving: disabled while the transaction runs.
  *  - Game in progress (Undo on): "Undo · N"; with 0 credits "Undo · Get more" (opens the Shop).
- *  - Game over and not saved: disabled "Unsaved game", until it is saved or discarded.
+ *  - Game over and not saved: "Save & new game" (submits the run; a confirmed save starts a new session).
  *  - Out of moves with the Rewind/Undo popup open: the button stays as it was in play.
  *  - Undo off: hidden during play.
  */
@@ -14,7 +14,7 @@ export type BoardButton =
   | { kind: "new-game"; label: "New Game"; disabled: boolean }
   | { kind: "starting"; label: "Starting…"; disabled: true }
   | { kind: "saving"; label: "Saving…"; disabled: true }
-  | { kind: "unsaved"; label: "Unsaved game"; disabled: true }
+  | { kind: "save-new"; label: "Save & new game"; disabled: boolean }
   | { kind: "undo"; label: string; disabled: boolean }
   | { kind: "get-more"; label: "Undo · Get more"; disabled: false }
   | { kind: "hidden"; label: null; disabled: true };
@@ -47,7 +47,7 @@ export function boardButton(i: BoardButtonInput): BoardButton {
   if (i.phase === "idle") return { kind: "new-game", label: "New Game", disabled: i.isPending };
 
   // phase "active": a session is live.
-  if (i.hasGame && i.gameEnded && !i.reminderOpen) return { kind: "unsaved", label: "Unsaved game", disabled: true };
+  if (i.hasGame && i.gameEnded && !i.reminderOpen) return { kind: "save-new", label: "Save & new game", disabled: i.isPending };
   if (!i.undoOn || !i.hasGame) return { kind: "hidden", label: null, disabled: true };
   if (i.credits === 0n) return { kind: "get-more", label: "Undo · Get more", disabled: false };
   const shown = i.credits === null || i.credits === undefined ? "…" : String(i.credits);

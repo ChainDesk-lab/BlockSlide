@@ -32,8 +32,10 @@ interface GameControlsProps {
   reminderOpen?: boolean;
   /** Undo · Get more: open the Shop on Undo (the run is kept). */
   onGetMore?: () => void;
-  /** Discard the unsaved game after the player confirms. */
-  onDiscard?: () => void;
+  /** Save & new game: submit the finished run; a confirmed save starts a new session. */
+  onSaveAndNew?: () => void;
+  /** End & save mid-game (after the player confirms): submit the current run. */
+  onEndAndSave?: () => void;
   /** Which controls to render: the board's (new game, undo, move hints), the submit card's
    * (submit, submitting, finalizing and their hints), or both (default, unchanged). */
   part?: "all" | "board" | "submit";
@@ -54,11 +56,12 @@ export default function GameControls({
   undoPending,
   reminderOpen,
   onGetMore,
-  onDiscard,
+  onSaveAndNew,
+  onEndAndSave,
   part = "all",
 }: GameControlsProps) {
   const { isConnected } = useAuth();
-  const [confirmDiscard, setConfirmDiscard] = useState(false);
+  const [confirmEnd, setConfirmEnd] = useState(false);
   const gameEnded = state && (state.over || state.won);
   const board = part !== "submit", submit = part !== "board";
   const bb = boardButton({
@@ -102,20 +105,23 @@ export default function GameControls({
         </button>
       )}
 
-      {board && bb.kind === "unsaved" && (
-        <>
-          <button className="btn btn--secondary" disabled>{bb.label}</button>
-          {onDiscard && !confirmDiscard && (
-            <button className="btn btn--xs" onClick={() => setConfirmDiscard(true)}>Discard game</button>
-          )}
-          {onDiscard && confirmDiscard && (
-            <p className="controls__hint">
-              Discard this game? Its score won&apos;t be saved.{" "}
-              <button className="btn btn--xs" onClick={onDiscard}>Discard</button>{" "}
-              <button className="btn btn--xs" onClick={() => setConfirmDiscard(false)}>Keep it</button>
-            </p>
-          )}
-        </>
+      {board && bb.kind === "save-new" && (
+        <button className="btn btn--primary" onClick={onSaveAndNew} disabled={bb.disabled}>
+          {isPending ? <Spinner /> : bb.label}
+        </button>
+      )}
+
+      {/* End & save mid-game: a small action with a confirm. The run is submitted; then New Game shows. */}
+      {board && phase === "active" && state && !gameEnded && onEndAndSave && (
+        confirmEnd ? (
+          <p className="controls__hint">
+            End this game and save your score of {state.score.toLocaleString()}?{" "}
+            <button className="btn btn--xs" onClick={() => { setConfirmEnd(false); onEndAndSave(); }}>End &amp; save</button>{" "}
+            <button className="btn btn--xs" onClick={() => setConfirmEnd(false)}>Keep playing</button>
+          </p>
+        ) : (
+          <button className="btn btn--xs" onClick={() => setConfirmEnd(true)} disabled={isPending}>End &amp; save</button>
+        )
       )}
 
       {/* Submit Score button is always shown once the game ends — the contract
