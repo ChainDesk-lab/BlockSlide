@@ -1,3 +1,4 @@
+import { previewWritesGuard } from "../_lib/previewGuard";
 import { NextRequest, NextResponse } from "next/server";
 import { sanitizeClientError } from "../../../src/lib/clientError";
 
@@ -11,7 +12,7 @@ export const dynamic = "force-dynamic";
 
 const MAX_BODY = 2_048;
 
-export async function POST(request: NextRequest) {
+async function POST_impl(request: NextRequest) {
   const raw = (await request.text().catch(() => "")).slice(0, MAX_BODY);
   let body: unknown = null;
   try { body = JSON.parse(raw); } catch { /* not JSON */ }
@@ -19,3 +20,5 @@ export async function POST(request: NextRequest) {
   if (report) console.error("[client-error]", JSON.stringify(report));
   return new NextResponse(null, { status: report ? 204 : 400 });
 }
+
+export const POST = previewWritesGuard(POST_impl);

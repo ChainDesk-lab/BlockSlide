@@ -1,3 +1,4 @@
+import { previewWritesGuard } from "../_lib/previewGuard";
 import { NextRequest, NextResponse } from "next/server";
 import { getRedis } from "../_lib/redis";
 import { getVerifications } from "../_lib/verification";
@@ -60,7 +61,7 @@ export async function GET(request: NextRequest) {
   });
 }
 
-export async function POST(request: NextRequest) {
+async function POST_impl(request: NextRequest) {
   const body = (await request.json().catch(() => ({}))) as { address?: string; issuedAt?: string; signature?: string; answers?: unknown };
   const address = normalizeAddress(body.address);
   if (!address || typeof body.signature !== "string" || !/^0x[0-9a-fA-F]+$/.test(body.signature)) {
@@ -98,3 +99,5 @@ export async function POST(request: NextRequest) {
   if (!claimed) return json({ error: "already sent", message: "You've already sent feedback. Thank you!" }, 409);
   return json({ ok: true, status: "pending" });
 }
+
+export const POST = previewWritesGuard(POST_impl);

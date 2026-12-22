@@ -9,6 +9,7 @@
 import type { PublicClient } from "viem";
 import { getRedis } from "../../app/api/_lib/redis";
 import { firstBlockAtOrAfter } from "./blockResolver";
+import { isPreviewReadOnlyError } from "./previewReadOnly";
 
 export interface BoundaryStore {
   load(key: string): Promise<string | null>;
@@ -18,7 +19,10 @@ export interface BoundaryStore {
 /** Redis, with no expiry: a block number for a given instant is fixed forever. */
 export const redisBoundaryStore: BoundaryStore = {
   async load(key) { const r = await getRedis(); return r ? await r.get(key) : null; },
-  async save(key, value) { const r = await getRedis(); if (r) await r.set(key, value); },
+  async save(key, value) {
+    // A Preview never saves a boundary; the block is still found by scanning.
+    try { const r = await getRedis(); if (r) await r.set(key, value); } catch (e) { if (!isPreviewReadOnlyError(e)) throw e; }
+  },
 };
 
 export const boundaryKey = (ms: number) => `bounty:boundary:v1:${ms}`;

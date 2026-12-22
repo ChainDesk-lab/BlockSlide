@@ -1,3 +1,4 @@
+import { previewWritesGuard } from "../_lib/previewGuard";
 import { NextRequest, NextResponse } from "next/server";
 import { createPublicClient, http } from "viem";
 import { celo } from "viem/chains";
@@ -48,7 +49,7 @@ interface GasCheckResponse {
  * DEPRECATED: Gas faucet service has been disabled due to reliability issues.
  * Use GET endpoint instead to check balance only.
  */
-export async function POST(request: NextRequest): Promise<NextResponse<GasCheckResponse>> {
+async function POST_impl(request: NextRequest): Promise<NextResponse<GasCheckResponse>> {
   try {
     const body = (await request.json()) as GasCheckRequest;
     const { address } = body;
@@ -173,3 +174,5 @@ export async function GET(request: NextRequest): Promise<NextResponse<GasCheckRe
     );
   }
 }
+
+export const POST = previewWritesGuard(POST_impl);

@@ -44,7 +44,8 @@ describe("challenge entry points are gated", () => {
     it(`${file} returns 404 before any work`, () => {
       const src = readFileSync(join(FRONTEND, file), "utf8");
       // every exported handler starts with the guard
-      const handlers = [...src.matchAll(/export async function (GET|POST)\([^)]*\)[^{]*\{\n([^\n]*)/g)];
+      // (a mutating handler is the body of POST_impl, wrapped by previewWritesGuard)
+      const handlers = [...src.matchAll(/(?:export )?async function (GET|POST)(?:_impl)?\([^)]*\)[^{]*\{\n([^\n]*)/g)];
       expect(handlers.length).toBeGreaterThan(0);
       for (const [, name, firstLine] of handlers) {
         expect(firstLine.trim(), `${file} ${name}`).toBe(GUARD);

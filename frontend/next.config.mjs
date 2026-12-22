@@ -9,6 +9,9 @@ const nextConfig = {
     NEXT_PUBLIC_APP_VERSION: (process.env.VERCEL_GIT_COMMIT_SHA || "dev").slice(0, 7),
     // Submit debug log: on for Preview and dev, off only when VERCEL_ENV is production (Preview builds use NODE_ENV=production too).
     NEXT_PUBLIC_SUBMIT_DEBUG: process.env.VERCEL_ENV === "production" ? "" : "1",
+    // Read-only banner: the build's environment, and whether this deployment may write to Redis (src/lib/previewBanner.ts).
+    NEXT_PUBLIC_APP_ENV: process.env.VERCEL_ENV || "development",
+    NEXT_PUBLIC_PREVIEW_REDIS_WRITES: process.env.PREVIEW_REDIS_WRITES === "1" ? "1" : "",
     // Test-only ?sessionAgeMin= override: "1" on Preview and dev, "" in production.
     NEXT_PUBLIC_SESSION_TEST_OVERRIDE: overrideAllowed({ VERCEL_ENV: process.env.VERCEL_ENV, NODE_ENV: process.env.NODE_ENV }),
   },

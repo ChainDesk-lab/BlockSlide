@@ -1,3 +1,4 @@
+import { previewWritesGuard } from "../_lib/previewGuard";
 import { NextRequest, NextResponse } from "next/server";
 import { getVerifications } from "../_lib/verification";
 
@@ -58,7 +59,7 @@ export async function GET(request: NextRequest) {
  * body: { addresses: string[] }  (max 100)
  * Returns { results: { <lowercaseAddr>: { isVerified: boolean | null } } }.
  */
-export async function POST(request: NextRequest) {
+async function POST_impl(request: NextRequest) {
   try {
     const body = (await request.json().catch(() => ({}))) as {
       addresses?: unknown;
@@ -108,3 +109,5 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: "Internal server error" }, { status: 500 });
   }
 }
+
+export const POST = previewWritesGuard(POST_impl);

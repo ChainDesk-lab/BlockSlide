@@ -1,3 +1,4 @@
+import { previewWritesGuard } from "../../_lib/previewGuard";
 import { NextRequest, NextResponse } from "next/server";
 import { canUseFaucet, markFaucetUsed } from "../../../../src/lib/faucet";
 
@@ -52,7 +53,7 @@ export async function GET(request: NextRequest) {
  * POST /api/gas/tier1
  * Mark wallet as having used the faucet (called after successful faucet)
  */
-export async function POST(request: NextRequest) {
+async function POST_impl(request: NextRequest) {
   try {
     const body = await request.json() as { address?: string };
     const { address } = body;
@@ -77,3 +78,5 @@ export async function POST(request: NextRequest) {
     );
   }
 }
+
+export const POST = previewWritesGuard(POST_impl);

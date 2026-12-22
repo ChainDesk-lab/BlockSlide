@@ -8,6 +8,7 @@ import { FlowstateVotingProvider } from "../src/contexts/FlowstateVotingContext"
 import ToastContainer from "../src/components/ToastContainer";
 import UpdateNotice from "../src/components/UpdateNotice";
 import { NetworkGuardBanner } from "../src/components/NetworkGuardBanner";
+import PreviewBanner from "../src/components/PreviewBanner";
 import AppShell from "../src/components/AppShell";
 import { useRefCapture } from "../src/hooks/useRefCapture";
 
@@ -23,6 +24,7 @@ export default function ClientLayout({ children }: { children: ReactNode }) {
         <NoGasProvider>
           <FlowstateVotingProvider>
             <RefCaptureWrapper />
+            <PreviewBanner />
             <NetworkGuardBanner />
             <ToastContainer />
             <UpdateNotice />

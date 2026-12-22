@@ -1,3 +1,4 @@
+import { previewWritesGuard } from "../../_lib/previewGuard";
 import { NextRequest, NextResponse } from "next/server";
 import { randomUUID } from "crypto";
 import { getRedis } from "../../_lib/redis";
@@ -36,7 +37,7 @@ const fail = (status: number, error: string, message: string, extra: Record<stri
 const dateText = (ms: number) => new Date(ms).toLocaleString("en-GB", { day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit", timeZone: "UTC" }) + " UTC";
 
 
-export async function POST(request: NextRequest) {
+async function POST_impl(request: NextRequest) {
   const body = (await request.json().catch(() => ({}))) as { address?: string; payTo?: string; issuedAt?: string; signature?: string };
   const address = normalizeAddress(body.address);
   const payTo = normalizeAddress(body.payTo);
@@ -135,3 +136,5 @@ export async function POST(request: NextRequest) {
     request: { id: outcome.id, count: outcome.count, amountG: outcome.amountG, payTo: outcome.payTo, createdAt: outcome.createdAt, status: outcome.status },
   }, { headers: NO_STORE });
 }
+
+export const POST = previewWritesGuard(POST_impl);

@@ -8,6 +8,7 @@ import "../src/styles/game-feel.css";
 import "../src/styles/feedback.css";
 import "../src/styles/undo-reminder.css";
 import "../src/styles/profile-rewards.css";
+import "../src/styles/preview-banner.css";
 import "../src/styles/notifications.css";
 import PwaRegister from "./components/PwaRegister";
 import ClientLayout from "./ClientLayout";

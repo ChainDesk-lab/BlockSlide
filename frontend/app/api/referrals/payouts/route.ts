@@ -1,3 +1,4 @@
+import { previewWritesGuard } from "../../_lib/previewGuard";
 import { NextRequest, NextResponse } from "next/server";
 import { getRedis } from "../../_lib/redis";
 import { RULES_VERSION, eligibleNow, isManualOneOff, normalizeAddress, recheckSummary, type PayoutRequest, type ReferralCheck } from "../../../../src/lib/referrals";
@@ -86,7 +87,7 @@ export async function GET(request: NextRequest) {
   });
 }
 
-export async function POST(request: NextRequest) {
+async function POST_impl(request: NextRequest) {
   const client = await getRedis();
   const admin = await adminFromRequest(client, request.headers.get("authorization"));
   if (!admin) return json({ error: "unauthorized" }, 401);
@@ -136,3 +137,5 @@ export async function POST(request: NextRequest) {
   });
   return outcome === "busy" ? json({ error: "Another admin is deciding this request right now. Refresh in a moment." }, 409) : outcome;
 }
+
+export const POST = previewWritesGuard(POST_impl);

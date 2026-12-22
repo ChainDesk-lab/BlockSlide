@@ -1,3 +1,4 @@
+import { previewWritesGuard } from "../../_lib/previewGuard";
 /**
  * POST /api/ledger/withdrawals { txHash, from, to, amountWei }: the app reports a Send G$ it made.
  *
@@ -18,7 +19,7 @@ export const maxDuration = 30;
 
 const noStore = { "Cache-Control": "no-store" };
 
-export async function POST(request: Request) {
+async function POST_impl(request: Request) {
   let body: unknown;
   try { body = await request.json(); } catch { return NextResponse.json({ error: "bad_json" }, { status: 400, headers: noStore }); }
   const claim = parseClaim(body);
@@ -35,3 +36,5 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "rpc_unavailable", message: (e as Error).message }, { status: 503, headers: noStore });
   }
 }
+
+export const POST = previewWritesGuard(POST_impl);

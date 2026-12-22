@@ -1,3 +1,4 @@
+import { previewWritesGuard } from "../_lib/previewGuard";
 import { NextRequest, NextResponse } from "next/server";
 import { createPublicClient, fallback, http, parseAbi } from "viem";
 import { celo } from "viem/chains";
@@ -90,7 +91,7 @@ function normalizeUsername(raw: unknown): string | null {
  * `ref` is the invite link's inviter; the response's `referral` says what was done with it
  * (rules in src/lib/referrals.ts). Only a wallet's first sign-in can record one.
  */
-export async function POST(request: NextRequest) {
+async function POST_impl(request: NextRequest) {
   try {
     const body = (await request.json().catch(() => ({}))) as {
       address?: string;
@@ -196,3 +197,5 @@ export async function GET() {
     );
   }
 }
+
+export const POST = previewWritesGuard(POST_impl);

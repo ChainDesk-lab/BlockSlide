@@ -1,3 +1,4 @@
+import { previewWritesGuard } from "../../../_lib/previewGuard";
 import { NextRequest, NextResponse } from "next/server";
 import type { Hash } from "viem";
 import { BYTES32_RE, ID_RE, applyGame, publicChallenge } from "../../../../../src/lib/challenges";
@@ -17,7 +18,7 @@ import { CHALLENGES_ENABLED, challengesOffResponse } from "../../../../../src/li
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-export async function POST(request: NextRequest, { params }: { params: { id: string } }) {
+async function POST_impl(request: NextRequest, { params }: { params: { id: string } }) {
   if (!CHALLENGES_ENABLED) return challengesOffResponse();
   if (!ID_RE.test(params.id)) return fail(404, "not_found", "There's no challenge at this link.");
   const body = (await request.json().catch(() => ({}))) as { txHash?: string };
@@ -55,3 +56,5 @@ export async function POST(request: NextRequest, { params }: { params: { id: str
     return unavailable();
   }
 }
+
+export const POST = previewWritesGuard(POST_impl);
