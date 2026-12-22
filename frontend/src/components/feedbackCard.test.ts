@@ -5,7 +5,7 @@ import { FeedbackCardView } from "./FeedbackCard";
 import type { FeedbackStatus, SubmitState } from "../hooks/useFeedback";
 import { FEEDBACK_CAMPAIGN } from "../config/campaigns";
 
-const questions = FEEDBACK_CAMPAIGN.questions.map(({ id, label, maxLength, required }) => ({ id, label, maxLength, required }));
+const questions = FEEDBACK_CAMPAIGN.questions;
 const base: FeedbackStatus = {
   open: true, startsAt: FEEDBACK_CAMPAIGN.startsAt, endsAt: FEEDBACK_CAMPAIGN.endsAt, poolG: 5000, questions,
   count: 3, rewardsLeft: 37, nextRewardG: 200, submitted: false, mine: null,
@@ -18,12 +18,17 @@ describe("FeedbackCardView states", () => {
   it("shows nothing to anyone but the owner", () => {
     expect(render({ isOwn: false })).toBe("");
   });
-  it("open and verified: the questions and the next reward", () => {
+  it("open and verified: a field for each question kind, with send disabled until complete", () => {
     const html = render();
-    expect(html).toContain("What do you enjoy most about BlockSlide?");
+    expect(html).toContain("How did you first hear about BlockSlide?");
+    expect(html).toContain("Pick up to 3.");
+    expect(html).toContain("Very easy");
     expect(html).toContain("Next reward: 200 G$");
     expect(html).toContain('id="feedback"');
     expect(html).toContain("Send feedback");
+    expect(html).toContain('type="radio"');
+    expect(html).toContain('type="checkbox"');
+    expect(html).toMatch(/fb__send" disabled=""/);
   });
   it("before the start and after the end, a date instead of a form", () => {
     const past = { ...base, open: false, startsAt: "2020-01-01T00:00:00Z", endsAt: "2020-02-01T00:00:00Z" };

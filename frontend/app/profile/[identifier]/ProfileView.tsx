@@ -18,6 +18,7 @@ import ReferralRewards from "../../../src/components/ReferralRewards";
 import { BadgesCard } from "../../../src/components/BadgesCard";
 import DailyRewardsCard from "../../../src/components/DailyRewardsCard";
 import FeedbackCard from "../../../src/components/FeedbackCard";
+import { feedbackPreviewRequested } from "../../../src/lib/feedbackPreview";
 import XCampaignCard from "../../../src/components/XCampaignCard";
 import ProfileRewards from "../../../src/components/ProfileRewards";
 import { useBadges } from "../../../src/hooks/useBadges";
@@ -54,6 +55,9 @@ export default function ProfileView({ identifier }: { identifier: string }) {
   const standing = useLeaderboardTop(profileAddress);
   const invites = useInviteCounts(profileAddress);
   const queryClient = useQueryClient();
+  // Admin-only preview of the feedback form before it opens (?previewFeedback=1 on your own profile).
+  const [feedbackPreview, setFeedbackPreview] = useState(false);
+  useEffect(() => { setFeedbackPreview(feedbackPreviewRequested(window.location.search, viewerAddress)); }, [viewerAddress]);
   const [editing, setEditing] = useState(false);
   const [copied, setCopied] = useState<"address" | "link" | null>(null);
   const copiedTimer = useRef<ReturnType<typeof setTimeout>>();
@@ -241,13 +245,11 @@ export default function ProfileView({ identifier }: { identifier: string }) {
         />
       </div>
 
-      {isOwnProfile && (
-        <>
-          <DailyRewardsCard address={profileAddress as `0x${string}`} verified={!!isVerified} />
-          <FeedbackCard address={profileAddress ?? undefined} isOwn={!!isOwnProfile} verified={!!isVerified} />
-          <XCampaignCard address={profileAddress ?? undefined} isOwn={!!isOwnProfile} verified={!!isVerified} />
-        </>
+      {isOwnProfile && <DailyRewardsCard address={profileAddress as `0x${string}`} verified={!!isVerified} />}
+      {(isOwnProfile || feedbackPreview) && (
+        <FeedbackCard address={profileAddress ?? undefined} isOwn={!!isOwnProfile} verified={!!isVerified} preview={feedbackPreview} />
       )}
+      {isOwnProfile && <XCampaignCard address={profileAddress ?? undefined} isOwn={!!isOwnProfile} verified={!!isVerified} />}
 
       <ProfileRewards address={profileAddress} />
 

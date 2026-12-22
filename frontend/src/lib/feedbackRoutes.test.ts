@@ -48,8 +48,10 @@ import { FEEDBACK_CAMPAIGN } from "../config/campaigns";
 
 const IN_WINDOW = Date.parse(FEEDBACK_CAMPAIGN.startsAt) + 3_600_000;
 const W = (n: number) => "0x" + n.toString(16).padStart(40, "0");
-const LONG = "This is a fair answer with enough words";
-const answers = { q1: LONG, q2: "Faster boards on older phones" };
+const answers = {
+  q1: "Friend or referral link", q2: "Every day", q3: ["Pip and the celebrations", "The leaderboard"],
+  q4: ["Gas or wallet problems"], q5: 4, q6: "Undo / Rewind", q7: "Faster boards on older phones, please", q8: 9,
+};
 const post = (body: unknown) => new NextRequest("http://localhost/api/feedback", { method: "POST", body: JSON.stringify(body), headers: { "content-type": "application/json" } });
 const sign = (address: string) => ({ address, issuedAt: new Date(Date.now()).toISOString(), signature: "0x" + "ab".repeat(65), answers });
 const admin = (url: string, body?: unknown) => new NextRequest(url, { method: body === undefined ? "GET" : "POST", body: body === undefined ? undefined : JSON.stringify(body), headers: { authorization: "Bearer x", "content-type": "application/json" } });
@@ -73,8 +75,9 @@ describe("POST /api/feedback", () => {
     expect((await submit(post(sign(W(1))))).status).toBe(403);
   });
 
-  it("requires the answers, with at least 20 characters each", async () => {
-    expect((await submit(post({ ...sign(W(1)), answers: { q1: "too short" } }))).status).toBe(400);
+  it("requires every required answer, and a text answer of at least 20 characters", async () => {
+    expect((await submit(post({ ...sign(W(1)), answers: { q1: "Friend or referral link" } }))).status).toBe(400);
+    expect((await submit(post({ ...sign(W(1)), answers: { ...answers, q7: "too short" } }))).status).toBe(400);
   });
 
   it("only verified GoodDollar players; an unknown check is a retry, not a refusal", async () => {
@@ -99,9 +102,12 @@ describe("POST /api/feedback", () => {
     expect((await submit(post(sign(W(1))))).status).toBe(409);
   });
 
-  it("stores only the configured answers", async () => {
-    await submit(post({ ...sign(W(1)), answers: { q1: LONG, q2: LONG, admin: "x" } }));
-    expect(JSON.parse(redis.hashes.get(RESPONSES_KEY)!.get(W(1))!).answers).toEqual({ q1: LONG, q2: LONG });
+  it("stores only the configured answers, with choices and scales as strings", async () => {
+    await submit(post({ ...sign(W(1)), answers: { ...answers, admin: "x" } }));
+    expect(JSON.parse(redis.hashes.get(RESPONSES_KEY)!.get(W(1))!).answers).toEqual({
+      q1: "Friend or referral link", q2: "Every day", q3: "Pip and the celebrations | The leaderboard",
+      q4: "Gas or wallet problems", q5: "4", q6: "Undo / Rewind", q7: "Faster boards on older phones, please", q8: "9",
+    });
   });
 });
 

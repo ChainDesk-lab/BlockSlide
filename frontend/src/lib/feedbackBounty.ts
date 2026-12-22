@@ -2,7 +2,7 @@
  * Feedback bounty rules (pure; the Redis and chain work is in app/api/feedback). The config is in
  * src/config/campaigns.ts.
  */
-import type { FeedbackCampaign } from "../config/campaigns";
+import type { FeedbackCampaign, FeedbackQuestion } from "../config/campaigns";
 
 /** The amount the n-th submission (1-based) would get, before the pool is checked. */
 const amountAt = (n: number, c: FeedbackCampaign): number => (n <= c.firstCount ? c.firstRewardG : c.rewardG);
@@ -37,26 +37,64 @@ export function feedbackOpen(c: FeedbackCampaign, now: number): boolean {
   return now >= Date.parse(c.startsAt) && now < Date.parse(c.endsAt);
 }
 
-/** The shortest answer that counts (a required answer, and any optional answer that is given). */
+/** The shortest text answer that counts, for a text question. */
 export const MIN_ANSWER_CHARS = 20;
+
+/** Separator for a multi-choice answer as stored (option labels never contain it). */
+export const MULTI_SEP = " | ";
 
 export type AnswerCheck = { ok: true; answers: Record<string, string> } | { ok: false; error: string };
 
-/** Keeps only the configured questions, trimmed. Missing required answers or over-long answers fail. */
-export function checkAnswers(c: FeedbackCampaign, raw: unknown): AnswerCheck {
+const isBlank = (q: FeedbackQuestion, raw: unknown): boolean => {
+  if (q.kind === "multi") return !Array.isArray(raw) || raw.length === 0;
+  if (q.kind === "scale") return raw === undefined || raw === null || (typeof raw === "string" && raw.trim() === "");
+  return typeof raw !== "string" || raw.trim() === "";
+};
+
+/** Why one answer is not acceptable for its question, or null when it is (a blank optional answer is fine). */
+export function answerError(q: FeedbackQuestion, raw: unknown): string | null {
+  if (isBlank(q, raw)) return q.required ? `Please answer: ${q.label}` : null;
+  switch (q.kind) {
+    case "single":
+      return typeof raw === "string" && q.options.includes(raw) ? null : `Pick one of the options for "${q.label}".`;
+    case "multi": {
+      if (!Array.isArray(raw) || raw.some((v) => typeof v !== "string" || !q.options.includes(v))) {
+        return `Pick from the options for "${q.label}".`;
+      }
+      if (new Set(raw).size !== raw.length) return `Each option can be picked once for "${q.label}".`;
+      if (q.exclusive && raw.includes(q.exclusive) && raw.length > 1) {
+        return `"${q.exclusive}" can't be picked with other options for "${q.label}".`;
+      }
+      return raw.length > q.max ? `Pick up to ${q.max} for "${q.label}".` : null;
+    }
+    case "scale": {
+      const n = typeof raw === "number" ? raw : Number(raw);
+      return Number.isInteger(n) && n >= q.min && n <= q.max ? null : `Choose a number from ${q.min} to ${q.max} for "${q.label}".`;
+    }
+    case "text": {
+      const text = typeof raw === "string" ? raw.trim() : "";
+      if (text.length < q.minLength) return `Write at least ${q.minLength} characters for "${q.label}".`;
+      return text.length > q.maxLength ? `Keep "${q.label}" under ${q.maxLength} characters.` : null;
+    }
+  }
+}
+
+/** The stored form of one accepted answer. */
+export function normalizeAnswer(q: FeedbackQuestion, raw: unknown): string {
+  if (q.kind === "multi") return (raw as string[]).join(MULTI_SEP);
+  if (q.kind === "scale") return String(Number(raw));
+  return typeof raw === "string" ? raw.trim() : "";
+}
+
+/** Keeps only the configured questions, checks each one for its kind, and stores the answers as strings. */
+export function checkAnswers(questions: readonly FeedbackQuestion[], raw: unknown): AnswerCheck {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) return { ok: false, error: "Answers are missing." };
   const input = raw as Record<string, unknown>;
   const answers: Record<string, string> = {};
-  for (const q of c.questions) {
-    const v = input[q.id];
-    const text = typeof v === "string" ? v.trim() : "";
-    if (!text) {
-      if (q.required) return { ok: false, error: `Please answer: ${q.label}` };
-      continue;
-    }
-    if (text.length < MIN_ANSWER_CHARS) return { ok: false, error: `Write at least ${MIN_ANSWER_CHARS} characters for "${q.label}".` };
-    if (text.length > q.maxLength) return { ok: false, error: `Keep "${q.label}" under ${q.maxLength} characters.` };
-    answers[q.id] = text;
+  for (const q of questions) {
+    const err = answerError(q, input[q.id]);
+    if (err) return { ok: false, error: err };
+    if (!isBlank(q, input[q.id])) answers[q.id] = normalizeAnswer(q, input[q.id]);
   }
   return { ok: true, answers };
 }
