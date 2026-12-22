@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useSearchParams, useRouter } from "next/navigation";
 import { useAuth } from "./auth/AuthContext";
 import { popupDue } from "./lib/modalControl";
@@ -8,6 +8,9 @@ import { getDeviceStorage, setDeviceStorage, getUserStorage, setUserStorage } fr
 import { migrateStorageKeys } from "./lib/storageMigration";
 import Board from "./components/Board";
 import GameControls from "./components/GameControls";
+import { TightBoardHint, UndoReminderModal } from "./components/UndoReminder";
+import { useUndoPrice } from "./hooks/useUndoPrice";
+import { undoReminderKind, type UndoReminderKind } from "./lib/undoReminders";
 import Home from "./components/Home";
 import HowToPlay from "./components/HowToPlay";
 import IdentityGate from "./components/IdentityGate";
@@ -370,6 +373,26 @@ export default function App() {
     undoPending,
   } as const;
 
+  // ── Undo reminders (Pip, only when Undo is on). Each kind at most once per game; the popup never
+  // stacks on another popup, and the game-over sheet waits until the out-of-moves popup is closed.
+  const undoPrice = useUndoPrice();
+  const reminderKind = undoReminderKind({ enabled: undo.available, state, sessionExpired, stuckActive, credits: undosLeft });
+  const remindedRef = useRef<Set<string>>(new Set());
+  const [openReminder, setOpenReminder] = useState<{ key: string; kind: UndoReminderKind } | null>(null);
+  const [hintKey, setHintKey] = useState<string | null>(null);
+  useEffect(() => {
+    if (!reminderKind || !seed) return;
+    const key = `${seed}:${reminderKind}`;
+    if (remindedRef.current.has(key)) return;
+    remindedRef.current.add(key);
+    if (reminderKind === "tight-board") setHintKey(key);
+    else setOpenReminder({ key, kind: reminderKind });
+  }, [reminderKind, seed]);
+  const reminderOpen = !!openReminder && reminderKind === openReminder.kind;
+  const hintOpen = !!hintKey && reminderKind === "tight-board";
+  const closeReminder = useCallback(() => setOpenReminder(null), []);
+  const hideHint = useCallback(() => setHintKey(null), []);
+
   // ── Game feel v2 (NEXT_PUBLIC_GAME_FEEL_V2): game-over sheet, celebration, daily progress ──
   // Reads and records only; the submit hook is unchanged.
   const gameFeelV2 = isGameFeelV2(process.env.NEXT_PUBLIC_GAME_FEEL_V2);
@@ -723,6 +746,9 @@ export default function App() {
               <div className="card board-card">
                 <div className="board-wrapper" ref={boardWrapperRef}>
                   {gameFeelV2 && <ScoreGain score={state?.score ?? 0} />}
+                  {hintOpen && undosLeft !== null && undosLeft !== undefined && (
+                    <TightBoardHint credits={undosLeft} onDone={hideHint} />
+                  )}
                   {state ? (
                     <>
                       <Board state={state} lastDirection={lastDirection} />
@@ -782,6 +808,17 @@ export default function App() {
                   </div>
                 )}
                 <GameControls {...controlProps} part="board" />
+                {reminderOpen && openReminder && openReminder.kind !== "tight-board" && (
+                  <UndoReminderModal
+                    kind={openReminder.kind}
+                    credits={undosLeft ?? 0n}
+                    price={undoPrice}
+                    busy={undoPending}
+                    onUseUndo={() => void handleUndo()}
+                    onGetUndo={() => { closeReminder(); router.push("/?tab=shop&category=power-ups&from=game"); }}
+                    onEndGame={closeReminder}
+                  />
+                )}
               </div>
                           </div>
             <aside className="play-layout__side">
@@ -799,7 +836,7 @@ export default function App() {
             <div className="play-layout__wide">
               <PodiumTeaser onViewAll={() => router.replace("/?tab=leaderboard", { scroll: false })} />
             </div>
-            {gameFeelV2 && gameEnded && state && sheetStage && sheetCollapsed && (
+            {gameFeelV2 && gameEnded && state && sheetStage && !reminderOpen && sheetCollapsed && (
               <button
                 type="button"
                 className="gos-pill"
@@ -812,7 +849,7 @@ export default function App() {
                 )}
               </button>
             )}
-            {gameFeelV2 && gameEnded && state && sheetStage && !sheetCollapsed && (
+            {gameFeelV2 && gameEnded && state && sheetStage && !reminderOpen && !sheetCollapsed && (
               <GameOverSheet
                 onClose={() => setSheetCollapsed(true)}
                 claim={{ status: claimer.status, error: claimer.error, code: claimer.errorCode, verify: claimer.verify, claimed: claimer.claimed }}

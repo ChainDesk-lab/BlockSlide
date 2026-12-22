@@ -5783,9 +5783,3 @@ html.light-mode .shop-card__qty input { background: #FFFFFF; border-color: var(-
 /* Stats and How to Play: white cards (as in their frames); their inner panels keep the grey card colour. */
 html.light-mode .stats2 .card, html.light-mode .stats2 .stats-chart, html.light-mode .htp2 .card { background: #FFFFFF; }
 
-
-.undo-btn__pending {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-}

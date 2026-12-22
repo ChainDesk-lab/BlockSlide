@@ -1,6 +1,7 @@
 import { useState, useEffect, useRef } from "react";
 import { useReadContract } from "wagmi";
 import { useAuth } from "../auth/AuthContext";
+import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { useShop } from "../hooks/useShop";
 import { useContractAddress } from "../hooks/useContractData";
@@ -179,6 +180,10 @@ export default function Shop() {
           <span>{formatG(gdBalance)}</span>
         </div>
       </header>
+
+      {searchParams.get("from") === "game" && (
+        <p className="shop2__back"><Link href="/?tab=game">Back to your game</Link></p>
+      )}
 
       <div className="shop2__bar">
         <div className="seg-tabs" role="tablist" aria-label="Shop category">
