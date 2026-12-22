@@ -50,7 +50,7 @@ const IN_WINDOW = Date.parse(FEEDBACK_CAMPAIGN.startsAt) + 3_600_000;
 const W = (n: number) => "0x" + n.toString(16).padStart(40, "0");
 const answers = {
   q1: "Friend or referral link", q2: "Every day", q3: ["Pip and the celebrations", "The leaderboard"],
-  q4: ["Gas or wallet problems"], q5: 4, q6: "Undo", q7: "Faster boards on older phones, please", q8: 9,
+  q4: ["Gas or wallet problems"], q5: 4, q6: "Undo / Rewind", q7: "Faster boards on older phones, please", q8: 9,
 };
 const post = (body: unknown) => new NextRequest("http://localhost/api/feedback", { method: "POST", body: JSON.stringify(body), headers: { "content-type": "application/json" } });
 const sign = (address: string) => ({ address, issuedAt: new Date(Date.now()).toISOString(), signature: "0x" + "ab".repeat(65), answers });
@@ -106,7 +106,7 @@ describe("POST /api/feedback", () => {
     await submit(post({ ...sign(W(1)), answers: { ...answers, admin: "x" } }));
     expect(JSON.parse(redis.hashes.get(RESPONSES_KEY)!.get(W(1))!).answers).toEqual({
       q1: "Friend or referral link", q2: "Every day", q3: "Pip and the celebrations | The leaderboard",
-      q4: "Gas or wallet problems", q5: "4", q6: "Undo", q7: "Faster boards on older phones, please", q8: "9",
+      q4: "Gas or wallet problems", q5: "4", q6: "Undo / Rewind", q7: "Faster boards on older phones, please", q8: "9",
     });
   });
 });

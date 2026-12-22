@@ -50,7 +50,7 @@ describe("answers", () => {
   const Q = C.questions;
   const good = {
     q1: "Friend or referral link", q2: "Every day", q3: ["Beating my high score"], q4: ["Nothing, I'm happy"],
-    q5: 5, q6: "Undo", q7: "This one is long enough to count", q8: 0,
+    q5: 5, q6: "Undo / Rewind", q7: "This one is long enough to count", q8: 0,
   };
 
   it("accepts a complete set and stores each answer as a string", () => {
@@ -78,6 +78,12 @@ describe("answers", () => {
     expect(checkAnswers(Q, { ...good, q4: ["Gas or wallet problems", "Gas or wallet problems"] }).ok).toBe(false);
     expect(checkAnswers(Q, { ...good, q4: ["Made up"] }).ok).toBe(false);
     expect(checkAnswers(Q, { ...good, q3: [] }).ok).toBe(false);
+  });
+
+  it("the exclusive option can't be picked with another", () => {
+    expect(checkAnswers(Q, { ...good, q4: ["Nothing, I'm happy", "Gas or wallet problems"] }).ok).toBe(false);
+    expect(checkAnswers(Q, { ...good, q4: ["Nothing, I'm happy"] }).ok).toBe(true);
+    expect(checkAnswers(Q, { ...good, q4: ["Gas or wallet problems", "Rewards feel too small"] }).ok).toBe(true);
   });
 
   it("scale: an integer inside its range", () => {

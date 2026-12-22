@@ -31,6 +31,8 @@ export interface MultiQuestion extends FeedbackQuestionBase {
   options: string[];
   /** The most options that can be picked. */
   max: number;
+  /** An option that can't be picked together with any other: picking it clears the rest, and vice versa. */
+  exclusive?: string;
 }
 
 export interface ScaleQuestion extends FeedbackQuestionBase {
@@ -79,7 +81,7 @@ export const FEEDBACK_CAMPAIGN: FeedbackCampaign = {
       ],
     },
     {
-      id: "q4", kind: "multi", required: true, max: 2, label: "What almost made you stop playing, or would make you stop? Pick up to 2.",
+      id: "q4", kind: "multi", required: true, max: 2, exclusive: "Nothing, I'm happy", label: "What almost made you stop playing, or would make you stop? Pick up to 2.",
       options: [
         "Saving scores fails or is slow", "Gas or wallet problems", "Shop items are too expensive", "Rewards feel too small",
         "Gets repetitive or boring", "Hard to understand how things work", "Nothing, I'm happy",
@@ -91,7 +93,7 @@ export const FEEDBACK_CAMPAIGN: FeedbackCampaign = {
     },
     {
       id: "q6", kind: "single", required: true, label: "Which feature do you use most?",
-      options: ["Undo", "Rewind", "Shop boosts and shields", "Leaderboard (Overall or Today)", "Daily rewards", "My Journey / profile", "Referrals"],
+      options: ["Undo / Rewind", "Shop boosts and shields", "Leaderboard (Overall or Today)", "Daily rewards", "My Journey / profile", "Referrals"],
     },
     {
       id: "q7", kind: "text", required: true, minLength: 20, maxLength: 500,

@@ -6,6 +6,13 @@ import { endsCopy, opensCopy } from "../lib/campaignCopy";
 import { checkAnswers } from "../lib/feedbackBounty";
 import type { FeedbackQuestion } from "../config/campaigns";
 
+/** The picks after toggling `o`. An exclusive option clears the others, and any other option clears it. */
+export function nextMulti(picked: string[], o: string, q: { exclusive?: string }): string[] {
+  if (picked.includes(o)) return picked.filter((x) => x !== o);
+  if (q.exclusive && o === q.exclusive) return [o];
+  return [...picked.filter((x) => x !== q.exclusive), o];
+}
+
 /** One question, drawn for its kind: text, one choice, several choices, or a number scale. */
 function QuestionField({ q, value, onChange }: { q: FeedbackQuestion; value: unknown; onChange: (v: unknown) => void }) {
   const name = `fb-${q.id}`;
@@ -53,7 +60,7 @@ function QuestionField({ q, value, onChange }: { q: FeedbackQuestion; value: unk
                 value={o}
                 checked={on}
                 disabled={full}
-                onChange={() => onChange(on ? picked.filter((x) => x !== o) : [...picked, o])}
+                onChange={() => onChange(nextMulti(picked, o, q))}
               />
               <span>{o}</span>
             </label>

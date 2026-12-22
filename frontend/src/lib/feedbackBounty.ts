@@ -62,6 +62,9 @@ export function answerError(q: FeedbackQuestion, raw: unknown): string | null {
         return `Pick from the options for "${q.label}".`;
       }
       if (new Set(raw).size !== raw.length) return `Each option can be picked once for "${q.label}".`;
+      if (q.exclusive && raw.includes(q.exclusive) && raw.length > 1) {
+        return `"${q.exclusive}" can't be picked with other options for "${q.label}".`;
+      }
       return raw.length > q.max ? `Pick up to ${q.max} for "${q.label}".` : null;
     }
     case "scale": {
