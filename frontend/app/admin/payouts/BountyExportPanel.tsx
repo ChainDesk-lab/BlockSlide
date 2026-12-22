@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { bounties } from "../../../src/config/bounties";
 import type { BountyFundingFlag } from "../../../src/lib/bountyExport";
+import { Alert, Section } from "./AdminUI";
 
 /**
  * Bounties with categories: download the final lists (CSV to review, JSON for the Safe payout file:
@@ -73,41 +74,41 @@ export function BountyExportPanel({ token, onUnauthorized }: { token: string; on
   };
 
   return (
-    <section className="card admin__bounty" aria-label="Bounty final lists">
-      <p className="admin__label">Bounty final lists</p>
+    <Section
+      id="bounties"
+      title="Bounties"
+      description="Top 5, Shoppers and Daily players qualifiers with their shares, plus each day's top 3. Lists are provisional until the bounty has ended and every check is complete."
+      actions={(
+        <>
+          <button type="button" className="admin__btn" onClick={() => download("csv")} disabled={!!busy}>{busy === "csv" ? "Preparing CSV…" : "Download final lists (CSV)"}</button>
+          <button type="button" className="admin__ghost" onClick={() => download("json")} disabled={!!busy}>{busy === "json" ? "Preparing JSON…" : "Payout file (JSON)"}</button>
+          <button type="button" className="admin__ghost" onClick={check} disabled={!!busy}>{busy === "funding" ? "Checking funders…" : "Check shared funders"}</button>
+        </>
+      )}
+    >
+      {options.length > 1 && (
+        <select className="admin__input adm-select" value={id} onChange={(e) => { setId(e.target.value); setFunding(null); }} aria-label="Bounty">
+          {options.map((b) => <option key={b.id} value={b.id}>{b.title}</option>)}
+        </select>
+      )}
       <p className="admin__hint">
-        Top 5, Shoppers and Daily players qualifiers with their shares, plus each day&apos;s top 3. Lists are provisional until the bounty
-        has ended and every check is complete (the file says so). Approve them, then make the Safe payout file with
-        <code> ops/make-bounty-payout.ts</code> from the JSON.
+        Approve the lists, then make the Safe payout file with <code>ops/make-bounty-payout.ts</code> from the JSON.
       </p>
-      <div className="admin__toolbar">
-        {options.length > 1 && (
-          <select value={id} onChange={(e) => { setId(e.target.value); setFunding(null); }} aria-label="Bounty">
-            {options.map((b) => <option key={b.id} value={b.id}>{b.title}</option>)}
-          </select>
-        )}
-        <button type="button" className="admin__ghost" onClick={() => download("csv")} disabled={!!busy}>{busy === "csv" ? "Preparing CSV…" : "Download final lists (CSV)"}</button>
-        <button type="button" className="admin__ghost" onClick={() => download("json")} disabled={!!busy}>{busy === "json" ? "Preparing JSON…" : "Download for payout (JSON)"}</button>
-        <button type="button" className="admin__ghost" onClick={check} disabled={!!busy}>{busy === "funding" ? "Checking funders…" : "Check shared funders"}</button>
-      </div>
-      {error && <p className="admin__error" role="alert">{error}</p>}
+      {error && <Alert tone="error"><p>{error}</p></Alert>}
       {funding && (
-        <div className="admin__funding">
-          <p className="admin__hint">
-            {funding.flags.length === 0
-              ? `No shared CELO funders among ${funding.qualifiers} qualifiers or with team wallets.`
-              : `${funding.flags.length} warning${funding.flags.length === 1 ? "" : "s"} for ${funding.qualifiers} qualifiers:`}
-          </p>
-          {funding.flags.length > 0 && <ul>{funding.flags.map((f, i) => <li key={i}>{describe(f)}</li>)}</ul>}
+        <div className="adm-section__body">
+          {funding.flags.length === 0
+            ? <Alert tone="ok"><p>{`No shared CELO funders among ${funding.qualifiers} qualifiers or with team wallets.`}</p></Alert>
+            : <Alert tone="warn"><p>{`${funding.flags.length} warning${funding.flags.length === 1 ? "" : "s"} for ${funding.qualifiers} qualifiers.`}</p>
+                <ul className="admin__funding-flags">{funding.flags.map((f, i) => <li key={i}>{describe(f)}</li>)}</ul></Alert>}
           {funding.ignored.length > 0 && <p className="admin__muted">Left out as infrastructure: {funding.ignored.map((x) => `${short(x.address)} (${x.reason})`).join("; ")}.</p>}
           {funding.partial && (
-            <p className="admin__error">
-              Not complete: {funding.missing.length} wallet(s) couldn&apos;t be read, {funding.incomplete.length} have a longer history than was read,
-              {" "}{funding.unreadFunders.length} funder(s) couldn&apos;t be identified. Run the check again.
-            </p>
+            <Alert tone="warn">
+              <p>Not complete: {funding.missing.length} wallet(s) couldn&apos;t be read, {funding.incomplete.length} have a longer history than was read, {funding.unreadFunders.length} funder(s) couldn&apos;t be identified. Run the check again.</p>
+            </Alert>
           )}
         </div>
       )}
-    </section>
+    </Section>
   );
 }

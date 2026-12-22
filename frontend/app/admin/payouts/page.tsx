@@ -13,6 +13,9 @@ import { REFERRAL_MIN_DAYS, REFERRAL_MIN_GAMES, REFERRAL_WAIT_HOURS, RULES_VERSI
 import { ManualPayoutLabel } from "../../../src/components/ManualPayoutLabel";
 import { isUserRejection } from "../../../src/hooks/useReferrals";
 import { FundingCheck } from "./FundingCheck";
+import { payGate, feedbackSummary, unpaidSummary, type FundingGate } from "../../../src/lib/adminModel";
+import { AddressChip, Alert, EmptyState, Pill, Section, StatCard, TxLink, formatG, shortAddr } from "./AdminUI";
+import { CheckCircleIcon } from "../../../src/components/icons";
 import { BountyExportPanel } from "./BountyExportPanel";
 import { CampaignPayoutsPanel } from "./CampaignPayoutsPanel";
 import { FeedbackAdminPanel } from "./FeedbackAdminPanel";
@@ -296,6 +299,37 @@ export default function AdminPayoutsPage() {
     return null;
   };
 
+  // Summary row: unpaid campaign payouts, feedback, X entries, and the admin wallet's G$ balance.
+  const publicClient = useContractPublicClient();
+  const [summary, setSummary] = useState<{ unpaid: { count: number; g: number } | null; feedback: { submitted: number; waiting: number } | null; x: number | null; balanceG: number | null }>({ unpaid: null, feedback: null, x: null, balanceG: null });
+  const loadSummary = useCallback(async (s: Session) => {
+    const h = { headers: { Authorization: `Bearer ${s.token}` }, cache: "no-store" as const };
+    const get = <T,>(url: string) => fetch(url, h).then((r) => (r.ok ? (r.json() as Promise<T>) : null)).catch(() => null);
+    const [c, f, x] = await Promise.all([
+      get<{ items: Array<{ status: "pending" | "paid"; amountG: number }> }>("/api/admin/campaign-payouts?status=all"),
+      get<{ rows: Array<{ status: string }> }>("/api/admin/feedback"),
+      get<{ entries: Array<{ status: string }> }>("/api/admin/xcampaign"),
+    ]);
+    setSummary((prev) => ({
+      ...prev,
+      unpaid: c ? unpaidSummary(c.items) : prev.unpaid,
+      feedback: f ? feedbackSummary(f.rows) : prev.feedback,
+      x: x ? x.entries.filter((e) => e.status === "pending").length : prev.x,
+    }));
+  }, []);
+  useEffect(() => {
+    if (!session) return;
+    void loadSummary(session);
+    const t = setInterval(() => void loadSummary(session), POLL_MS);
+    return () => clearInterval(t);
+  }, [session, loadSummary]);
+  useEffect(() => {
+    if (!isAdmin || !publicClient || !address) return;
+    publicClient.readContract({ address: G_DOLLAR_ADDRESS, abi: erc20Abi, functionName: "balanceOf", args: [address as `0x${string}`] })
+      .then((b) => setSummary((prev) => ({ ...prev, balanceG: Number(b / 10n ** 18n) })))
+      .catch(() => setSummary((prev) => ({ ...prev, balanceG: null })));
+  }, [isAdmin, publicClient, address]);
+
   // ── Not an admin: nothing to see ────────────────────────────────────────────
   if (!isAdmin && (!isReady || loading || !settled)) {
     return <main className="main"><div className="page admin"><p className="admin__hint">Loading…</p></div></main>;
@@ -314,18 +348,23 @@ export default function AdminPayoutsPage() {
   }
 
   const shown = (requests ?? []).filter((r) => filter === "all" || r.status === "pending");
+  const sections = [
+    { id: "referrals", label: "Referrals" },
+    { id: "bounties", label: "Bounties" },
+    { id: "campaign", label: "Campaign & campus" },
+    { id: "feedback", label: "Feedback" },
+    { id: "x-campaign", label: "X campaign" },
+    { id: "ledger", label: "Ledger" },
+  ];
 
   return (
     <main className="main">
-      <div className="page admin">
-        <header className="admin__head">
+      <div className="page adm-page admin">
+        <header className="adm-head">
           <div>
             <p className="kicker">Admin</p>
-            <h1 className="admin__title">Referral payments</h1>
-            <p className="admin__sub">
-              Requests from players with 10 or more referrals who have played and are verified. Pay from your wallet; the payment is
-              checked on Celo before the request is marked paid.
-            </p>
+            <h1 className="adm-head__title">Admin</h1>
+            <p className="adm-head__sub">Payments, reviews and exports for BlockSlide admins.</p>
           </div>
           {session && <button type="button" className="admin__ghost" onClick={signOut}>Sign out</button>}
         </header>
@@ -341,7 +380,19 @@ export default function AdminPayoutsPage() {
           </div>
         ) : (
           <>
-            <div className="admin__alerts">
+            <div className="adm-stats" aria-label="Summary">
+              <StatCard label="Referral requests" value={formatG(pendingCount)} sub="Waiting for review" />
+              <StatCard label="Unpaid campaign & campus" value={summary.unpaid ? formatG(summary.unpaid.count) : "—"} sub={summary.unpaid ? `${formatG(summary.unpaid.g)} G$ to send` : "Loading…"} />
+              <StatCard label="Feedback" value={summary.feedback ? formatG(summary.feedback.submitted) : "—"} sub={summary.feedback ? `${formatG(summary.feedback.waiting)} waiting for review` : "Loading…"} />
+              <StatCard label="X entries waiting" value={summary.x === null ? "—" : formatG(summary.x)} sub="Posts to review" />
+              <StatCard label="Admin wallet" value={summary.balanceG === null ? "—" : `${formatG(summary.balanceG)} G$`} sub={address ? shortAddr(address) : undefined} />
+            </div>
+
+            <nav className="adm-tabs" aria-label="Admin sections">
+              {sections.map((x) => <a key={x.id} href={`#${x.id}`}>{x.label}</a>)}
+            </nav>
+
+            <div className="adm-alerts-row admin__alerts">
               <span className="admin__live" aria-live="polite"><span className="admin__dot" aria-hidden="true" /> Live · checks every 15 seconds</span>
               {notifyPermission === "default" && <button type="button" className="admin__ghost admin__ghost--sm" onClick={enableAlerts}>Turn on desktop alerts</button>}
               {notifyPermission === "granted" && <span className="admin__muted">Desktop alerts on</span>}
@@ -349,31 +400,52 @@ export default function AdminPayoutsPage() {
             </div>
 
             {fresh.length > 0 && (
-              <div className="admin__banner" role="status">
-                <strong>{fresh.length === 1 ? "New payment request" : `${fresh.length} new payment requests`}</strong>
-                <ul>{fresh.slice(0, 5).map((r) => <li key={r.id}>{r.inviterUsername ?? short(r.inviter)}: {g(r.amountG)} G$ for {r.count} referrals</li>)}</ul>
-                <button type="button" className="admin__link" onClick={() => setFresh([])}>Got it</button>
-              </div>
+              <Alert tone="ok">
+                <div>
+                  <strong>{fresh.length === 1 ? "New payment request" : `${fresh.length} new payment requests`}</strong>
+                  <ul>{fresh.slice(0, 5).map((r) => <li key={r.id}>{r.inviterUsername ?? shortAddr(r.inviter)}: {formatG(r.amountG)} G$ for {r.count} referrals</li>)}</ul>
+                  <button type="button" className="admin__link" onClick={() => setFresh([])}>Got it</button>
+                </div>
+              </Alert>
             )}
 
-            <div className="admin__toolbar">
-              <div className="admin__tabs" role="group" aria-label="Show">
-                <button type="button" className={`admin__tab ${filter === "pending" ? "admin__tab--on" : ""}`} aria-pressed={filter === "pending"} onClick={() => setFilter("pending")}>Pending ({pendingCount})</button>
-                <button type="button" className={`admin__tab ${filter === "all" ? "admin__tab--on" : ""}`} aria-pressed={filter === "all"} onClick={() => setFilter("all")}>All ({requests?.length ?? 0})</button>
-              </div>
-              <button type="button" className="admin__ghost" onClick={() => session && load(session)}>Refresh</button>
-              <button type="button" className="admin__ghost" onClick={downloadLedger} disabled={exporting}>{exporting ? "Preparing CSV…" : "Download G$ ledger (CSV)"}</button>
-            </div>
+            <Section
+              id="referrals"
+              title="Referrals"
+              description="Requests from players with 10 or more referrals who have played and are verified. Pay from your wallet; the payment is checked on Celo before the request is marked paid."
+              actions={(
+                <>
+                  <div className="admin__tabs" role="group" aria-label="Show">
+                    <button type="button" className={`admin__tab ${filter === "pending" ? "admin__tab--on" : ""}`} aria-pressed={filter === "pending"} onClick={() => setFilter("pending")}>Pending ({pendingCount})</button>
+                    <button type="button" className={`admin__tab ${filter === "all" ? "admin__tab--on" : ""}`} aria-pressed={filter === "all"} onClick={() => setFilter("all")}>All ({requests?.length ?? 0})</button>
+                  </div>
+                  <button type="button" className="admin__ghost" onClick={() => session && load(session)}>Refresh</button>
+                </>
+              )}
+            >
+              {error && <p className="admin__error" role="alert">{error}</p>}
+              {requests === null && !error && <p className="admin__hint">Loading…</p>}
+              {requests !== null && shown.length === 0 && (
+                <EmptyState icon={<CheckCircleIcon size={22} />}>{filter === "pending" ? "No requests waiting for review." : "No requests yet."}</EmptyState>
+              )}
+              <ul className="admin__list">
+                {shown.map((r) => <RequestCard key={r.id} r={r} admin={address as string} token={session?.token ?? ""} onDecide={decide} />)}
+              </ul>
+            </Section>
+
             <BountyExportPanel token={session.token} onUnauthorized={signOut} />
             <CampaignPayoutsPanel token={session.token} onUnauthorized={signOut} />
             <FeedbackAdminPanel token={session.token} onUnauthorized={signOut} />
             <XCampaignAdminPanel token={session.token} onUnauthorized={signOut} />
-            {error && <p className="admin__error" role="alert">{error}</p>}
-            {requests === null && !error && <p className="admin__hint">Loading…</p>}
-            {requests !== null && shown.length === 0 && <p className="card admin__empty">{filter === "pending" ? "No requests waiting for review." : "No requests yet."}</p>}
-            <ul className="admin__list">
-              {shown.map((r) => <RequestCard key={r.id} r={r} admin={address as string} token={session?.token ?? ""} onDecide={decide} />)}
-            </ul>
+
+            <Section
+              id="ledger"
+              title="G$ ledger"
+              description="One CSV row per player: G$ earned by source, spent and withdrawn. Totals are read from the server's ledger of on-chain events."
+              actions={<button type="button" className="admin__btn" onClick={downloadLedger} disabled={exporting}>{exporting ? "Preparing CSV…" : "Download G$ ledger (CSV)"}</button>}
+            >
+              {error && <p className="admin__error" role="alert">{error}</p>}
+            </Section>
           </>
         )}
         <p className="admin__hint"><Link href="/stats">Back to Stats</Link></p>
@@ -405,8 +477,12 @@ function RequestCard({ r, admin, token, onDecide }: {
   const [note, setNote] = useState("");
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
-  const [copied, setCopied] = useState(false);
   const [showInvitees, setShowInvitees] = useState(false);
+  // The funding check gates Pay; an admin can override it after confirming.
+  const [gate, setGate] = useState<FundingGate>({ step: "loading" });
+  const [overridden, setOverridden] = useState(false);
+  const [confirmOverride, setConfirmOverride] = useState(false);
+  const pg = payGate(gate, overridden);
   const amountWei = BigInt(r.amountG) * 10n ** 18n;
   const txOk = /^0x[0-9a-fA-F]{64}$/.test(tx.trim());
   const s = r.snapshot;
@@ -479,43 +555,45 @@ function RequestCard({ r, admin, token, onDecide }: {
     setBusy(false);
     if (e) setErr(e); else setMode(null);
   };
-  const copy = async () => { try { await navigator.clipboard.writeText(r.payTo); setCopied(true); setTimeout(() => setCopied(false), 1500); } catch {} };
   const paying = pay.step === "wallet" || pay.step === "mining" || pay.step === "checking";
 
   return (
     <li className={`card admin__req admin__req--${r.status}`}>
       <div className="admin__req-top">
         <div className="admin__who">
-          <Link href={`/profile/${r.inviter}`} className="admin__name">{r.inviterUsername ?? short(r.inviter)}</Link>
-          <span className="admin__muted"><code>{r.inviter}</code> · requested {when(r.createdAt)}</span>
+          <Link href={`/profile/${r.inviter}`} className="admin__name">{r.inviterUsername ?? shortAddr(r.inviter)}</Link>
+          <span className="admin__muted">requested {when(r.createdAt)}</span>
         </div>
-        <span className={`admin__status admin__status--${r.status}`}>{r.status === "pending" ? "Pending" : r.status === "paid" ? "Paid" : "Rejected"}</span>
+        <Pill tone={r.status === "pending" ? "pending" : r.status === "paid" ? "paid" : "rejected"}>
+          {r.status === "pending" ? "Pending" : r.status === "paid" ? "Paid" : "Rejected"}
+        </Pill>
       </div>
 
       <div className="admin__amount">
-        <strong>{g(r.amountG)} G$</strong>
-        <span className="admin__muted">{r.count} referrals × {g(r.rewardPerReferralG)} G$</span>
+        <span className="adm-money adm-money--lg">{formatG(r.amountG)} <span className="adm-money__unit">G$</span></span>
+        <span className="admin__muted">{r.count} referrals × {formatG(r.rewardPerReferralG)} G$</span>
       </div>
 
       <ManualPayoutLabel rules={r.rules} note={r.note} />
 
       <div className="admin__payto">
         <span className="admin__label">Pay to</span>
-        <code className="admin__addr">{r.payTo}</code>
-        <button type="button" className="admin__ghost admin__ghost--sm" onClick={copy}>{copied ? "Copied" : "Copy"}</button>
+        <AddressChip address={r.payTo} />
         <span className={`admin__tag ${r.payTo === r.inviter ? "" : "admin__tag--warn"}`}>{r.payTo === r.inviter ? "their own wallet" : "a different wallet"}</span>
       </div>
 
       <p className="admin__label admin__counts-when">{manual ? "When it was created" : "When the player asked"}</p>
       <dl className="admin__counts">
-        <div><dt>Joined</dt><dd>{g(s.joined)}</dd></div>
-        <div><dt>Played</dt><dd>{g(s.played)}</dd></div>
-        <div><dt>Verified</dt><dd>{g(s.verified)}</dd></div>
-        <div><dt>{current ? "Counted" : manual ? "In this payout" : "Played + verified"}</dt><dd>{g(s.eligible)}</dd></div>
+        <div><dt>Joined</dt><dd>{formatG(s.joined)}</dd></div>
+        <div><dt>Played</dt><dd>{formatG(s.played)}</dd></div>
+        <div><dt>Verified</dt><dd>{formatG(s.verified)}</dd></div>
+        <div><dt>{current ? "Counted" : manual ? "In this payout" : "Played + verified"}</dt><dd>{formatG(s.eligible)}</dd></div>
       </dl>
 
       {r.now && <RecheckNote now={r.now} count={r.count} rewardG={r.rewardPerReferralG} current={current} />}
-      {r.status === "pending" && token && <FundingCheck id={r.id} token={token} count={r.count} name={nameOf} />}
+      {r.status === "pending" && token && (
+        <FundingCheck id={r.id} token={token} count={r.count} name={nameOf} onStatus={setGate} />
+      )}
 
       <button type="button" className="admin__link" aria-expanded={showInvitees} onClick={() => setShowInvitees((v) => !v)}>
         {showInvitees ? "Hide" : "Show"} the {r.count} referrals in this request
@@ -525,7 +603,7 @@ function RequestCard({ r, admin, token, onDecide }: {
         <ol className="admin__invitees">
           {orderForReview(r.invitees).map((i) => (
             <li key={i.address} className={i.eligibleNow === false ? "admin__invitee--off" : undefined}>
-              <Link href={`/profile/${i.address}`} title={i.address}>{i.username ?? short(i.address)}</Link>
+              <Link href={`/profile/${i.address}`} title={i.address}>{i.username ?? shortAddr(i.address)}</Link>
               {r.now && (
                 <span className="admin__checks">
                   {current
@@ -542,9 +620,9 @@ function RequestCard({ r, admin, token, onDecide }: {
       {r.status !== "pending" && (
         <p className="admin__muted">
           {r.status === "paid" ? "Paid and confirmed on Celo" : "Rejected"}
-          {r.decidedBy && <> by {r.decidedBy === "owner key" ? "the owner key" : short(r.decidedBy)}</>}
+          {r.decidedBy && <> by {r.decidedBy === "owner key" ? "the owner key" : shortAddr(r.decidedBy)}</>}
           {r.decidedAt ? ` · ${when(r.decidedAt)}` : ""}
-          {r.txHash && <> · <a href={`${CELOSCAN}/tx/${r.txHash}`} target="_blank" rel="noopener noreferrer">transaction ↗</a></>}
+          {r.txHash && <> · <TxLink hash={r.txHash} /></>}
           {r.note && !manual && <> · {r.note}</>}
         </p>
       )}
@@ -554,15 +632,28 @@ function RequestCard({ r, admin, token, onDecide }: {
           {pay.step === "idle" && !mode && (
             <>
               <div className="admin__actions">
-                <button type="button" className="admin__btn admin__btn--pay" onClick={() => setPay({ step: "confirm" })} disabled={!enough}>
-                  Pay {g(r.amountG)} G$ with my wallet
+                <button type="button" className="admin__btn admin__btn--pay" onClick={() => setPay({ step: "confirm" })} disabled={!enough || !pg.enabled}>
+                  Pay {formatG(r.amountG)} G$ with my wallet
                 </button>
                 <button type="button" className="admin__ghost" onClick={() => setMode("paste")}>Paid another way</button>
                 <button type="button" className="admin__ghost" onClick={() => setMode("reject")}>Reject</button>
               </div>
+              {!pg.enabled && pg.reason && <p className="admin__hint" role="status">{pg.reason}</p>}
+              {!pg.enabled && gate.step !== "loading" && !confirmOverride && (
+                <button type="button" className="adm-funding-link" onClick={() => setConfirmOverride(true)}>Override and pay anyway</button>
+              )}
+              {confirmOverride && (
+                <div className="adm-confirm" role="group" aria-label="Confirm override">
+                  <p className="admin__hint">Pay without a complete funding check? Shared funders among these wallets might not be caught, and Celo payments can&apos;t be reversed.</p>
+                  <div className="admin__actions">
+                    <button type="button" className="admin__btn admin__btn--danger" onClick={() => { setOverridden(true); setConfirmOverride(false); }}>Yes, override the check</button>
+                    <button type="button" className="admin__ghost" onClick={() => setConfirmOverride(false)}>Cancel</button>
+                  </div>
+                </div>
+              )}
               {balance !== null && (
                 <p className={enough ? "admin__hint" : "admin__error"}>
-                  Your wallet has {g(Number(balance / 10n ** 18n))} G${enough ? "." : `: not enough for this payment.`}
+                  Your wallet has {formatG(Number(balance / 10n ** 18n))} G${enough ? "." : `: not enough for this payment.`}
                 </p>
               )}
             </>
@@ -570,7 +661,7 @@ function RequestCard({ r, admin, token, onDecide }: {
           {pay.step === "confirm" && (
             <div className="admin__decide">
               <p className="admin__confirm">
-                Send <strong>{g(r.amountG)} G$</strong> from your wallet <code>{short(admin)}</code> to <code>{r.payTo}</code>?
+                Send <strong>{formatG(r.amountG)} G$</strong> from your wallet <code>{shortAddr(admin)}</code> to <code>{r.payTo}</code>?
                 Payments on Celo can&apos;t be reversed.
               </p>
               <div className="admin__actions">
@@ -582,7 +673,7 @@ function RequestCard({ r, admin, token, onDecide }: {
           {paying && (
             <p className="admin__progress" role="status">
               {pay.step === "wallet" && "Confirm the payment in your wallet…"}
-              {pay.step === "mining" && <>Payment sent. Waiting for Celo to confirm… <a href={`${CELOSCAN}/tx/${pay.hash}`} target="_blank" rel="noopener noreferrer">view ↗</a></>}
+              {pay.step === "mining" && <>Payment sent. Waiting for Celo to confirm… <TxLink hash={pay.hash} /></>}
               {pay.step === "checking" && "Checking the payment on Celo…"}
             </p>
           )}
@@ -602,7 +693,7 @@ function RequestCard({ r, admin, token, onDecide }: {
                 <>
                   <label className="admin__label" htmlFor={`tx-${r.id}`}>Payment transaction</label>
                   <input id={`tx-${r.id}`} className="admin__input" placeholder="0x… transaction hash" value={tx} onChange={(e) => setTx(e.target.value)} aria-invalid={tx !== "" && !txOk} />
-                  <p className="admin__hint">It&apos;s checked on Celo: it must have sent at least {g(r.amountG)} G$ to {short(r.payTo)}.</p>
+                  <p className="admin__hint">It&apos;s checked on Celo: it must have sent at least {formatG(r.amountG)} G$ to {shortAddr(r.payTo)}.</p>
                 </>
               ) : (
                 <>
