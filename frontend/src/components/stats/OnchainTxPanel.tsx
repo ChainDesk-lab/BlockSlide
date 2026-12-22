@@ -35,18 +35,20 @@ export default function OnchainTxPanel({ data, error }: { data: OnchainTxFeed | 
     label: dayFmt.format(new Date(w.start)),
     value: w.count,
   }));
+  const minutesAgo = data.updatedAt === null ? null : Math.floor((Date.now() - data.updatedAt) / 60_000);
+  const updatedText = minutesAgo === null ? "Not counted yet" : minutesAgo < 1 ? "Updated just now" : `Updated ${minutesAgo} min ago`;
   const errorText = data.error ? ERROR_TEXT[data.error.code] ?? ERROR_TEXT.unavailable : null;
-  const partial = !data.complete && data.headBlock !== null && data.checkpointBlock !== null;
+  const partial = !data.complete && data.headBlock !== null;
 
   return (
     <section aria-labelledby="stats-onchain" className="stats-onchain">
       <div className="stats2__section-head">
         <h2 id="stats-onchain" className="section-title"><ChainIcon size={18} /> Onchain transactions</h2>
-        <p>Since 1 Nov 2026, UTC</p>
+        <p>Since 1 Nov 2026, UTC · {updatedText}</p>
       </div>
 
       <div className="stats2__tiles">
-        <StatTile label="Transactions since 1 Nov" value={fmt.format(data.total)} sub={`Counted to block ${fmt.format(data.checkpointBlock ?? 0)}`} />
+        <StatTile label="Transactions since 1 Nov" value={fmt.format(data.total)} sub={`${data.endpointsDone} of ${data.endpointCount} address feeds caught up`} />
         <StatTile label="This week (Sun to Sat)" value={fmt.format(data.thisWeek.count)} sub={`Week of ${weekStart}. ${changeText}`} tone="green" />
       </div>
 
@@ -79,7 +81,7 @@ export default function OnchainTxPanel({ data, error }: { data: OnchainTxFeed | 
 
       {errorText && <p className="stats-onchain__status" role="status">{errorText}</p>}
       {!errorText && partial && (
-        <p className="stats-onchain__status" role="status">Still counting: the figures above cover blocks up to {fmt.format(data.checkpointBlock ?? 0)} of {fmt.format(data.headBlock ?? 0)}.</p>
+        <p className="stats-onchain__status" role="status">Still counting history: {data.endpointsDone} of {data.endpointCount} address feeds have caught up to the chain head. Totals will rise until they all have.</p>
       )}
     </section>
   );

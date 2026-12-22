@@ -25,14 +25,17 @@ export const PAGE_SIZE = 1000;
 const MAX_RECORDS = 10_000;
 
 /** Turns an Etherscan error answer into a plain-language code. `key` is removed from any text. */
-export function classifyError(text: string, key: string | undefined): ExplorerError {
+export function classifyError(text: string, key: string | undefined, context = ""): ExplorerError {
   const safe = key ? text.split(key).join("[key]") : text;
-  if (/rate limit/i.test(safe)) return new ExplorerError("rate_limit", "Etherscan's rate limit was reached. It will retry on the next refresh.");
-  if (/invalid api key|missing\/invalid api key|api key/i.test(safe)) return new ExplorerError("key_invalid", "The Etherscan API key is missing or invalid.");
-  if (/free api access|not supported|upgrade|plan/i.test(safe)) {
-    return new ExplorerError("plan", "The Etherscan plan for this key does not cover Celo (chain 42220).");
+  const where = context ? ` (${context})` : "";
+  if (/rate limit|API Limit reached|limit reached/i.test(safe)) {
+    return new ExplorerError("rate_limit", `Etherscan's request limit was reached${where}. Counts keep their last good figures until the next refresh.`);
   }
-  return new ExplorerError("unavailable", `Etherscan returned an error: ${safe.slice(0, 160)}`);
+  if (/invalid api key/i.test(safe)) return new ExplorerError("key_invalid", `The Etherscan API key was rejected${where}.`);
+  if (/free api access|not supported|upgrade your|plan/i.test(safe)) {
+    return new ExplorerError("plan", `The Etherscan plan for this key does not cover Celo (chain 42220)${where}.`);
+  }
+  return new ExplorerError("unavailable", `Etherscan returned an error${where}: ${safe.slice(0, 160)}`);
 }
 
 export interface ExplorerOptions {
@@ -48,6 +51,9 @@ const defaultSleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms))
 
 export class EtherscanClient {
   private readonly opts: Required<Omit<ExplorerOptions, "apiKey">> & { apiKey: string | undefined };
+  private calls = 0;
+  /** Number of HTTP calls made by this client. */
+  get callCount(): number { return this.calls; }
   constructor(options: ExplorerOptions) {
     this.opts = {
       apiKey: options.apiKey,
@@ -62,6 +68,7 @@ export class EtherscanClient {
     const key = this.opts.apiKey;
     if (!key) throw new ExplorerError("key_missing", "EXPLORER_API_KEY is not set, so transaction counts can't be refreshed.");
     await this.opts.sleep(this.opts.delayMs);
+    this.calls++;
     const qs = new URLSearchParams({ chainid: String(this.opts.chainId), apikey: key });
     for (const [k, v] of Object.entries(params)) qs.set(k, String(v));
     let res: Response;
@@ -84,7 +91,7 @@ export class EtherscanClient {
     if (body.status === "1" && Array.isArray(body.result)) return body.result;
     if (Array.isArray(body.result) && body.result.length === 0) return [];
     if (/no transactions found/i.test(String(body.message ?? ""))) return [];
-    throw classifyError(String(typeof body.result === "string" ? body.result : body.message ?? "unknown error"), this.opts.apiKey);
+    throw classifyError(String(typeof body.result === "string" ? body.result : body.message ?? "unknown error"), this.opts.apiKey, String(params.action));
   }
 
   private toRow(r: Record<string, unknown>): TxRow {
@@ -121,7 +128,7 @@ export class EtherscanClient {
     const body = (await this.call({ module: "block", action: "getblocknobytime", timestamp: Math.floor(ms / 1000), closest })) as { status?: string; result?: unknown; message?: string };
     const n = Number(body.result);
     if (body.status !== "1" || !Number.isSafeInteger(n)) {
-      throw classifyError(String(body.result ?? body.message ?? "unknown error"), this.opts.apiKey);
+      throw classifyError(String(body.result ?? body.message ?? "unknown error"), this.opts.apiKey, "getblocknobytime");
     }
     return n;
   }

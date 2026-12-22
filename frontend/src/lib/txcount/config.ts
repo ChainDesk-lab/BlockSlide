@@ -8,8 +8,16 @@ export const TX_CHAIN_ID = 42220;
 export const TX_SINCE_ISO = "2026-11-01T00:00:00Z";
 export const TX_SINCE_MS = Date.parse(TX_SINCE_ISO);
 export const TX_GOAL = 100_000;
-/** How often a steady-state refresh may run. */
-export const TX_REFRESH_MS = 10 * 60 * 1000;
+/** A refresh runs at most this often. */
+export const TX_REFRESH_MS = 30 * 60 * 1000;
+/** Pause before every Etherscan call, so the free tier's per-second limit is never hit. */
+export const TX_PAUSE_MS = 1000;
+/** Most Etherscan calls one refresh may make (the free tier's daily quota is shared by everything using the key). */
+export const TX_MAX_CALLS = 60;
+/** Time budget for one refresh; the route's maxDuration leaves room for it. */
+export const TX_BUDGET_MS = 100_000;
+/** Blocks read per chunk: about six days on Celo at ~1 s blocks. */
+export const TX_CHUNK_BLOCKS = 500_000;
 
 /**
  * Registered S5 addresses (lowercase). Each is a deployed contract or a team wallet the app uses:

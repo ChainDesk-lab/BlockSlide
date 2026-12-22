@@ -1,22 +1,75 @@
-import { describe, expect, it } from "vitest";
-import type { TxRedis } from "./refresh";
-import { EtherscanClient, classifyError, type TxRow, type TxAction } from "./etherscan";
-import { advance, collectRange, countUntil, emptyTxState, summarize, weekKey, weekStartMs, type TxReader, type TxState } from "./engine";
-import { TX_CHAIN_ID, TX_SINCE_MS, TX_ADDRESSES } from "./config";
-import { TX_LOCK_KEY, TX_STATE_KEY, refreshTxState, isStale, parseTxState } from "./refresh";
+import { afterAll, describe, expect, it } from "vitest";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { EtherscanClient, ExplorerError, classifyError, type TxRow, type TxAction } from "./etherscan";
+import {
+  advanceChunk, collectRange, countUntil, emptyTxState, endpointDone, isComplete, rollDaily,
+  summarize, weekKey, weekStartMs, type SeenStore, type TxState,
+} from "./engine";
+import { TX_ADDRESSES, TX_CHAIN_ID, TX_MAX_CALLS, TX_REFRESH_MS, TX_SINCE_MS } from "./config";
+import { refreshTxState, parseTxState, type TxStore, type RefreshReader } from "./refresh";
+import { CachingReader } from "./cache";
 
-const sec = (iso: string) => Date.parse(iso) / 1000;
+const noWait = { delayMs: 0, sleep: async () => {} };
+const A = TX_ADDRESSES[0], B = TX_ADDRESSES[1];
 
 function row(hash: string, ts: string, block = 1): TxRow {
-  return { hash, from: "0x", to: "0x", blockNumber: block, timeStamp: sec(ts) };
+  return { hash, from: "0x", to: "0x", blockNumber: block, timeStamp: Date.parse(ts) / 1000 };
 }
 
-/** A reader that serves rows by action and address, for every block range. */
-function readerOf(rows: Partial<Record<string, TxRow[]>>): TxReader {
-  return {
+/** A reader serving rows by endpoint, only those inside the requested block range; counts calls. */
+function fakeReader(rows: Partial<Record<string, TxRow[]>>, head = 1000, sinceBlock = 0) {
+  let calls = 0;
+  const reader: RefreshReader = {
     async list(action: TxAction, address: string, from: number, to: number) {
-      return (rows[`${action}:${address}`] ?? []).filter((r) => r.blockNumber >= from && r.blockNumber <= to);
+      calls++;
+      return (rows[`${address}:${action}`] ?? []).filter((r) => r.blockNumber >= from && r.blockNumber <= to);
     },
+    async blockAt() { calls++; return sinceBlock; },
+    async headBlock() { calls++; return head; },
+    get callCount() { return calls; },
+  };
+  return reader;
+}
+
+/** In-memory seen-store with the same contract as the Redis one. */
+function memorySeen(): SeenStore & { size: () => number } {
+  const m = new Map<string, string>();
+  return {
+    async addNew(entries) {
+      const fresh = new Set<string>();
+      for (const e of entries) if (!m.has(e.hash)) { m.set(e.hash, e.week); fresh.add(e.hash); }
+      return fresh;
+    },
+    size: () => m.size,
+  };
+}
+
+function memoryStore(initial?: TxState) {
+  let state: string | null = initial ? JSON.stringify(initial) : null;
+  let lockHeld = false;
+  let lockMode: "ok" | "taken" | "refused" = "ok";
+  const saves: TxState[] = [];
+  const seen = memorySeen();
+  const store: TxStore = {
+    async load() { return parseTxState(state) ?? emptyTxState(); },
+    async save(s) { saves.push(s); state = JSON.stringify(s); },
+    async lock() {
+      // The Redis store reports a refused write (Preview) as a failed lock, so does this fake.
+      if (lockMode === "refused" || lockMode === "taken") return false;
+      lockHeld = true;
+      return true;
+    },
+    async unlock() { lockHeld = false; },
+    seen,
+  };
+  return {
+    store,
+    saves,
+    setLock(mode: "ok" | "taken" | "refused") { lockMode = mode; },
+    get lockHeld() { return lockHeld; },
+    get stored() { return state ? (JSON.parse(state) as TxState) : null; },
   };
 }
 
@@ -35,52 +88,131 @@ describe("week boundaries (Sunday to Saturday, UTC)", () => {
 });
 
 describe("collectRange: one count per hash", () => {
-  it("dedupes a transaction seen by several addresses and record kinds", () => {
+  it("dedupes a transaction seen by several addresses and record kinds", async () => {
     const shared = row("0xaaa", "2026-11-10T12:00:00Z");
-    const reader = readerOf({
-      [`txlist:${TX_ADDRESSES[0]}`]: [shared],
-      [`txlistinternal:${TX_ADDRESSES[1]}`]: [shared],
-      [`tokentx:${TX_ADDRESSES[2]}`]: [shared, row("0xbbb", "2026-11-10T13:00:00Z")],
+    const reader = fakeReader({
+      [`${A}:txlist`]: [shared],
+      [`${B}:txlistinternal`]: [shared],
+      [`${TX_ADDRESSES[2]}:tokentx`]: [shared, row("0xbbb", "2026-11-10T13:00:00Z")],
     });
-    return collectRange(reader, 1, 100).then((m) => {
-      expect([...m.keys()].sort()).toEqual(["0xaaa", "0xbbb"]);
-    });
+    const m = await collectRange(reader, 0, 100);
+    expect([...m.keys()].sort()).toEqual(["0xaaa", "0xbbb"]);
   });
 });
 
-describe("advance: chunked, checkpointed, weekly", () => {
-  it("counts each week, skips anything before the start, and checkpoints to head", async () => {
-    const reader = readerOf({
-      [`txlist:${TX_ADDRESSES[0]}`]: [
-        row("0x1", "2026-10-31T23:00:00Z", 11), // before the window
-        row("0x2", "2026-11-01T00:00:00Z", 12), // Sunday 1 Nov
-        row("0x3", "2026-11-07T23:59:59Z", 13), // same week
-        row("0x4", "2026-11-08T00:00:00Z", 21), // next week (second chunk)
-      ],
-    });
-    const start: TxState = { ...emptyTxState(), sinceBlock: 10 };
-    const out = await advance(start, reader, { head: 25, chunkBlocks: 10, budgetMs: 1e9, now: () => 0 });
-    expect(out.checkpointBlock).toBe(25);
-    expect(out.weeks).toEqual({ "2026-11-01": 2, "2026-11-08": 1 });
+describe("advanceChunk: per-endpoint checkpoints, exact dedupe", () => {
+  it("moves only the endpoint's checkpoint and counts each hash once across endpoints", async () => {
+    const shared = row("0xshared", "2026-11-03T10:00:00Z", 12);
+    const reader = fakeReader({ [`${A}:txlist`]: [shared], [`${B}:txlist`]: [shared, row("0xnew", "2026-11-09T00:00:00Z", 15)] }, 50, 10);
+    const seen = memorySeen();
+    let s: TxState = { ...emptyTxState(), sinceBlock: 10, headBlock: 50 };
+    s = await advanceChunk(s, { address: A, action: "txlist" }, reader, seen, 100);
+    s = await advanceChunk(s, { address: B, action: "txlist" }, reader, seen, 100);
+    expect(s.weeks).toEqual({ "2026-11-01": 1, "2026-11-08": 1 });
+    expect(s.checkpoints[`${A}:txlist`]).toBe(50);
+    expect(endpointDone(s, { address: A, action: "txlist" })).toBe(true);
+    expect(endpointDone(s, { address: TX_ADDRESSES[2], action: "txlist" })).toBe(false);
   });
 
-  it("stops at the budget and resumes from the checkpoint next time", async () => {
-    let t = 0;
-    const reader = readerOf({});
-    const start: TxState = { ...emptyTxState(), sinceBlock: 0 };
-    const out = await advance(start, reader, { head: 1000, chunkBlocks: 100, budgetMs: 2, now: () => (t += 1) });
-    expect(out.checkpointBlock).toBe(99);
-    const more = await advance(out, reader, { head: 1000, chunkBlocks: 100, budgetMs: 1e9, now: () => 0 });
-    expect(more.checkpointBlock).toBe(1000);
+  it("drops transactions before the start", async () => {
+    const reader = fakeReader({ [`${A}:txlist`]: [row("0x1", "2026-10-31T23:00:00Z", 12)] }, 50, 10);
+    const s = await advanceChunk({ ...emptyTxState(), sinceBlock: 10, headBlock: 50 }, { address: A, action: "txlist" }, reader, memorySeen(), 100);
+    expect(s.weeks).toEqual({});
+  });
+
+  it("a rerun over the same history adds nothing", async () => {
+    const reader = fakeReader({ [`${A}:txlist`]: [row("0x2", "2026-11-02T00:00:00Z", 12)] }, 50, 10);
+    const seen = memorySeen();
+    const base: TxState = { ...emptyTxState(), sinceBlock: 10, headBlock: 50 };
+    const once = await advanceChunk(base, { address: A, action: "txlist" }, reader, seen, 100);
+    const again = await advanceChunk({ ...once, checkpoints: {} }, { address: A, action: "txlist" }, reader, seen, 100);
+    expect(again.weeks).toEqual({ "2026-11-01": 1 });
+  });
+});
+
+describe("refreshTxState", () => {
+  const T0 = Date.parse("2026-12-22T14:00:00Z");
+  const reader = (r: RefreshReader) => r;
+
+  it("refreshes a stale state and finishes every endpoint when history is small", async () => {
+    const m = memoryStore();
+    const out = await refreshTxState(m.store, reader(fakeReader({}, 40, 10)), { now: () => T0, apiKeyPresent: true });
+    expect(out.refreshed).toBe(true);
+    expect(isComplete(out.state)).toBe(true);
+    expect(m.lockHeld).toBe(false); // lock released
+  });
+
+  it("makes at most TX_MAX_CALLS calls per refresh and resumes next time", async () => {
+    // Huge head: every endpoint needs many chunks, so the call cap is what stops the run.
+    const m = memoryStore();
+    const r = fakeReader({}, 10_000_000_000, 0);
+    const out = await refreshTxState(m.store, r, { now: () => T0, apiKeyPresent: true });
+    expect(r.callCount).toBeLessThanOrEqual(TX_MAX_CALLS);
+    expect(isComplete(out.state)).toBe(false);
+    expect(Object.keys(out.state.checkpoints).length).toBeGreaterThan(0);
+  });
+
+  it("does not refresh again within 30 minutes, and does after", async () => {
+    const fresh: TxState = { ...emptyTxState(), sinceBlock: 10, headBlock: 40, updatedAt: T0 - 20 * 60_000 };
+    const m = memoryStore(fresh);
+    const r = fakeReader({}, 40, 10);
+    expect((await refreshTxState(m.store, r, { now: () => T0, apiKeyPresent: true })).refreshed).toBe(false);
+    expect(r.callCount).toBe(0);
+    expect((await refreshTxState(m.store, r, { now: () => T0 + TX_REFRESH_MS, apiKeyPresent: true })).refreshed).toBe(true);
+  });
+
+  it("a taken lock serves stored state with no calls", async () => {
+    const stored: TxState = { ...emptyTxState(), sinceBlock: 10, weeks: { "2026-11-01": 9 }, updatedAt: 0 };
+    const m = memoryStore(stored);
+    m.setLock("taken");
+    const r = fakeReader({}, 40, 10);
+    const out = await refreshTxState(m.store, r, { now: () => T0, apiKeyPresent: true });
+    expect(out.refreshed).toBe(false);
+    expect(out.state.weeks).toEqual({ "2026-11-01": 9 });
+    expect(r.callCount).toBe(0);
+  });
+
+  it("on Preview (writes refused) serves stored state with no calls and no writes", async () => {
+    const m = memoryStore(emptyTxState());
+    m.setLock("refused");
+    const r = fakeReader({}, 40, 10);
+    const saves = m.saves.length;
+    const out = await refreshTxState(m.store, r, { now: () => T0, apiKeyPresent: true });
+    expect(out.refreshed).toBe(false);
+    expect(r.callCount).toBe(0);
+    expect(m.saves.length).toBe(saves);
+  });
+
+  it("without a key, reports key_missing and makes no calls", async () => {
+    const m = memoryStore();
+    const r = fakeReader({}, 40, 10);
+    const out = await refreshTxState(m.store, r, { now: () => T0, apiKeyPresent: false });
+    expect(out.state.error?.code).toBe("key_missing");
+    expect(r.callCount).toBe(0);
+  });
+
+  it("a rate-limit error stops the run and keeps the last good counts", async () => {
+    const stored: TxState = { ...emptyTxState(), sinceBlock: 10, headBlock: 40, checkpoints: { [`${A}:txlist`]: 40 }, weeks: { "2026-11-01": 7 }, updatedAt: 0 };
+    const m = memoryStore(stored);
+    const failing: RefreshReader = {
+      ...fakeReader({}, 1000, 10),
+      async list() { throw new ExplorerError("rate_limit", "Etherscan's request limit was reached"); },
+    };
+    const out = await refreshTxState(m.store, failing, { now: () => T0, apiKeyPresent: true });
+    expect(out.state.error?.code).toBe("rate_limit");
+    expect(out.state.weeks).toEqual({ "2026-11-01": 7 });
+    expect(out.state.checkpoints[`${A}:txlist`]).toBe(40);
+  });
+
+  it("counts calls for the day and resets on a new UTC day", () => {
+    expect(rollDaily({ date: "2026-12-22", calls: 40 }, T0)).toEqual({ date: "2026-12-22", calls: 40 });
+    expect(rollDaily({ date: "2026-12-21", calls: 40 }, T0)).toEqual({ date: "2026-12-22", calls: 0 });
   });
 });
 
 describe("summarize", () => {
   it("total, this week vs last, change and progress", () => {
-    const state: TxState = {
-      ...emptyTxState(),
-      weeks: { "2026-11-01": 3000, "2026-12-06": 1000, "2026-12-13": 2000, "2026-12-20": 500 },
-    };
+    const state: TxState = { ...emptyTxState(), weeks: { "2026-11-01": 3000, "2026-12-06": 1000, "2026-12-13": 2000, "2026-12-20": 500 } };
     const s = summarize(state, Date.parse("2026-12-22T14:00:00Z"));
     expect(s.total).toBe(6500);
     expect(s.thisWeek).toEqual({ week: "2026-12-20", count: 500 });
@@ -91,18 +223,16 @@ describe("summarize", () => {
     expect(s.weeks.at(-1)?.week).toBe("2026-12-20");
   });
   it("change is null when last week is zero", () => {
-    const s = summarize({ ...emptyTxState(), weeks: { "2026-12-20": 5 } }, Date.parse("2026-12-22T00:00:00Z"));
-    expect(s.changePct).toBeNull();
+    expect(summarize({ ...emptyTxState(), weeks: { "2026-12-20": 5 } }, Date.parse("2026-12-22T00:00:00Z")).changePct).toBeNull();
   });
 });
 
 describe("EtherscanClient", () => {
-  const noWait = { delayMs: 0, sleep: async () => {} };
-
-  it("reads an empty answer as no transactions", async () => {
+  it("reads 'No transactions found' as an empty list", async () => {
     const fetchImpl = (async () => new Response(JSON.stringify({ status: "0", message: "No transactions found", result: [] }))) as unknown as typeof fetch;
     const c = new EtherscanClient({ apiKey: "SECRETKEY", chainId: TX_CHAIN_ID, fetchImpl, ...noWait });
-    expect(await c.list("txlist", TX_ADDRESSES[0], 1, 10)).toEqual([]);
+    expect(await c.list("txlist", A, 1, 10)).toEqual([]);
+    expect(c.callCount).toBe(1);
   });
 
   it("splits a block range that holds more than 10,000 records", async () => {
@@ -111,21 +241,20 @@ describe("EtherscanClient", () => {
       const q = new URL(url).searchParams;
       const from = Number(q.get("startblock")), to = Number(q.get("endblock"));
       calls.push([from, to]);
-      // Big ranges are full at every page; small ranges hold two records.
       const n = to - from > 50 ? 1000 : 2;
       const result = Array.from({ length: n }, (_, i) => ({ hash: `0x${from}-${to}-${i}`, from: "0x", to: "0x", blockNumber: String(from), timeStamp: "1" }));
       return new Response(JSON.stringify({ status: "1", message: "OK", result }));
     }) as unknown as typeof fetch;
     const c = new EtherscanClient({ apiKey: "K", chainId: TX_CHAIN_ID, fetchImpl, ...noWait });
-    const rows = await c.list("txlist", TX_ADDRESSES[0], 0, 200);
-    expect(calls.some(([f]) => f === 101)).toBe(true); // the second half was read on its own
+    const rows = await c.list("txlist", A, 0, 200);
+    expect(calls.some(([f]) => f === 101)).toBe(true);
     expect(rows.length).toBeGreaterThan(0);
   });
 
   it("never includes the key in an error message", async () => {
     const fetchImpl = (async () => new Response(JSON.stringify({ status: "0", message: "NOTOK", result: "Invalid API Key SECRETKEY" }))) as unknown as typeof fetch;
     const c = new EtherscanClient({ apiKey: "SECRETKEY", chainId: TX_CHAIN_ID, fetchImpl, ...noWait });
-    const err = await c.list("txlist", TX_ADDRESSES[0], 1, 10).then(() => null, (e: Error & { code?: string }) => e);
+    const err = await c.list("txlist", A, 1, 10).then(() => null, (e: Error & { code?: string }) => e);
     expect(err?.code).toBe("key_invalid");
     expect(err?.message).not.toContain("SECRETKEY");
   });
@@ -141,100 +270,36 @@ describe("EtherscanClient", () => {
 });
 
 describe("classifyError", () => {
-  it("maps each case and redacts the key", () => {
+  it("maps each case, names the call, and redacts the key", () => {
     expect(classifyError("Max rate limit reached", "ZQXKEY9").code).toBe("rate_limit");
+    expect(classifyError("Community Free API Limit reached. Resets 2026-12-23 00:00:00 UTC.", "ZQXKEY9").code).toBe("rate_limit");
     expect(classifyError("Missing/Invalid API Key", "ZQXKEY9").code).toBe("key_invalid");
     expect(classifyError("Free API access is not supported for this chain. Upgrade your plan", "ZQXKEY9").code).toBe("plan");
-    const other = classifyError("boom with ZQXKEY9 inside", "ZQXKEY9");
+    const other = classifyError("boom with ZQXKEY9 inside", "ZQXKEY9", "txlist");
     expect(other.code).toBe("unavailable");
+    expect(other.message).toContain("(txlist)");
     expect(other.message).not.toContain("ZQXKEY9");
   });
 });
 
-describe("refreshTxState", () => {
-  const T0 = Date.parse("2026-12-22T14:00:00Z");
-
-  function fakeRedis(lock: "ok" | "taken" | "refused", initial?: TxState) {
-    const store = new Map<string, string>();
-    if (initial) store.set(TX_STATE_KEY, JSON.stringify(initial));
-    const writes: string[] = [];
-    const client = {
-      async get(k: string) { return store.get(k) ?? null; },
-      async set(k: string, v: string) {
-        if (k === TX_LOCK_KEY) {
-          if (lock === "refused") throw new Error("Preview: not saved");
-          return lock === "ok" ? "OK" : null;
-        }
-        writes.push(k);
-        store.set(k, v);
-        return "OK";
-      },
-      async del() { return 1; },
-    };
-    return { client: client as unknown as TxRedis, store, writes };
-  }
-
-  const reader = {
-    async blockAt() { return 100; },
-    async headBlock() { return 150; },
-    async list() { return [] as TxRow[]; },
-  };
-
-  it("refreshes when stale and stores the checkpoint", async () => {
-    const r = fakeRedis("ok");
-    const out = await refreshTxState(r.client, reader, { now: () => T0, apiKeyPresent: true });
-    expect(out.refreshed).toBe(true);
-    expect(out.state.checkpointBlock).toBe(150);
-    expect(parseTxState(r.store.get(TX_STATE_KEY))?.checkpointBlock).toBe(150);
-  });
-
-  it("serves stored state when another request holds the lock", async () => {
-    const stored = { ...emptyTxState(), sinceBlock: 100, checkpointBlock: 120, weeks: { "2026-11-01": 9 }, updatedAt: 0 };
-    const r = fakeRedis("taken", stored);
-    const out = await refreshTxState(r.client, reader, { now: () => T0, apiKeyPresent: true });
-    expect(out.refreshed).toBe(false);
-    expect(out.state.weeks).toEqual({ "2026-11-01": 9 });
-    expect(r.writes).toEqual([]);
-  });
-
-  it("on Preview (writes refused) serves stored state and writes nothing", async () => {
-    const r = fakeRedis("refused");
-    const out = await refreshTxState(r.client, reader, { now: () => T0, apiKeyPresent: true });
-    expect(out.refreshed).toBe(false);
-    expect(r.writes).toEqual([]);
-  });
-
-  it("does not refresh within the 10-minute interval", async () => {
-    const fresh = { ...emptyTxState(), sinceBlock: 100, checkpointBlock: 150, headBlock: 150, updatedAt: T0 - 60_000 };
-    const r = fakeRedis("ok", fresh);
-    const out = await refreshTxState(r.client, reader, { now: () => T0, apiKeyPresent: true });
-    expect(out.refreshed).toBe(false);
-    expect(isStale(fresh, T0)).toBe(false);
-    expect(isStale(fresh, T0 + 10 * 60_000)).toBe(true);
-  });
-
-  it("without a key, reports key_missing and writes nothing", async () => {
-    const r = fakeRedis("ok");
-    const out = await refreshTxState(r.client, reader, { now: () => T0, apiKeyPresent: false });
-    expect(out.state.error?.code).toBe("key_missing");
-    expect(r.writes).toEqual([]);
-  });
-
-  it("stores an explorer error and keeps the last checkpoint", async () => {
-    const r = fakeRedis("ok", { ...emptyTxState(), sinceBlock: 100, checkpointBlock: 120, headBlock: 120, updatedAt: 0 });
-    const failing = { ...reader, async headBlock() { throw new Error("network down"); } };
-    const out = await refreshTxState(r.client, failing, { now: () => T0, apiKeyPresent: true });
-    expect(out.state.checkpointBlock).toBe(120);
-    expect(out.state.error?.code).toBe("unavailable");
-    expect(r.writes).toContain(TX_STATE_KEY);
+describe("CachingReader", () => {
+  const dir = mkdtempSync(join(tmpdir(), "txcount-cache-"));
+  afterAll(() => rmSync(dir, { recursive: true, force: true }));
+  it("reuses a cached list on rerun instead of calling the API", async () => {
+    let calls = 0;
+    const inner = { callCount: 0, async list() { calls++; inner.callCount = calls; return [row("0xc", "2026-11-05T00:00:00Z")]; } };
+    const first = new CachingReader(inner, dir);
+    expect(await first.list("txlist", A, 1, 100)).toHaveLength(1);
+    const second = new CachingReader(inner, dir);
+    expect(await second.list("txlist", A, 1, 100)).toHaveLength(1);
+    expect(calls).toBe(1);
+    expect(second.hits).toBe(1);
   });
 });
 
 describe("countUntil (reconciliation cutoff)", () => {
   it("counts only transactions before the cutoff", async () => {
-    const reader = readerOf({
-      [`txlist:${TX_ADDRESSES[0]}`]: [row("0x1", "2026-12-19T23:59:59Z"), row("0x2", "2026-12-20T00:00:00Z")],
-    });
+    const reader = fakeReader({ [`${A}:txlist`]: [row("0x1", "2026-12-19T23:59:59Z", 5), row("0x2", "2026-12-20T00:00:00Z", 6)] });
     expect(await countUntil(reader, 1, Date.parse("2026-12-20T00:00:00Z"), 100)).toBe(1);
   });
 });

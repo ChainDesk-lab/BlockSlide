@@ -1,12 +1,13 @@
 /**
- * Counting for the onchain transaction panel. Pure except for the reader it is given.
+ * Counting for the onchain transaction panel. Pure except for the reader and seen-store it is given.
  *
  * A transaction counts once, under its hash, if any registered address is its sender or recipient
- * in a normal transaction, an internal transaction or a token transfer. Block ranges are disjoint
- * between refreshes, and each transaction sits in exactly one block, so weekly counts can be added
- * across chunks without re-reading earlier ones.
+ * in a normal transaction, an internal transaction or a token transfer. Each address × endpoint
+ * (12 of them) keeps its own checkpoint, the last block it has read. A transaction can appear on
+ * several endpoints, and in different refreshes, so every counted hash is recorded in a seen-store;
+ * a hash is counted only the first time it is added. History is never read twice.
  */
-import { ExplorerError, TX_ACTIONS, type TxAction, type TxRow } from "./etherscan";
+import { TX_ACTIONS, type TxAction, type TxRow } from "./etherscan";
 import { TX_ADDRESSES, TX_GOAL, TX_SINCE_MS } from "./config";
 
 export const DAY_MS = 86_400_000;
@@ -26,6 +27,11 @@ export function weekStartMs(ms: number): number {
 /** Week label: the UTC date of its Sunday, YYYY-MM-DD. */
 export function weekKey(ms: number): string {
   return new Date(weekStartMs(ms)).toISOString().slice(0, 10);
+}
+
+/** UTC calendar day, YYYY-MM-DD. */
+export function utcDay(ms: number): string {
+  return new Date(ms).toISOString().slice(0, 10);
 }
 
 /**
@@ -51,47 +57,90 @@ export async function collectRange(
   return seen;
 }
 
+export interface Endpoint { address: string; action: TxAction }
+export const ENDPOINTS: readonly Endpoint[] = TX_ADDRESSES.flatMap((address) => TX_ACTIONS.map((action) => ({ address, action })));
+export const endpointKey = (e: Endpoint): string => `${e.address}:${e.action}`;
+
+/** Records transaction hashes; `addNew` returns the ones that were not recorded before. */
+export interface SeenStore {
+  addNew(entries: Array<{ hash: string; week: string }>): Promise<Set<string>>;
+}
+
 export interface TxState {
-  version: 1;
+  version: 2;
   /** First block at or after TX_SINCE. Null until resolved. */
   sinceBlock: number | null;
-  /** Last block whose transactions are fully counted. */
-  checkpointBlock: number | null;
-  /** Week label -> count of transactions in that week. */
-  weeks: Record<string, number>;
   /** Head block seen at the last refresh. */
   headBlock: number | null;
+  /** endpointKey -> last block read for that endpoint. */
+  checkpoints: Record<string, number>;
+  /** Week label -> count of transactions in that week. */
+  weeks: Record<string, number>;
+  /** When the last refresh finished (ms). Null until the first one. */
   updatedAt: number | null;
   error: { code: string; message: string; at: number } | null;
+  /** Etherscan calls made today (UTC). */
+  daily: { date: string; calls: number };
 }
 
 export function emptyTxState(): TxState {
-  return { version: 1, sinceBlock: null, checkpointBlock: null, weeks: {}, headBlock: null, updatedAt: null, error: null };
+  return {
+    version: 2, sinceBlock: null, headBlock: null, checkpoints: {}, weeks: {},
+    updatedAt: null, error: null, daily: { date: "", calls: 0 },
+  };
 }
 
-/** Counts the blocks after the checkpoint, up to `head`, in chunks, within a time budget. */
-export async function advance(
+/** The day's call count, reset when the UTC day changes. */
+export function rollDaily(daily: TxState["daily"], now: number): TxState["daily"] {
+  const date = utcDay(now);
+  return daily.date === date ? daily : { date, calls: 0 };
+}
+
+/** First block this endpoint still has to read. */
+export function nextStart(state: TxState, ep: Endpoint): number {
+  if (state.sinceBlock === null) throw new Error("the start block is not known yet");
+  return (state.checkpoints[endpointKey(ep)] ?? state.sinceBlock - 1) + 1;
+}
+
+export function endpointDone(state: TxState, ep: Endpoint): boolean {
+  return state.headBlock !== null && (state.checkpoints[endpointKey(ep)] ?? -1) >= state.headBlock;
+}
+
+export function isComplete(state: TxState): boolean {
+  return state.sinceBlock !== null && state.headBlock !== null && ENDPOINTS.every((ep) => endpointDone(state, ep));
+}
+
+/**
+ * Reads one chunk for one endpoint, counts the transactions in it that the seen-store hasn't
+ * recorded, and moves that endpoint's checkpoint. If the read throws, nothing changes.
+ */
+export async function advanceChunk(
   state: TxState,
+  ep: Endpoint,
   reader: TxReader,
-  opts: { head: number; chunkBlocks: number; budgetMs: number; now: () => number },
+  seen: SeenStore,
+  chunkBlocks: number,
 ): Promise<TxState> {
-  if (state.sinceBlock === null) throw new ExplorerError("unavailable", "The start block is not known yet.");
-  const deadline = opts.now() + opts.budgetMs;
-  const next: TxState = { ...state, weeks: { ...state.weeks }, headBlock: opts.head, error: null };
-  let from = (next.checkpointBlock ?? state.sinceBlock - 1) + 1;
-  while (from <= opts.head && opts.now() < deadline) {
-    const to = Math.min(opts.head, from + opts.chunkBlocks - 1);
-    const found = await collectRange(reader, from, to);
-    for (const ts of found.values()) {
-      if (ts < TX_SINCE_MS) continue;
-      const k = weekKey(ts);
-      next.weeks[k] = (next.weeks[k] ?? 0) + 1;
-    }
-    next.checkpointBlock = to;
-    from = to + 1;
+  if (state.headBlock === null) throw new Error("the head block is not known yet");
+  const from = nextStart(state, ep);
+  const to = Math.min(state.headBlock, from + chunkBlocks - 1);
+  const rows = await reader.list(ep.action, ep.address, from, to);
+
+  const found = new Map<string, number>();
+  for (const r of rows) {
+    if (!r.hash) continue;
+    const ts = r.timeStamp * 1000;
+    if (ts < TX_SINCE_MS || found.has(r.hash)) continue;
+    found.set(r.hash, ts);
   }
-  next.updatedAt = opts.now();
-  return next;
+  const fresh = await seen.addNew([...found].map(([hash, ts]) => ({ hash, week: weekKey(ts) })));
+
+  const weeks = { ...state.weeks };
+  for (const hash of fresh) {
+    const k = weekKey(found.get(hash) as number);
+    weeks[k] = (weeks[k] ?? 0) + 1;
+  }
+  return { ...state, weeks, checkpoints: { ...state.checkpoints, [endpointKey(ep)]: to } };
 }
 
 /** Transactions in [TX_SINCE, cutoffMs) over the blocks that cover it. Used for reconciliation. */
@@ -128,7 +177,7 @@ export function summarize(state: TxState, nowMs: number): TxSummary {
   const thisStart = weekStartMs(nowMs);
   const weeks: WeekPoint[] = [];
   for (let start = firstWeek; start <= thisStart; start += WEEK_MS) {
-    const week = new Date(start).toISOString().slice(0, 10);
+    const week = utcDay(start);
     weeks.push({ week, start, count: state.weeks[week] ?? 0 });
   }
   const total = Object.values(state.weeks).reduce((a, b) => a + b, 0);

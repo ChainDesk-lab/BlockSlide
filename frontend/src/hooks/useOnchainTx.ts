@@ -3,7 +3,8 @@ import type { TxSummary } from "../lib/txcount/engine";
 
 export interface OnchainTxFeed extends TxSummary {
   complete: boolean;
-  checkpointBlock: number | null;
+  endpointsDone: number;
+  endpointCount: number;
   headBlock: number | null;
   updatedAt: number | null;
   error: { code: string; message: string } | null;
