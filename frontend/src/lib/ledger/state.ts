@@ -11,12 +11,14 @@ import { GAME_ADDRESS, GDOLLAR_ADDRESS, GENESIS_BLOCK, PRIZE_WALLET, TOPICS, add
 export const LEDGER_VERSION = 1;
 
 export type EarnSource = "reward" | "prize" | "referral" | "daily";
-export type LedgerKind = EarnSource | "spent" | "withdrawn" | "ubi";
+/** Campaign (feedback bounty, X) and campus ambassador payouts: team outreach, not earned by players. */
+export type PayoutKind = "campaign" | "campus";
+export type LedgerKind = EarnSource | PayoutKind | "spent" | "withdrawn" | "ubi";
 export type ShopItem = "shield" | "boost" | "undo" | "cosmetic";
 
 export interface LedgerEntry {
   kind: LedgerKind;
-  /** The player it counts for, lowercase. For a referral payout: the inviter who requested it. */
+  /** The player it counts for, lowercase. For a referral payout: the inviter who requested it. For a campaign or campus payout: the wallet paid. */
   player: string;
   /** G$ in wei, as a decimal string. */
   wei: string;

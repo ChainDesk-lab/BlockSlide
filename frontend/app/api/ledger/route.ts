@@ -56,7 +56,7 @@ export async function GET(request: Request) {
     }
   }
 
-  const { referrals, withdrawals } = await sideEntries(redis);
-  const feed = buildFeed(state, allEntries(state, referrals, withdrawals), new Set(ADMIN_WALLETS), address ?? undefined);
+  const { referrals, withdrawals, payouts } = await sideEntries(redis);
+  const feed = buildFeed(state, allEntries(state, referrals, withdrawals, payouts), new Set(ADMIN_WALLETS), address ?? undefined);
   return NextResponse.json(feed, { headers: { "Cache-Control": "public, s-maxage=60, stale-while-revalidate=300" } });
 }
