@@ -56,21 +56,23 @@ describe("Notice", () => {
 });
 
 describe("Toasts", () => {
-  it("render each type with its tone, the same alert role and close label, and the message as given", async () => {
+  it("show one toast at a time: the oldest, with its tone, message and close label", async () => {
     const { default: ToastContainer } = await import("./ToastContainer");
     const m = html(createElement(ToastContainer));
-    for (const t of toasts) {
-      expect(m).toContain(`notice--${t.type === "info" ? "info" : t.type}`);
-      expect(m).toContain(`<p class="toast__message">${t.message}</p>`);
-    }
-    expect(m.match(/role="alert"/g)).toHaveLength(4);
-    expect(m.match(/aria-label="Close"/g)).toHaveLength(4);
+    const first = toasts[0];
+    expect(m).toContain(`notice--${first.type}`);
+    expect(m).toContain(`<p class="toast__message">${first.message}</p>`);
+    expect(m.match(/aria-label="Close"/g)).toHaveLength(1);
+    expect(m.match(/role="(alert|status)"/g)).toHaveLength(1);
   });
 
-  it("keep their timing: 4 s by default, removed by id", () => {
+  it("queue behind the visible one, default 8 s, removed by id when they end", () => {
     const ctx = read("../contexts/ToastContext.tsx");
-    expect(ctx).toContain("duration: number = 4000");
-    expect(ctx).toContain("setTimeout(() => removeToast(id), duration)");
+    expect(ctx).toContain("duration: number = TOAST_DEFAULT_MS");
+    expect(read("../lib/toastQueue.ts")).toContain("export const TOAST_DEFAULT_MS = 8000;");
+    const slot = read("ToastContainer.tsx");
+    expect(slot).toContain("setTimeout(() => doneRef.current(), remaining.current)");
+    expect(slot).toContain("onMouseEnter={() => setPaused(true)}");
   });
 
   it("no toast message in the app starts or ends with an emoji", () => {

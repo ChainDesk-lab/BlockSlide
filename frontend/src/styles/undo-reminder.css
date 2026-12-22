@@ -1,0 +1,52 @@
+/* Undo reminders (Pip popup and tight-board hint). Dark by default; light overrides keep the same layout. */
+.undo-reminder-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 1000;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  background: rgba(8, 9, 14, 0.72);
+}
+.undo-reminder {
+  position: relative;
+  width: min(360px, 100%);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 14px;
+  padding: 24px 20px 20px;
+  border-radius: 16px;
+  background: var(--card, #1d2030);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  text-align: center;
+}
+.undo-reminder__close {
+  position: absolute;
+  top: 8px;
+  right: 10px;
+  background: none;
+  border: 0;
+  color: inherit;
+  font-size: 22px;
+  line-height: 1;
+  cursor: pointer;
+  opacity: 0.7;
+}
+.undo-reminder__text {
+  margin: 0;
+  font-size: 16px;
+  line-height: 1.4;
+}
+.undo-reminder__actions {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: 100%;
+}
+.undo-btn__pending {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
