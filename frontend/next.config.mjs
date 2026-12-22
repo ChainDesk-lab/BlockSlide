@@ -12,6 +12,8 @@ const nextConfig = {
     // Read-only banner: the build's environment, and whether this deployment may write to Redis (src/lib/previewBanner.ts).
     NEXT_PUBLIC_APP_ENV: process.env.VERCEL_ENV || "development",
     NEXT_PUBLIC_PREVIEW_REDIS_WRITES: process.env.PREVIEW_REDIS_WRITES === "1" ? "1" : "",
+    // Feedback form preview (?previewFeedback=1): open to any visitor on non-production builds, admin-only in production.
+    NEXT_PUBLIC_FEEDBACK_PREVIEW_OPEN: process.env.VERCEL_ENV === "production" ? "" : "1",
     // Test-only ?sessionAgeMin= override: "1" on Preview and dev, "" in production.
     NEXT_PUBLIC_SESSION_TEST_OVERRIDE: overrideAllowed({ VERCEL_ENV: process.env.VERCEL_ENV, NODE_ENV: process.env.NODE_ENV }),
   },

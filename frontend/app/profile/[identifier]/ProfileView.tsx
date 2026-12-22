@@ -245,13 +245,11 @@ export default function ProfileView({ identifier }: { identifier: string }) {
         />
       </div>
 
-      {isOwnProfile && (
-        <>
-          <DailyRewardsCard address={profileAddress as `0x${string}`} verified={!!isVerified} />
-          <FeedbackCard address={profileAddress ?? undefined} isOwn={!!isOwnProfile} verified={!!isVerified} preview={feedbackPreview} />
-          <XCampaignCard address={profileAddress ?? undefined} isOwn={!!isOwnProfile} verified={!!isVerified} />
-        </>
+      {isOwnProfile && <DailyRewardsCard address={profileAddress as `0x${string}`} verified={!!isVerified} />}
+      {(isOwnProfile || feedbackPreview) && (
+        <FeedbackCard address={profileAddress ?? undefined} isOwn={!!isOwnProfile} verified={!!isVerified} preview={feedbackPreview} />
       )}
+      {isOwnProfile && <XCampaignCard address={profileAddress ?? undefined} isOwn={!!isOwnProfile} verified={!!isVerified} />}
 
       <ProfileRewards address={profileAddress} />
 

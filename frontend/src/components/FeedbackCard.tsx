@@ -99,7 +99,7 @@ export function FeedbackCardView({ status: given, submit, isOwn, verified, onSub
   preview?: boolean;
 }) {
   const [answers, setAnswers] = useState<Record<string, unknown>>({});
-  if (!isOwn) return null;
+  if (!isOwn && !preview) return null;
   const head = <h3 className="fb__title">Feedback</h3>;
   if (preview) return <FeedbackPreviewForm head={head} status={given ?? previewStatus()} answers={answers} setAnswers={setAnswers} />;
   const status = given;
@@ -182,7 +182,7 @@ function FeedbackPreviewForm({ head, status, answers, setAnswers }: {
 /** Stateful card for the profile: loads the campaign and sends the signed feedback. */
 export default function FeedbackCard({ address, isOwn, verified, preview = false }: { address: string | undefined; isOwn: boolean; verified: boolean; preview?: boolean }) {
   const { status, loading, submit, state } = useFeedback(isOwn ? address : undefined);
-  if (!isOwn) return null;
+  if (!isOwn && !preview) return null;
   if (!preview && loading && !status) return <section id="feedback" className="fb" aria-label="Feedback"><h3 className="fb__title">Feedback</h3><p className="fb__note">Loading…</p></section>;
   return <FeedbackCardView status={status} submit={state} isOwn={isOwn} verified={verified} onSubmit={(a) => void submit(a)} preview={preview} />;
 }

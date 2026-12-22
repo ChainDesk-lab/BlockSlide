@@ -10,15 +10,26 @@ import type { SubmitState } from "../hooks/useFeedback";
 const ADMIN = ADMIN_WALLETS[0];
 const PLAYER = "0x00000000000000000000000000000000000000ab";
 
-describe("who sees the preview", () => {
+describe("who sees the preview on production (admin-only)", () => {
   it("an admin with ?previewFeedback=1 does", () => {
-    expect(feedbackPreviewRequested("?previewFeedback=1", ADMIN)).toBe(true);
+    expect(feedbackPreviewRequested("?previewFeedback=1", ADMIN, false)).toBe(true);
   });
   it("anyone else, or the flag missing or different, does not", () => {
-    expect(feedbackPreviewRequested("?previewFeedback=1", PLAYER)).toBe(false);
-    expect(feedbackPreviewRequested("?previewFeedback=1", undefined)).toBe(false);
-    expect(feedbackPreviewRequested("", ADMIN)).toBe(false);
-    expect(feedbackPreviewRequested("?previewFeedback=0", ADMIN)).toBe(false);
+    expect(feedbackPreviewRequested("?previewFeedback=1", PLAYER, false)).toBe(false);
+    expect(feedbackPreviewRequested("?previewFeedback=1", undefined, false)).toBe(false);
+    expect(feedbackPreviewRequested("", ADMIN, false)).toBe(false);
+    expect(feedbackPreviewRequested("?previewFeedback=0", ADMIN, false)).toBe(false);
+  });
+});
+
+describe("who sees the preview on non-production builds (open to anyone)", () => {
+  it("any visitor with ?previewFeedback=1 does, signed in or not", () => {
+    expect(feedbackPreviewRequested("?previewFeedback=1", PLAYER, true)).toBe(true);
+    expect(feedbackPreviewRequested("?previewFeedback=1", undefined, true)).toBe(true);
+  });
+  it("the flag still has to be present and exactly 1", () => {
+    expect(feedbackPreviewRequested("", PLAYER, true)).toBe(false);
+    expect(feedbackPreviewRequested("?previewFeedback=0", PLAYER, true)).toBe(false);
   });
 });
 
@@ -41,8 +52,14 @@ describe("preview form", () => {
     expect(out).toMatch(/fb__send" disabled=""/);
   });
 
-  it("the preview is not shown to anyone but the owner", () => {
-    expect(html(true, false)).toBe("");
+  it("the preview renders for a visitor who is not the owner, since it only comes in when the gate allows it", () => {
+    const out = html(true, false);
+    expect(out).toContain("Preview: opens Wed 2:00 PM WAT");
+    expect(out).toMatch(/fb__send" disabled=""/);
+  });
+
+  it("without the preview flag, a visitor who is not the owner sees nothing", () => {
+    expect(html(false, false)).toBe("");
   });
 
   it("without the preview flag, a closed round shows the date and no form", () => {

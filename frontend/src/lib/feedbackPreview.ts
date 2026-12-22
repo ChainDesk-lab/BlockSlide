@@ -1,15 +1,25 @@
 /**
- * Admin-only preview of the feedback form, before the round opens. Shown on the admin's own profile
- * at /profile/<wallet>?previewFeedback=1. Nothing is sent and nothing is stored; other visitors see
- * no change.
+ * Preview of the feedback form, before the round opens: any profile page with ?previewFeedback=1
+ * (e.g. /profile/<wallet>?previewFeedback=1). Nothing is sent and nothing is stored. On non-production
+ * builds (NEXT_PUBLIC_FEEDBACK_PREVIEW_OPEN=1) anyone can see it; on production only admins can.
  */
 import { FEEDBACK_CAMPAIGN } from "../config/campaigns";
 import { isAdminWallet } from "../config/admins";
 import { maxPeople } from "./feedbackBounty";
 import type { FeedbackStatus } from "../hooks/useFeedback";
 
-export function feedbackPreviewRequested(search: string, viewer: string | null | undefined): boolean {
-  return isAdminWallet(viewer) && new URLSearchParams(search).get("previewFeedback") === "1";
+/** True on non-production builds, where the preview is open to any visitor. */
+export function previewOpenToAll(): boolean {
+  return process.env.NEXT_PUBLIC_FEEDBACK_PREVIEW_OPEN === "1";
+}
+
+export function feedbackPreviewRequested(
+  search: string,
+  viewer: string | null | undefined,
+  openToAll: boolean = previewOpenToAll(),
+): boolean {
+  if (new URLSearchParams(search).get("previewFeedback") !== "1") return false;
+  return openToAll || isAdminWallet(viewer);
 }
 
 /** "Preview: opens Wed 2:00 PM WAT", from the campaign start time, in West Africa Time. */
