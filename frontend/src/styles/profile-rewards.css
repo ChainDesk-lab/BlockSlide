@@ -1,0 +1,80 @@
+/* Rewards from BlockSlide on a profile (campaign payouts). Uses the stat-card surface tokens. */
+.profile-rewards {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 16px;
+  margin-top: 16px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow);
+}
+
+.profile-rewards__head {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.profile-rewards__icon {
+  color: var(--brand-400);
+  flex: none;
+}
+
+.profile-rewards__title {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-muted);
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+}
+
+.profile-rewards__total {
+  margin-left: auto;
+  font-weight: 600;
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+}
+
+.profile-rewards__list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.profile-rewards__row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 12px;
+  padding: 8px 0;
+  border-top: 1px solid var(--border);
+  font-size: 14px;
+  color: var(--text);
+}
+
+.profile-rewards__kind {
+  flex: 1 1 160px;
+  font-weight: 500;
+}
+
+.profile-rewards__amount {
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.profile-rewards__date {
+  font-size: 13px;
+  color: var(--text-muted);
+}
+
+.profile-rewards__link {
+  font-size: 13px;
+  color: var(--brand-400);
+  white-space: nowrap;
+}
