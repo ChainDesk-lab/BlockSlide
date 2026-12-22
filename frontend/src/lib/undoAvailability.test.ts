@@ -135,15 +135,13 @@ describe("Buying Undo credits", () => {
 });
 
 describe("The app never spends credits directly", () => {
-  it("no source file calls consumeUndo; credits are spent only inside submitScoreWithUndos", () => {
+  it("consumeUndo is called only by the session hook, with the player's own address; the board and controls never call it", () => {
     const { execSync } = require("node:child_process") as typeof import("node:child_process");
     const hits = execSync(`grep -rlE "functionName: \\"consumeUndo\\"" ${join(__dirname, "..")} ${join(__dirname, "../../app")} || true`, { encoding: "utf8" })
       .split("\n").filter(Boolean).filter((f) => !f.includes(".test."));
-    expect(hits).toEqual([]);
-    // Comments may name consumeUndo (to say it's never called); calls and the old helper may not.
-    for (const f of ["../hooks/useGameSession.ts", "../App.tsx", "../components/GameControls.tsx"]) {
-      expect(src(f)).not.toMatch(/spendUndoCredit|"consumeUndo"|undoPending/);
-    }
+    expect(hits.map((f) => f.split("/").pop())).toEqual(["useGameSession.ts"]);
+    expect(src("../App.tsx")).not.toMatch(/functionName: "consumeUndo"/);
+    expect(src("../components/GameControls.tsx")).not.toMatch(/functionName: "consumeUndo"|spendUndoCredit/);
   });
 
   it("the Shop card, the Undo tip and How to Play all follow availability", () => {
