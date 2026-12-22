@@ -47,33 +47,77 @@ describe("window", () => {
 });
 
 describe("answers", () => {
-  it("requires the required questions and trims the rest", () => {
-    const r = checkAnswers(C, { q1: "  Love the blocks and the calm pace  ", q2: "Faster loading on phones", q3: "" });
-    expect(r).toEqual({ ok: true, answers: { q1: "Love the blocks and the calm pace", q2: "Faster loading on phones" } });
+  const Q = C.questions;
+  const good = {
+    q1: "Friend or referral link", q2: "Every day", q3: ["Beating my high score"], q4: ["Nothing, I'm happy"],
+    q5: 5, q6: "Undo", q7: "This one is long enough to count", q8: 0,
+  };
+
+  it("accepts a complete set and stores each answer as a string", () => {
+    const r = checkAnswers(Q, { ...good, q3: ["Beating my high score", "The leaderboard"], q5: "5" });
+    expect(r).toEqual({ ok: true, answers: { ...good, q3: "Beating my high score | The leaderboard", q4: "Nothing, I'm happy", q5: "5", q8: "0" } });
   });
 
-  it("names the first missing required answer", () => {
-    const r = checkAnswers(C, { q1: "Love the blocks and the calm pace" });
+  it("the optional question may be left out, and a blank one is dropped", () => {
+    expect(checkAnswers(Q, { ...good, q9: "" }).ok).toBe(true);
+    expect(checkAnswers(Q, good).ok).toBe(true);
+  });
+
+  it("a missing required answer is named", () => {
+    const r = checkAnswers(Q, { ...good, q6: undefined });
     expect(r.ok).toBe(false);
-    if (!r.ok) expect(r.error).toContain("What is the first thing");
+    if (!r.ok) expect(r.error).toContain("Which feature");
   });
 
-  it("rejects over-long answers and drops unknown keys", () => {
-    expect(checkAnswers(C, { q1: "a".repeat(501), q2: "b".repeat(30) }).ok).toBe(false);
-    const r = checkAnswers(C, { q1: "a".repeat(25), q2: "b".repeat(25), admin: "yes" });
-    expect(r).toEqual({ ok: true, answers: { q1: "a".repeat(25), q2: "b".repeat(25) } });
+  it("single choice must be one of the options", () => {
+    expect(checkAnswers(Q, { ...good, q1: "A TV advert" }).ok).toBe(false);
   });
 
-  it("needs at least 20 characters for every answer given", () => {
-    const short = checkAnswers(C, { q1: "Too short", q2: "This one is long enough to count" });
-    expect(short.ok).toBe(false);
-    if (!short.ok) expect(short.error).toContain("at least 20 characters");
-    expect(checkAnswers(C, { q1: "This one is long enough to count", q2: "This one is long enough to count", q3: "meh" }).ok).toBe(false);
-    expect(checkAnswers(C, { q1: "This one is long enough to count", q2: "This one is long enough to count", q3: "" }).ok).toBe(true);
+  it("multi choice: at most the max, from the options, each once", () => {
+    expect(checkAnswers(Q, { ...good, q3: ["Undo", "The leaderboard", "Keeping my streak", "Pip and the celebrations"] }).ok).toBe(false);
+    expect(checkAnswers(Q, { ...good, q4: ["Gas or wallet problems", "Gas or wallet problems"] }).ok).toBe(false);
+    expect(checkAnswers(Q, { ...good, q4: ["Made up"] }).ok).toBe(false);
+    expect(checkAnswers(Q, { ...good, q3: [] }).ok).toBe(false);
+  });
+
+  it("scale: an integer inside its range", () => {
+    expect(checkAnswers(Q, { ...good, q5: 6 }).ok).toBe(false);
+    expect(checkAnswers(Q, { ...good, q5: 0 }).ok).toBe(false);
+    expect(checkAnswers(Q, { ...good, q8: 10 }).ok).toBe(true);
+    expect(checkAnswers(Q, { ...good, q8: 2.5 }).ok).toBe(false);
+  });
+
+  it("the required text answer is at least 20 characters and at most 500", () => {
+    expect(checkAnswers(Q, { ...good, q7: "Too short" }).ok).toBe(false);
+    expect(checkAnswers(Q, { ...good, q7: "a".repeat(501) }).ok).toBe(false);
+    expect(checkAnswers(Q, { ...good, q7: "  padded to twenty chars  " }).ok).toBe(true);
+  });
+
+  it("an optional text answer, if given, follows the same length rule", () => {
+    expect(checkAnswers(Q, { ...good, q9: "meh" }).ok).toBe(false);
+    expect(checkAnswers(Q, { ...good, q9: "Long enough to count as an answer" }).ok).toBe(true);
   });
 
   it("rejects a non-object body", () => {
-    expect(checkAnswers(C, null).ok).toBe(false);
-    expect(checkAnswers(C, ["q1"]).ok).toBe(false);
+    expect(checkAnswers(Q, null).ok).toBe(false);
+    expect(checkAnswers(Q, ["q1"]).ok).toBe(false);
   });
 });
+
+describe("question set", () => {
+  it("nine questions, q1 to q9, only q9 optional", () => {
+    expect(C.questions.map((q) => q.id)).toEqual(["q1", "q2", "q3", "q4", "q5", "q6", "q7", "q8", "q9"]);
+    expect(C.questions.filter((q) => !q.required).map((q) => q.id)).toEqual(["q9"]);
+  });
+  it("every choice question has options and a sensible limit", () => {
+    for (const q of C.questions) {
+      if (q.kind === "single" || q.kind === "multi") {
+        expect(q.options.length).toBeGreaterThan(1);
+        expect(new Set(q.options).size).toBe(q.options.length);
+      }
+      if (q.kind === "multi") expect(q.max).toBeGreaterThan(0);
+      if (q.kind === "multi") expect(q.max).toBeLessThanOrEqual(q.options.length);
+    }
+  });
+});
+

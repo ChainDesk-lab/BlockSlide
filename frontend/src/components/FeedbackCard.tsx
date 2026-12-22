@@ -3,7 +3,82 @@
 import { useState } from "react";
 import { useFeedback, type FeedbackStatus, type SubmitState } from "../hooks/useFeedback";
 import { endsCopy, opensCopy } from "../lib/campaignCopy";
-import { MIN_ANSWER_CHARS } from "../lib/feedbackBounty";
+import { checkAnswers } from "../lib/feedbackBounty";
+import type { FeedbackQuestion } from "../config/campaigns";
+
+/** One question, drawn for its kind: text, one choice, several choices, or a number scale. */
+function QuestionField({ q, value, onChange }: { q: FeedbackQuestion; value: unknown; onChange: (v: unknown) => void }) {
+  const name = `fb-${q.id}`;
+  if (q.kind === "text") {
+    return (
+      <label className="fb__field">
+        <span className="fb__label">{q.label}</span>
+        <textarea
+          className="fb__input"
+          rows={2}
+          maxLength={q.maxLength}
+          required={q.required}
+          value={typeof value === "string" ? value : ""}
+          onChange={(e) => onChange(e.target.value)}
+        />
+        <span className="fb__hint">At least {q.minLength} characters{q.required ? "" : " if you answer"}.</span>
+      </label>
+    );
+  }
+  if (q.kind === "single") {
+    return (
+      <fieldset className="fb__field fb__choices">
+        <legend className="fb__label">{q.label}</legend>
+        {q.options.map((o) => (
+          <label key={o} className="fb__choice">
+            <input type="radio" name={name} value={o} checked={value === o} required={q.required} onChange={() => onChange(o)} />
+            <span>{o}</span>
+          </label>
+        ))}
+      </fieldset>
+    );
+  }
+  if (q.kind === "multi") {
+    const picked = Array.isArray(value) ? (value as string[]) : [];
+    return (
+      <fieldset className="fb__field fb__choices">
+        <legend className="fb__label">{q.label}</legend>
+        {q.options.map((o) => {
+          const on = picked.includes(o);
+          const full = !on && picked.length >= q.max;
+          return (
+            <label key={o} className="fb__choice">
+              <input
+                type="checkbox"
+                value={o}
+                checked={on}
+                disabled={full}
+                onChange={() => onChange(on ? picked.filter((x) => x !== o) : [...picked, o])}
+              />
+              <span>{o}</span>
+            </label>
+          );
+        })}
+        <span className="fb__hint">Pick up to {q.max}{picked.length ? ` (${picked.length} picked)` : ""}.</span>
+      </fieldset>
+    );
+  }
+  const steps = Array.from({ length: q.max - q.min + 1 }, (_, i) => q.min + i);
+  return (
+    <fieldset className="fb__field fb__choices">
+      <legend className="fb__label">{q.label}</legend>
+      <div className="fb__scale">
+        {steps.map((n) => (
+          <label key={n} className="fb__scale-step">
+            <input type="radio" name={name} value={n} checked={value === n} required={q.required} onChange={() => onChange(n)} />
+            <span>{n}</span>
+          </label>
+        ))}
+      </div>
+      {(q.lowLabel || q.highLabel) && <span className="fb__hint">{q.lowLabel ?? ""}{q.lowLabel && q.highLabel ? " to " : ""}{q.highLabel ?? ""}</span>}
+    </fieldset>
+  );
+}
 
 /** Pure view: every state the profile card can show. */
 export function FeedbackCardView({ status, submit, isOwn, verified, onSubmit }: {
@@ -11,9 +86,9 @@ export function FeedbackCardView({ status, submit, isOwn, verified, onSubmit }: 
   submit: SubmitState;
   isOwn: boolean;
   verified: boolean;
-  onSubmit: (answers: Record<string, string>) => void;
+  onSubmit: (answers: Record<string, unknown>) => void;
 }) {
-  const [answers, setAnswers] = useState<Record<string, string>>({});
+  const [answers, setAnswers] = useState<Record<string, unknown>>({});
   if (!isOwn) return null;
   const head = <h3 className="fb__title">Feedback</h3>;
   if (!status) return <section id="feedback" className="fb" aria-label="Feedback">{head}<p className="fb__note">Loading…</p></section>;
@@ -53,7 +128,7 @@ export function FeedbackCardView({ status, submit, isOwn, verified, onSubmit }: 
   const poolDone = status.rewardsLeft === 0;
   const sending = submit.status === "sending";
   const questions = status.questions;
-  const canSend = questions.every((q) => !q.required || (answers[q.id] ?? "").trim().length >= MIN_ANSWER_CHARS) && !sending;
+  const canSend = checkAnswers(questions, answers).ok && !sending;
   return (
     <section id="feedback" className="fb" aria-label="Feedback">
       {head}
@@ -62,18 +137,7 @@ export function FeedbackCardView({ status, submit, isOwn, verified, onSubmit }: 
       </p>
       <form className="fb__form" onSubmit={(e) => { e.preventDefault(); if (canSend) onSubmit(answers); }}>
         {questions.map((q) => (
-          <label key={q.id} className="fb__field">
-            <span className="fb__label">{q.label}</span>
-            <textarea
-              className="fb__input"
-              rows={2}
-              maxLength={q.maxLength}
-              required={q.required}
-              value={answers[q.id] ?? ""}
-              onChange={(e) => setAnswers((a) => ({ ...a, [q.id]: e.target.value }))}
-            />
-            <span className="fb__hint">At least {MIN_ANSWER_CHARS} characters{q.required ? "" : " if you answer"}.</span>
-          </label>
+          <QuestionField key={q.id} q={q} value={answers[q.id]} onChange={(v) => setAnswers((a) => ({ ...a, [q.id]: v }))} />
         ))}
         {submit.status === "error" && <p className="fb__error" role="alert">{submit.message}</p>}
         <button type="submit" className="btn btn--primary fb__send" disabled={!canSend}>{sending ? "Sending…" : "Send feedback"}</button>

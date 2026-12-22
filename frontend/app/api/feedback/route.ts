@@ -81,7 +81,7 @@ async function POST_impl(request: NextRequest) {
   if (!valid) return json({ error: "bad signature" }, 401);
   if (!feedbackOpen(FEEDBACK_CAMPAIGN, now)) return json({ error: "closed", message: "Feedback isn't open right now." }, 403);
 
-  const checked = checkAnswers(FEEDBACK_CAMPAIGN, body.answers);
+  const checked = checkAnswers(FEEDBACK_CAMPAIGN.questions, body.answers);
   if (!checked.ok) return json({ error: "invalid answers", message: checked.error }, 400);
 
   const verified = (await getVerifications([address]))[address];

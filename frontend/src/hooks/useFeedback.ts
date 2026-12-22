@@ -3,7 +3,9 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useSigner } from "./useSigner";
 import { feedbackMessage } from "../lib/feedbackBounty";
 
-export interface FeedbackQuestionView { id: string; label: string; maxLength: number; required: boolean }
+import type { FeedbackQuestion } from "../config/campaigns";
+
+export type FeedbackQuestionView = FeedbackQuestion;
 
 export interface FeedbackStatus {
   open: boolean;
@@ -28,7 +30,7 @@ export type SubmitState =
 const STATUS_KEY = "feedback-status";
 
 /** Campaign state for a wallet, and submit (the wallet signs the request, so the server knows who sent it). */
-export function useFeedback(address: string | undefined): { status: FeedbackStatus | null; loading: boolean; submit: (answers: Record<string, string>) => Promise<SubmitState>; state: SubmitState } {
+export function useFeedback(address: string | undefined): { status: FeedbackStatus | null; loading: boolean; submit: (answers: Record<string, unknown>) => Promise<SubmitState>; state: SubmitState } {
   const { signer } = useSigner();
   const queryClient = useQueryClient();
   const [state, setState] = useState<SubmitState>({ status: "idle" });
@@ -42,7 +44,7 @@ export function useFeedback(address: string | undefined): { status: FeedbackStat
     staleTime: 15_000,
   });
 
-  const submit = useCallback(async (answers: Record<string, string>): Promise<SubmitState> => {
+  const submit = useCallback(async (answers: Record<string, unknown>): Promise<SubmitState> => {
     if (!address || !signer?.account) {
       const s: SubmitState = { status: "error", message: "Your wallet isn't ready yet. Try again in a moment." };
       setState(s);
