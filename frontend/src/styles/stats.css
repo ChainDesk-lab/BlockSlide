@@ -316,3 +316,14 @@ html.light-mode .stats { --viz-2: #1baf7a; --viz-3: #f47230; --viz-grid: rgba(31
   .stats2__tile-value { margin: 6px 0 2px; }
   .stats-chart { --axis-w: 30px; }
 }
+
+/* Onchain transactions panel */
+.stats-onchain { margin-top: 28px; }
+.stats-onchain .section-title { display: inline-flex; align-items: center; gap: 8px; }
+.stats-onchain__goal { margin: 14px 0 18px; padding: 16px 20px; background: var(--surface, #fff); border: 1px solid var(--border, #e5e7eb); border-radius: 12px; }
+.stats-onchain__goal-row { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; flex-wrap: wrap; margin: 0 0 10px; }
+.stats-onchain__goal-row .kicker { margin: 0; }
+.stats-onchain__goal-value { margin: 0; font-weight: 700; font-variant-numeric: tabular-nums; }
+.stats-onchain__bar { height: 10px; border-radius: 999px; background: var(--viz-grid, #e5e7eb); overflow: hidden; }
+.stats-onchain__bar span { display: block; height: 100%; background: var(--viz-1, #2563eb); border-radius: 999px; }
+.stats-onchain__status { margin: 12px 0 0; font-size: 0.84rem; line-height: 1.5; color: var(--text-muted, #6b7280); }
