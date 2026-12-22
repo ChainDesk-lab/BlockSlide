@@ -5,10 +5,8 @@ import {
   generateSeed,
   initGame,
 } from "../lib/gameLogic";
-import { canUndoFrom, countedRng, moveWithUndo, undoTo, type CountedRng, type UndoSnapshot } from "../lib/undoHistory";
-
-/** The board and PRNG position after `moveCount` moves, kept in memory for Rewind. */
-interface Checkpoint { state: GameState; rngCalls: number }
+import { canUndoFrom, countedRng, undoTo, type CountedRng, type UndoSnapshot } from "../lib/undoHistory";
+import { fromSavedRun, playMove, rewindRun, startCheckpoints, toSavedRun, type Checkpoints, type SavedRun } from "../lib/runSession";
 import { getUserStorage, setUserStorage, removeUserStorage } from "../lib/unifiedStorage";
 import { UNDO_ENABLED } from "../lib/constants";
 
@@ -17,17 +15,6 @@ const STORAGE_KEY = "game_state";
 /** Drops the stored copy of this wallet's game without touching the board (used once a save is confirmed). */
 export function forgetPersistedGame(address: string): void {
   removeUserStorage(address, STORAGE_KEY);
-}
-
-interface PersistedGame {
-  seed: string;
-  state: GameState;
-  /** Undo credits used this game, still to be settled at submit. */
-  undosUsed?: number;
-  /** The wallet's on-chain best when this game started; null if it wasn't read. */
-  bestAtStart?: number | null;
-  /** Rewind checkpoints, by move count (see Checkpoint). Missing in saves from before Rewind. */
-  checkpoints?: Array<[number, Checkpoint]>;
 }
 
 export function useGame(
@@ -41,7 +28,7 @@ export function useGame(
   // Counted PRNG (lib/undoHistory.ts) so an undo can rewind it exactly.
   const rngRef = useRef<CountedRng | null>(null);
   // One checkpoint per move count (key = moveCount), in memory only. A restored run has none before the reload.
-  const checkpointsRef = useRef<Map<number, Checkpoint>>(new Map());
+  const checkpointsRef = useRef<Checkpoints>(new Map());
   // Latest state, read synchronously by moves so the RNG is drawn once per
   // move (never inside a React state updater, which can run twice).
   const stateRef = useRef<GameState | null>(null);
@@ -80,33 +67,17 @@ export function useGame(
         setIsInitialized(true);
         return;
       }
-      const saved: PersistedGame = JSON.parse(raw);
-      // Re-init RNG from seed and fast-forward to saved moveCount
-      const rng = countedRng(saved.seed);
-      // Replay moves is complex; instead we just restore the board state directly
-      // and re-create the RNG at its current position by replaying dummy moves.
-      // Simpler: store the RNG state indirectly by re-seeding and skipping.
-      // For now, restore the board state and create a fresh RNG — tile spawning
-      // will differ from the original sequence from this point, but the committed
-      // seed still locks in the game's starting conditions.
-      rngRef.current = rng;
-      setSeed(saved.seed);
-      const restored: GameState = {
-        ...saved.state,
-        newTiles:     [],
-        mergedTiles:  [],
-        // Guard fields added after old saves were written
-        currentCombo: saved.state.currentCombo ?? 0,
-        maxCombo:     saved.state.maxCombo     ?? 0,
-      };
-      stateRef.current = restored;
-      // Checkpoints from before the reload keep the RNG position they were taken at, so a Rewind to one is exact.
-      checkpointsRef.current = new Map(saved.checkpoints ?? []);
-      setState(restored);
-      setRestoredRun(!!(restored.over || restored.won));
-      setBestAtStart(saved.bestAtStart ?? null);
+      const run = fromSavedRun(JSON.parse(raw) as SavedRun);
+      // The PRNG and the checkpoints are restored at their saved positions, so Rewind stays exact after a reload.
+      rngRef.current = run.rng;
+      setSeed(run.seed);
+      stateRef.current = run.state;
+      checkpointsRef.current = run.checkpoints;
+      setState(run.state);
+      setRestoredRun(!!(run.state.over || run.state.won));
+      setBestAtStart(run.bestAtStart);
       setSnapshot(null);
-      setUndosUsed(saved.undosUsed ?? 0);
+      setUndosUsed(run.undosUsed);
     } catch {
       // corrupt storage — ignore
     } finally {
@@ -117,7 +88,7 @@ export function useGame(
   // Persist game state whenever it changes
   useEffect(() => {
     if (!address || !state || !seed) return;
-    const data: PersistedGame = { seed, state, undosUsed, bestAtStart, checkpoints: [...checkpointsRef.current.entries()] };
+    const data = toSavedRun({ seed, state, undosUsed, bestAtStart, rngCalls: rngRef.current?.calls() ?? 0, checkpoints: checkpointsRef.current });
     setUserStorage(address, STORAGE_KEY, JSON.stringify(data));
   }, [address, state, seed, undosUsed, bestAtStart]);
 
@@ -128,7 +99,7 @@ export function useGame(
     rngRef.current = countedRng(s);
     setSeed(s);
     stateRef.current = initial;
-    checkpointsRef.current = new Map([[initial.moveCount, { state: initial, rngCalls: 0 }]]);
+    checkpointsRef.current = startCheckpoints(initial);
     setState(initial);
     setSnapshot(null);
     setUndosUsed(0);
@@ -162,13 +133,10 @@ export function useGame(
     const prev = stateRef.current;
     if (!counted || !prev || prev.over || prev.won || movesLockedRef.current) return;
     setLastDirection(dir);
-    const { next, snapshot } = moveWithUndo(prev, dir, counted);
+    const { next, snapshot } = playMove(prev, dir, counted, checkpointsRef.current);
     stateRef.current = next;
     setState(next);
-    if (snapshot) {
-      setSnapshot(snapshot);
-      checkpointsRef.current.set(next.moveCount, { state: next, rngCalls: counted.calls() });
-    }
+    if (snapshot) setSnapshot(snapshot);
   }, []);
 
   /**
@@ -200,11 +168,11 @@ export function useGame(
    * Returns false when there is no checkpoint for that move count (for example, before a reload).
    */
   const rewindTo = useCallback((target: number): boolean => {
-    const cp = checkpointsRef.current.get(target);
-    if (!seed || !cp) return false;
-    for (const k of [...checkpointsRef.current.keys()]) if (k > target) checkpointsRef.current.delete(k);
-    rngRef.current = countedRng(seed, cp.rngCalls);
-    const restored: GameState = { ...cp.state, newTiles: [], mergedTiles: [] };
+    if (!seed) return false;
+    const back = rewindRun(seed, checkpointsRef.current, target);
+    if (!back) return false;
+    rngRef.current = back.rng;
+    const restored = back.state;
     stateRef.current = restored;
     undoSnapshotRef.current = null;
     setState(restored);
