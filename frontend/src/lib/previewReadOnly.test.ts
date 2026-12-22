@@ -17,6 +17,7 @@ import {
 import { showPreviewBanner } from "./previewBanner";
 import { previewWritesGuard } from "../../app/api/_lib/previewGuard";
 import { addCampaignPayout } from "./campaignPayoutStore";
+import { checkCampaignPayouts } from "./ledger/payouts";
 import { claimEntry, claimPost, releasePost, saveEntry } from "./xCampaignStore";
 import { createAdminSession } from "./adminSession";
 import { saveNewChallenge, setScanCursor, claimSignature, cacheGame } from "./challengeStore";
@@ -253,6 +254,35 @@ describe("write paths refuse in a Preview (store functions, the real code)", () 
     expect((await createLedgerIfMissing(guarded)).status).toBe("unavailable");
     await expect(addHashEntry(guarded, "ledger:v1:referrals", "1:0", { player: "0x1" } as never)).rejects.toBeInstanceOf(PreviewReadOnlyError);
     expect(sent).toEqual([]);
+  });
+});
+
+describe("payout and rewards code (from #138 and #139)", () => {
+  beforeEach(() => setEnv("preview"));
+
+  it("the campaign payout check refuses to record its result (so nothing is written to the Preview's store)", async () => {
+    const paid = payout({ status: "paid", txHash: "0x" + "ab".repeat(32), paidAt: 5 });
+    const sent: string[] = [];
+    const raw = {
+      hGetAll: vi.fn(async () => ({ [paid.id]: JSON.stringify(paid) })),
+      hSet: vi.fn(async (..._a: unknown[]) => { sent.push("hSet"); return 1; }),
+      hSetNX: vi.fn(async (..._a: unknown[]) => { sent.push("hSetNX"); return true; }),
+    };
+    const guarded = guardRedisClient(raw as object, false) as never;
+    // No chain clients: the transaction is not found, so the check records that, and that write is refused.
+    await expect(checkCampaignPayouts(guarded, [], Date.now() + 60_000)).rejects.toBeInstanceOf(PreviewReadOnlyError);
+    expect(sent).toEqual([]);
+  });
+
+  it("the public rewards route only reads: it has no write call", () => {
+    const src = read("app/api/profile/rewards/route.ts");
+    expect(src).not.toMatch(/\.(set|setEx|hSet|hSetNX|hDel|del|incr|expire|zAdd|multi)\(/);
+    expect(src).toMatch(/listCampaignPayouts/);
+  });
+
+  it("the ledger refresh (cron and page) takes its lock first, so a Preview never starts a payout check", () => {
+    expect(read("app/api/ledger/refresh/route.ts")).toMatch(/acquireLedgerLock\(redis, 90\)/);
+    expect(read("app/api/ledger/route.ts")).toMatch(/acquireLedgerLock\(redis, 60\)/);
   });
 });
 
