@@ -6,6 +6,7 @@ import { useShop } from "../hooks/useShop";
 import { useContractAddress } from "../hooks/useContractData";
 import { ShopIcon } from "./ShopIcon";
 import Notice from "./Notice";
+import { HOLIDAY_SALE_ENABLED, HOLIDAY_SALE_NOTE, HOLIDAY_SALE_TITLE } from "../lib/holidaySale";
 import ShopCard, { CoinMark, type ShopArt, type ShopBadge } from "./ShopCard";
 import { COSMETICS_CATALOG } from "../lib/avatarSystem";
 import { GAME2048_V6_FUNCTIONS } from "../lib/abiV6";
@@ -179,6 +180,12 @@ export default function Shop() {
           <span>{formatG(gdBalance)}</span>
         </div>
       </header>
+
+      {HOLIDAY_SALE_ENABLED && (
+        <Notice tone="success" className="shop2__sale" title={HOLIDAY_SALE_TITLE} role="status">
+          {HOLIDAY_SALE_NOTE}
+        </Notice>
+      )}
 
       <div className="shop2__bar">
         <div className="seg-tabs" role="tablist" aria-label="Shop category">
