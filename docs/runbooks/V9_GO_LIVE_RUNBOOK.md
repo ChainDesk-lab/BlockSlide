@@ -1,0 +1,73 @@
+# V9 go-live runbook (Undo consumeUndo fix + XP to G$ conversion)
+
+Design: `docs/design/XP_CONVERSION.md` (read its V9 note first). Target: Safe batch files ready by **2 Jan 2027**;
+the 4-week trial starts at launch. The user signs and sends every mainnet transaction. Nothing here sends one.
+
+## Fixed facts (checked 21 Dec 2026)
+
+| Item | Value |
+|---|---|
+| Proxy (Game2048, UUPS) | `0xD551317265B9c4D1D453d399D8b8fa0b98D8ceB6` |
+| Live implementation (V8) | `0x7a28DA31DedC9e3590E644a34BD7935Ed7a50c84`, from master `6e437412` (#119); the rollback target |
+| Owner (Safe, 2 of 3) | `0x53C12c3F238F41a57282579aC659A1741375C773` |
+| G$ | `0x62B8B11039FcfE5aB0C56E502b1C372A3d2a9c7A` |
+| Identity (`getWhitelistedRoot` present) | `0xC361A6E67822a0EDc17D899227dd9FC50BD62F42` |
+| UBIScheme (constructor `ubiRecipient`) | `0x43d72Ff17701B2DA814620735C39C620Ce0ea4A1` |
+| Storage | V8 ends at slot 67; V9 appends 68–76 |
+| Runtime size | 24,575 bytes of the 24,576-byte limit (one byte of headroom) |
+| Approved trial (decision 1, option B) | pool 10,000 G$ a week, ceiling 0.04 G$ per XP, minimum 1,000 XP, cap 50,000 XP a week |
+
+## 1. Build and checks (nobody signs)
+
+```
+npx hardhat build --build-profile production
+npx hardhat test --build-profile production            # 224 passing, 0 failing; 3 fork tests skip without CELO_RPC_URL
+npx hardhat run --build-profile production scripts/checks/check-storage-layout.ts   # 56/56, against the live bytecode
+CELO_RPC_URL=https://forno.celo.org forge test --match-path contracts/Game2048V9Fork.t.sol -vv   # 5 fork tests
+```
+
+Record the runtime keccak of the build (for the go-live record): the storage check prints it for the baseline, and the
+upgrade script prints it for the deployed implementation.
+
+## 2. Deploy the implementation (the user; any wallet, gets no rights)
+
+Deploy `Game2048` from the production build with constructor argument `ubiRecipient = 0x43d72Ff17701B2DA814620735C39C620Ce0ea4A1`, the same as the
+live V8 implementation. Record the address.
+
+## 3. Upgrade batch (the Safe: 2 sign, 1 executes)
+
+```
+ACTION=upgrade IMPL=<deployed V9 address> npx hardhat run --build-profile production scripts/release/make-v9-safe-batch.ts
+```
+
+The script refuses unless the proxy still runs V8, the deployed code is this build (metadata and immutables
+excluded), `ubiRecipient()` is the UBIScheme, and `IMPLEMENTATION_VERSION()` is 9. The file is
+`release/safe/v9-upgrade-<IMPL>.json`: upgradeToAndCall(IMPL, 0x), no initializer. Conversion stays off.
+
+**Read-only checks after the upgrade:** the implementation slot equals IMPL; owner is the Safe; `weeklyPool()` = 0;
+`weeklyCapXp()` = 0; `conversionReserved()` = 0; `consumeUndo(other)` reverts `NotPlayer`; a sampled player's `xp`,
+`bestScore`, `streakCount`, `undoCredits` are unchanged.
+
+## 4. Parameters batch (after the upgrade, before anyone converts)
+
+```
+ACTION=params EXPECT_IMPL=<deployed V9 address> npx hardhat run --build-profile production scripts/release/make-v9-safe-batch.ts
+```
+
+Sets `setConversionParams(10,000 G$, 0.04 G$/XP, 1,000 XP, 50,000 XP)`. Before any conversion, confirm
+`freeTreasury()` is at least 10,000 G$; the first conversion reverts `PoolNotFunded` otherwise.
+
+## 5. Stop and rollback
+
+- **Stop conversions** (keeps claims working): `ACTION=stop EXPECT_IMPL=<deployed V9 address>` (cap 0). Immediate.
+- **Pause new weeks:** `ACTION=pool-off EXPECT_IMPL=<deployed V9 address>` (pool 0).
+- **Rollback the code** (only for a bug in V9): `ACTION=rollback-upgrade` (back to V8, `0x7a28…0c84`).
+  Once conversions have happened, set the cap to 0 first: V8 code would let milestone and daily rewards spend reserved
+  G$, so the first response is to stop, not to roll back. Storage persists, so upgrading again restores every balance.
+
+## 6. Not in this batch set
+
+- **The "Convert XP" profile card** (follow-up PR; hidden while `weeklyPool` is 0).
+- **Undo in the app:** `feat/undo-step` (e608f7e4) calls `consumeUndo(player)` per undo from the player's wallet. Its
+  frontend is not yet ported onto current master, so until it ships, undo credits are spent by no screen.
+- **Treasury alert:** ported in this branch (`/api/treasury`, `/api/treasury/check`, hourly; `TREASURY_ALERT_G`, default 20,000).
