@@ -13,8 +13,14 @@ export interface Amounts {
   referrals: bigint;
   /** Daily rewards paid (V7 at play, V8 on claim). */
   daily: bigint;
-  /** rewards + prizes + referrals + daily */
+  /** rewards + prizes + referrals + daily: what players earned from the game. */
   earned: bigint;
+  /** Feedback bounty and X campaign payouts, matched to their transactions. Not earned. */
+  campaigns: bigint;
+  /** Campus ambassador payouts, matched to their transactions. Not earned. */
+  campus: bigint;
+  /** earned + campaigns + campus: everything the team paid out. */
+  distributed: bigint;
   spent: bigint;
   withdrawn: bigint;
   /** The 5% UBI contribution (not part of earned, spent or withdrawn). */
@@ -28,15 +34,17 @@ export interface PlayerAmounts extends Amounts {
   lastBlock: number;
 }
 
-export const zeroAmounts = (): Amounts => ({ rewards: 0n, prizes: 0n, referrals: 0n, daily: 0n, earned: 0n, spent: 0n, withdrawn: 0n, ubi: 0n });
+export const zeroAmounts = (): Amounts => ({ rewards: 0n, prizes: 0n, referrals: 0n, daily: 0n, earned: 0n, campaigns: 0n, campus: 0n, distributed: 0n, spent: 0n, withdrawn: 0n, ubi: 0n });
 
 function add(a: Amounts, e: LedgerEntry) {
   const wei = BigInt(e.wei);
   switch (e.kind) {
-    case "reward": a.rewards += wei; a.earned += wei; break;
-    case "prize": a.prizes += wei; a.earned += wei; break;
-    case "referral": a.referrals += wei; a.earned += wei; break;
-    case "daily": a.daily += wei; a.earned += wei; break;
+    case "reward": a.rewards += wei; a.earned += wei; a.distributed += wei; break;
+    case "prize": a.prizes += wei; a.earned += wei; a.distributed += wei; break;
+    case "referral": a.referrals += wei; a.earned += wei; a.distributed += wei; break;
+    case "daily": a.daily += wei; a.earned += wei; a.distributed += wei; break;
+    case "campaign": a.campaigns += wei; a.distributed += wei; break;
+    case "campus": a.campus += wei; a.distributed += wei; break;
     case "spent": a.spent += wei; break;
     case "withdrawn": a.withdrawn += wei; break;
     case "ubi": a.ubi += wei; break;
@@ -73,7 +81,9 @@ export function totals(entries: Iterable<LedgerEntry>, excluded: ReadonlySet<str
   return { ...t, players: players.size };
 }
 
-export interface WeekRow { week: string; earned: bigint; spent: bigint; withdrawn: bigint; ubi: bigint }
+export interface WeekRow { week: string; earned: bigint; campaigns: bigint; campus: bigint; spent: bigint; withdrawn: bigint; ubi: bigint }
+
+const emptyWeek = (w: number): WeekRow => ({ week: weekIndexToISO(w), earned: 0n, campaigns: 0n, campus: 0n, spent: 0n, withdrawn: 0n, ubi: 0n });
 
 /**
  * Earned, spent and withdrawn per ISO week (Monday 00:00 UTC), team wallets left out, from the first
@@ -86,18 +96,20 @@ export function weekly(entries: Iterable<LedgerEntry>, excluded: ReadonlySet<str
     if (excluded.has(e.player)) continue;
     const w = weekIndexOf(blockToUnix(e.block));
     first = Math.min(first, w);
-    const row = rows.get(w) ?? { week: weekIndexToISO(w), earned: 0n, spent: 0n, withdrawn: 0n, ubi: 0n };
+    const row = rows.get(w) ?? emptyWeek(w);
     const wei = BigInt(e.wei);
     if (e.kind === "spent") row.spent += wei;
     else if (e.kind === "withdrawn") row.withdrawn += wei;
     else if (e.kind === "ubi") row.ubi += wei;
+    else if (e.kind === "campaign") row.campaigns += wei;
+    else if (e.kind === "campus") row.campus += wei;
     else row.earned += wei;
     rows.set(w, row);
   }
   if (first === Infinity) return [];
   const last = Math.max(weekIndexOf(blockToUnix(headBlock)), first);
   const out: WeekRow[] = [];
-  for (let w = Math.max(first, BASE_WEEK); w <= last; w++) out.push(rows.get(w) ?? { week: weekIndexToISO(w), earned: 0n, spent: 0n, withdrawn: 0n, ubi: 0n });
+  for (let w = Math.max(first, BASE_WEEK); w <= last; w++) out.push(rows.get(w) ?? emptyWeek(w));
   return out;
 }
 

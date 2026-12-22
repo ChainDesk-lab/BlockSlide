@@ -24,6 +24,10 @@ export const REFERRAL_ENTRIES = "ledger:v1:referrals";
 export const REFERRAL_CHECKED = "ledger:v1:referral-tx";
 export const WITHDRAWALS = "ledger:v1:withdrawals";
 export const WITHDRAWALS_PENDING = "ledger:v1:withdrawals:pending";
+/** Campaign and campus payouts matched to their transactions, keyed by block:logIndex. */
+export const PAYOUT_ENTRIES = "ledger:v1:payouts";
+/** Per payout id: how its transaction was last checked. */
+export const PAYOUT_CHECKED = "ledger:v1:payout-tx";
 
 export type Redis = NonNullable<Awaited<ReturnType<typeof getClient>>>;
 export { getClient };
@@ -110,8 +114,12 @@ export async function addHashEntry(client: Redis, key: string, field: string, en
   return client.hSetNX(key, field, JSON.stringify(entry));
 }
 
-/** The referral and withdrawal entries, read together (the chain-read ones are in the state). */
-export async function sideEntries(client: Redis): Promise<{ referrals: Array<[string, LedgerEntry]>; withdrawals: Array<[string, LedgerEntry]> }> {
-  const [referrals, withdrawals] = await Promise.all([hashEntries(client, REFERRAL_ENTRIES), hashEntries(client, WITHDRAWALS)]);
-  return { referrals, withdrawals };
+/** The referral, withdrawal and campaign payout entries, read together (the chain-read ones are in the state). */
+export async function sideEntries(client: Redis): Promise<{
+  referrals: Array<[string, LedgerEntry]>; withdrawals: Array<[string, LedgerEntry]>; payouts: Array<[string, LedgerEntry]>;
+}> {
+  const [referrals, withdrawals, payouts] = await Promise.all([
+    hashEntries(client, REFERRAL_ENTRIES), hashEntries(client, WITHDRAWALS), hashEntries(client, PAYOUT_ENTRIES),
+  ]);
+  return { referrals, withdrawals, payouts };
 }

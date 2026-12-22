@@ -8,6 +8,7 @@
  *    up, leftover time re-reads old history a few chunks at a time (the sweep).
  * 3. Send G$ withdrawals still pending confirmation.
  */
+import { checkCampaignPayouts } from "./payouts";
 import { checkReferralPayouts } from "./referrals";
 import { backfillNewKinds, defaultScanOptions, headBlock, scanForward, sweep, type ScanResult } from "./scan";
 import type { LedgerState } from "./state";
@@ -19,7 +20,7 @@ export type LedgerRefresh =
   | { status: "failed"; state: LedgerState; error: string }
   | {
       status: "scanned"; state: LedgerState; head: number; scan: ScanResult; sweep: { chunks: number; added: number }; newKinds: { chunks: number; added: number; done: boolean };
-      save: SaveResult | "nothing_new"; referrals: { checked: number; added: number } | null; pending: { checked: number; counted: number; dropped: number } | null;
+      save: SaveResult | "nothing_new"; referrals: { checked: number; added: number } | null; payouts: { checked: number; added: number } | null; pending: { checked: number; counted: number; dropped: number } | null;
     };
 
 const SWEEP_CHUNKS = Number(process.env.LEDGER_SWEEP_CHUNKS ?? 8);
@@ -35,6 +36,8 @@ export async function refreshLedger(redis: Redis, budgetMs: number, maxChunks?: 
   const opts = defaultScanOptions(Math.floor(budgetMs * 0.8), maxChunks);
   const referrals = await checkReferralPayouts(redis, opts.clients, started + Math.floor(budgetMs * 0.2))
     .catch((e) => { console.error("[ledger] referral check failed:", (e as Error).message); return null; });
+  const payouts = await checkCampaignPayouts(redis, opts.clients, started + Math.floor(budgetMs * 0.2))
+    .catch((e) => { console.error("[ledger] campaign payout check failed:", (e as Error).message); return null; });
   const work = structuredClone(load.state);
   let head: number, scan: ScanResult, swept = { chunks: 0, added: 0 };
   let newKinds = { chunks: 0, added: 0, done: false };
@@ -52,5 +55,5 @@ export async function refreshLedger(redis: Redis, budgetMs: number, maxChunks?: 
 
   const deadline = started + budgetMs;
   const pending = await recheckPending(redis, opts.clients, deadline).catch((e) => { console.error("[ledger] pending recheck failed:", (e as Error).message); return null; });
-  return { status: "scanned", state: work, head, scan, sweep: swept, newKinds, save, referrals, pending };
+  return { status: "scanned", state: work, head, scan, sweep: swept, newKinds, save, referrals, payouts, pending };
 }

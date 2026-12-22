@@ -264,7 +264,7 @@ describe("display", () => {
   });
   it("keeps a row for the UBI contribution", () => {
     const rows = totalsRows(buildFeed(emptyLedger(), [], new Set()));
-    expect(rows.map((r) => r.label)).toEqual(["Earned", "Milestone rewards", "Race prizes", "Referral payouts", "Daily rewards", "Spent in the Shop", "Withdrawn with Send G$", "UBI contribution (5%)"]);
-    expect(rows[7]).toMatchObject({ allTime: "0", season5: "0" });
+    expect(rows.map((r) => r.label)).toEqual(["Earned", "Milestone rewards", "Race prizes", "Referral payouts", "Daily rewards", "Campaign payouts", "Campus ambassadors", "Total G$ distributed", "Spent in the Shop", "Withdrawn with Send G$", "UBI contribution (5%)"]);
+    expect(rows[10]).toMatchObject({ allTime: "0", season5: "0" });
   });
 });

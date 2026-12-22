@@ -26,8 +26,8 @@ export async function GET(request: Request) {
 
   const load = await loadLedger(redis);
   if (load.status !== "ok") return NextResponse.json({ error: `ledger_${load.status}` }, { status: 503, headers: noStore });
-  const { referrals, withdrawals } = await sideEntries(redis);
-  const players = byPlayer(allEntries(load.state, referrals, withdrawals));
+  const { referrals, withdrawals, payouts } = await sideEntries(redis);
+  const players = byPlayer(allEntries(load.state, referrals, withdrawals, payouts));
   const addresses = [...players.keys()];
   const names = await registryUsernames(redis, addresses);
   const team = new Set(ADMIN_WALLETS);
