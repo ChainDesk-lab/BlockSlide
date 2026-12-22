@@ -3,6 +3,7 @@
  * as app/api/game/seed/route.ts so there is one connection per lambda.
  */
 import { createClient } from "redis";
+import { guardRedisClient } from "../previewReadOnly";
 import { allowedRedisUrl } from "../redisUrl";
 import { type StatsState, STATE_VERSION } from "./state";
 import { GENESIS_BLOCK } from "./config";
@@ -17,6 +18,11 @@ let connecting: Promise<Client | null> | null = null;
 
 /** Shared with other aggregates (e.g. rewards) so a lambda holds one connection. */
 export async function getClient(): Promise<Client | null> {
+  const c = await getRawClient();
+  return c ? guardRedisClient(c) : null;
+}
+
+async function getRawClient(): Promise<Client | null> {
   const url = allowedRedisUrl();
   if (!url) return null;
   // isReady, not isOpen: isOpen is already true while a connect is still in progress or retrying.

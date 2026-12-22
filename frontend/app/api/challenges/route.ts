@@ -1,3 +1,4 @@
+import { previewWritesGuard } from "../_lib/previewGuard";
 import { NextRequest, NextResponse } from "next/server";
 import type { Address, Hash, Hex } from "viem";
 import { ADDRESS_RE, BYTES32_RE, CHALLENGE_TTL_MS, challengeCreateMessage, challengePath, MAX_CREATES_PER_WINDOW, newChallengeId, PROFILE_LIMIT, publicChallenge, wantsScan, type ChallengeRecord } from "../../../src/lib/challenges";
@@ -19,7 +20,7 @@ import { CHALLENGES_ENABLED, challengesOffResponse } from "../../../src/lib/chal
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-export async function POST(request: NextRequest) {
+async function POST_impl(request: NextRequest) {
   if (!CHALLENGES_ENABLED) return challengesOffResponse();
   const body = (await request.json().catch(() => ({}))) as { address?: string; gameTx?: string; issuedAt?: string; signature?: string };
   const { address, gameTx, signature } = body;
@@ -110,3 +111,5 @@ export async function GET(request: NextRequest) {
     return unavailable();
   }
 }
+
+export const POST = previewWritesGuard(POST_impl);

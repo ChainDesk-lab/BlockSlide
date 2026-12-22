@@ -108,6 +108,8 @@ beforeEach(() => {
   onStateGet = () => {};
   Object.assign(chain, { head: 0, headFails: false, logs: [], failRange: () => false, afterRead: () => {}, reads: [] });
   vi.stubEnv("REDIS_URL", "redis://fake");
+  // These tests are about the write logic, so they run as the production deployment (writes allowed).
+  vi.stubEnv("VERCEL_ENV", "production");
   vi.stubEnv("CRON_SECRET", "test-cron-secret");
   vi.stubEnv("STATS_SCAN_REPEATS", "1");
   vi.spyOn(console, "error").mockImplementation(() => {});

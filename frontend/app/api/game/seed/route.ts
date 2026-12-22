@@ -1,3 +1,4 @@
+import { previewWritesGuard } from "../../_lib/previewGuard";
 import { NextRequest, NextResponse } from "next/server";
 import { keccak256 } from "viem";
 import { getRedis } from "../../_lib/redis";
@@ -75,7 +76,7 @@ async function setSeedInRedis(key: string, record: SeedRecord): Promise<boolean>
  *
  * CRITICAL FIX (2026-08-26): Now persists to Upstash Redis (via Vercel Marketplace), not in-memory.
  */
-export async function POST(request: NextRequest) {
+async function POST_impl(request: NextRequest) {
   try {
     const body = await request.json();
     const { address, seedHash, seed } = body;
@@ -235,3 +236,5 @@ export async function GET(request: NextRequest) {
     );
   }
 }
+
+export const POST = previewWritesGuard(POST_impl);

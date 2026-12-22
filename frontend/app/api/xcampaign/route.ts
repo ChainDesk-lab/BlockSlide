@@ -1,3 +1,4 @@
+import { previewWritesGuard } from "../_lib/previewGuard";
 import { NextRequest, NextResponse } from "next/server";
 import { put } from "@vercel/blob";
 import { getRedis } from "../_lib/redis";
@@ -43,7 +44,7 @@ export async function GET(request: NextRequest) {
   });
 }
 
-export async function POST(request: NextRequest) {
+async function POST_impl(request: NextRequest) {
   const form = await request.formData().catch(() => null);
   if (!form) return json({ error: "invalid request" }, 400);
   const address = normalizeAddress(form.get("address"));
@@ -114,3 +115,5 @@ export async function POST(request: NextRequest) {
   if (result === "busy") return json({ error: "busy", message: "Your post is already being saved. Try again in a moment." }, 409);
   return result;
 }
+
+export const POST = previewWritesGuard(POST_impl);

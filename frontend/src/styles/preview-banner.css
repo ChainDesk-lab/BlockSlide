@@ -1,0 +1,13 @@
+/* "Preview: read-only" bar on non-production builds (src/components/PreviewBanner.tsx). */
+.preview-banner {
+  position: sticky;
+  top: 0;
+  z-index: 1000;
+  padding: 6px 12px;
+  text-align: center;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text);
+  background: var(--card-2);
+  border-bottom: 1px solid var(--border);
+}

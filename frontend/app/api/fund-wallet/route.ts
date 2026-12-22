@@ -1,3 +1,4 @@
+import { previewWritesGuard } from "../_lib/previewGuard";
 import { NextRequest, NextResponse } from "next/server";
 import { createPublicClient, createWalletClient, http, parseAbi, parseEther } from "viem";
 import { celo } from "viem/chains";
@@ -70,7 +71,7 @@ async function bump(redis: NonNullable<Awaited<ReturnType<typeof getRedis>>>, ke
   return n;
 }
 
-export async function POST(request: NextRequest) {
+async function POST_impl(request: NextRequest) {
   if (!isEnabled()) {
     return json({ success: false, disabled: true, error: "Automatic wallet funding is paused." }, 503);
   }
@@ -152,3 +153,5 @@ export async function POST(request: NextRequest) {
 export async function GET() {
   return json({ enabled: isEnabled() });
 }
+
+export const POST = previewWritesGuard(POST_impl);

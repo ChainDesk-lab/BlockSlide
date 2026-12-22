@@ -1,3 +1,4 @@
+import { previewWritesGuard } from "../../_lib/previewGuard";
 import { NextRequest, NextResponse } from "next/server";
 import { getRedis } from "../../_lib/redis";
 import { isAdminWallet } from "../../../../src/config/admins";
@@ -18,7 +19,7 @@ export const dynamic = "force-dynamic";
 const NO_STORE = { "Cache-Control": "no-store" };
 const denied = () => NextResponse.json({ error: "not allowed" }, { status: 403, headers: NO_STORE });
 
-export async function POST(request: NextRequest) {
+async function POST_impl(request: NextRequest) {
   const body = (await request.json().catch(() => ({}))) as { address?: string; issuedAt?: string; signature?: string };
   const address = normalizeAddress(body.address);
   if (!address || !isAdminWallet(address) || typeof body.signature !== "string" || !/^0x[0-9a-fA-F]+$/.test(body.signature)) return denied();
@@ -38,3 +39,5 @@ export async function POST(request: NextRequest) {
   const session = await createAdminSession(client, address);
   return NextResponse.json({ ...session, address }, { headers: NO_STORE });
 }
+
+export const POST = previewWritesGuard(POST_impl);

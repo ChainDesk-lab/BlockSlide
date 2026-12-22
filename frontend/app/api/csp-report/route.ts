@@ -1,3 +1,4 @@
+import { previewWritesGuard } from "../_lib/previewGuard";
 import { NextRequest, NextResponse } from "next/server";
 import { cspViolations } from "../../../src/lib/cspReport";
 
@@ -12,10 +13,12 @@ export const dynamic = "force-dynamic";
 
 const MAX_BODY = 16_384;
 
-export async function POST(request: NextRequest) {
+async function POST_impl(request: NextRequest) {
   const raw = (await request.text().catch(() => "")).slice(0, MAX_BODY);
   let report: unknown = null;
   try { report = JSON.parse(raw); } catch { /* not JSON: nothing to log */ }
   for (const v of cspViolations(report)) console.warn("[csp-report]", JSON.stringify(v));
   return new NextResponse(null, { status: 204 });
 }
+
+export const POST = previewWritesGuard(POST_impl);

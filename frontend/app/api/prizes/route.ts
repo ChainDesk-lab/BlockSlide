@@ -17,6 +17,7 @@ import { scanPrizes, type PrizeScan } from "../../../src/lib/prizeScan";
 import { offChainPrizePayments, offChainPrizeUsd } from "../../../src/config/prizePayouts";
 import type { ScanStore } from "../../../src/lib/bountyEligibilityChain";
 import { getRedis } from "../_lib/redis";
+import { isPreviewReadOnlyError } from "../../../src/lib/previewReadOnly";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -28,7 +29,10 @@ const CACHE_MS = 60_000;
 
 const store: ScanStore = {
   async load(key) { const r = await getRedis(); return r ? await r.get(key) : null; },
-  async save(key, value) { const r = await getRedis(); if (r) await r.set(key, value); },
+  async save(key, value) {
+    // A Preview never saves progress; the scan itself still answers.
+    try { const r = await getRedis(); if (r) await r.set(key, value); } catch (e) { if (!isPreviewReadOnlyError(e)) throw e; }
+  },
 };
 
 let client: PublicClient | null = null;

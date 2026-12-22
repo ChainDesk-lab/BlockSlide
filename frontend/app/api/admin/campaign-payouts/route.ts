@@ -1,3 +1,4 @@
+import { previewWritesGuard } from "../../_lib/previewGuard";
 import { randomUUID } from "node:crypto";
 import { NextRequest, NextResponse } from "next/server";
 import { getRedis } from "../../_lib/redis";
@@ -41,7 +42,7 @@ export async function GET(request: NextRequest) {
   return json({ items });
 }
 
-export async function POST(request: NextRequest) {
+async function POST_impl(request: NextRequest) {
   const client = await getRedis();
   const who = await adminFromRequest(client, request.headers.get("authorization"));
   if (!who) return json({ error: "unauthorized" }, 401);
@@ -92,3 +93,5 @@ export async function POST(request: NextRequest) {
   }
   return json({ ok: true, marked: items.length });
 }
+
+export const POST = previewWritesGuard(POST_impl);

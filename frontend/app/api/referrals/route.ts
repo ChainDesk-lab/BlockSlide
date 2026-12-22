@@ -1,3 +1,4 @@
+import { previewWritesGuard } from "../_lib/previewGuard";
 import { NextRequest, NextResponse } from "next/server";
 import { getRedis } from "../_lib/redis";
 import {
@@ -120,7 +121,7 @@ export async function GET(request: NextRequest) {
   }, { headers: CACHE });
 }
 
-export async function POST(request: NextRequest) {
+async function POST_impl(request: NextRequest) {
   const body = (await request.json().catch(() => ({}))) as { address?: string; issuedAt?: string; signature?: string };
   const address = normalizeAddress(body.address);
   if (!address || typeof body.signature !== "string" || !/^0x[0-9a-fA-F]+$/.test(body.signature)) {
@@ -173,3 +174,5 @@ export async function POST(request: NextRequest) {
     }),
   }, { headers: { "Cache-Control": "no-store" } });
 }
+
+export const POST = previewWritesGuard(POST_impl);

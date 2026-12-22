@@ -1,3 +1,4 @@
+import { previewWritesGuard } from "../../_lib/previewGuard";
 import { NextRequest, NextResponse } from "next/server";
 import { getRedis } from "../../_lib/redis";
 import { adminFromRequest, adminLabel } from "../../../../src/lib/adminSession";
@@ -41,7 +42,7 @@ export async function GET(request: NextRequest) {
   return json({ questions: FEEDBACK_CAMPAIGN.questions, rows });
 }
 
-export async function POST(request: NextRequest) {
+async function POST_impl(request: NextRequest) {
   const client = await getRedis();
   const who = await adminFromRequest(client, request.headers.get("authorization"));
   if (!who) return json({ error: "unauthorized" }, 401);
@@ -66,3 +67,5 @@ export async function POST(request: NextRequest) {
   }
   return json(result);
 }
+
+export const POST = previewWritesGuard(POST_impl);

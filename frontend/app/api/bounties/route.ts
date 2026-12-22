@@ -34,6 +34,7 @@ import {
 import { evaluateEligibility, type BlockWindow, type EntryEligibility } from "../../../src/lib/bountyEligibility";
 import { bountyPurchases, goodDollarVerification, latestBlock, type ScanStore } from "../../../src/lib/bountyEligibilityChain";
 import { getRedis } from "../_lib/redis";
+import { isPreviewReadOnlyError } from "../../../src/lib/previewReadOnly";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -50,7 +51,10 @@ export const maxDuration = 120;
  */
 const scanStore: ScanStore = {
   async load(key) { const r = await getRedis(); return r ? await r.get(key) : null; },
-  async save(key, value) { const r = await getRedis(); if (r) await r.set(key, value, { EX: 60 * 60 * 24 * 90 }); },
+  async save(key, value) {
+    // A Preview never saves progress; the scan itself still answers.
+    try { const r = await getRedis(); if (r) await r.set(key, value, { EX: 60 * 60 * 24 * 90 }); } catch (e) { if (!isPreviewReadOnlyError(e)) throw e; }
+  },
 };
 
 const SUBGRAPH_URL = process.env.NEXT_PUBLIC_SUBGRAPH_URL ?? process.env.SUBGRAPH_URL ?? "";
