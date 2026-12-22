@@ -5,6 +5,7 @@ import { useFeedback, type FeedbackStatus, type SubmitState } from "../hooks/use
 import { endsCopy, opensCopy } from "../lib/campaignCopy";
 import { checkAnswers } from "../lib/feedbackBounty";
 import type { FeedbackQuestion } from "../config/campaigns";
+import { previewOpensCopy, previewStatus } from "../lib/feedbackPreview";
 
 /** The picks after toggling `o`. An exclusive option clears the others, and any other option clears it. */
 export function nextMulti(picked: string[], o: string, q: { exclusive?: string }): string[] {
@@ -88,16 +89,20 @@ function QuestionField({ q, value, onChange }: { q: FeedbackQuestion; value: unk
 }
 
 /** Pure view: every state the profile card can show. */
-export function FeedbackCardView({ status, submit, isOwn, verified, onSubmit }: {
+export function FeedbackCardView({ status: given, submit, isOwn, verified, onSubmit, preview = false }: {
   status: FeedbackStatus | null;
   submit: SubmitState;
   isOwn: boolean;
   verified: boolean;
   onSubmit: (answers: Record<string, unknown>) => void;
+  /** Admin preview: the full form before the round opens. Submit stays disabled. */
+  preview?: boolean;
 }) {
   const [answers, setAnswers] = useState<Record<string, unknown>>({});
   if (!isOwn) return null;
   const head = <h3 className="fb__title">Feedback</h3>;
+  if (preview) return <FeedbackPreviewForm head={head} status={given ?? previewStatus()} answers={answers} setAnswers={setAnswers} />;
+  const status = given;
   if (!status) return <section id="feedback" className="fb" aria-label="Feedback">{head}<p className="fb__note">Loading…</p></section>;
 
   const mine = status.mine;
@@ -153,10 +158,31 @@ export function FeedbackCardView({ status, submit, isOwn, verified, onSubmit }: 
   );
 }
 
+/** The form, for an admin previewing it before it opens. Nothing can be sent from here. */
+function FeedbackPreviewForm({ head, status, answers, setAnswers }: {
+  head: React.ReactNode;
+  status: FeedbackStatus;
+  answers: Record<string, unknown>;
+  setAnswers: React.Dispatch<React.SetStateAction<Record<string, unknown>>>;
+}) {
+  return (
+    <section id="feedback" className="fb" aria-label="Feedback">
+      {head}
+      <p className="fb__note fb__preview-note">{previewOpensCopy(status.startsAt)}. Nothing you enter here is sent.</p>
+      <form className="fb__form" onSubmit={(e) => e.preventDefault()}>
+        {status.questions.map((q) => (
+          <QuestionField key={q.id} q={q} value={answers[q.id]} onChange={(v) => setAnswers((a) => ({ ...a, [q.id]: v }))} />
+        ))}
+        <button type="submit" className="btn btn--primary fb__send" disabled>Send feedback</button>
+      </form>
+    </section>
+  );
+}
+
 /** Stateful card for the profile: loads the campaign and sends the signed feedback. */
-export default function FeedbackCard({ address, isOwn, verified }: { address: string | undefined; isOwn: boolean; verified: boolean }) {
+export default function FeedbackCard({ address, isOwn, verified, preview = false }: { address: string | undefined; isOwn: boolean; verified: boolean; preview?: boolean }) {
   const { status, loading, submit, state } = useFeedback(isOwn ? address : undefined);
   if (!isOwn) return null;
-  if (loading && !status) return <section id="feedback" className="fb" aria-label="Feedback"><h3 className="fb__title">Feedback</h3><p className="fb__note">Loading…</p></section>;
-  return <FeedbackCardView status={status} submit={state} isOwn={isOwn} verified={verified} onSubmit={(a) => void submit(a)} />;
+  if (!preview && loading && !status) return <section id="feedback" className="fb" aria-label="Feedback"><h3 className="fb__title">Feedback</h3><p className="fb__note">Loading…</p></section>;
+  return <FeedbackCardView status={status} submit={state} isOwn={isOwn} verified={verified} onSubmit={(a) => void submit(a)} preview={preview} />;
 }
