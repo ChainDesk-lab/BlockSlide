@@ -22,9 +22,9 @@ export interface LedgerFeed {
   progress: number;
   season5: { start: string; startBlock: number };
   totals: { allTime: AmountsJson & { players: number }; season5: AmountsJson & { players: number } };
-  /** Reserved for the 5% UBI contribution; not counted yet. */
-  ubi: null;
-  weekly: Array<{ week: string; earned: Wei; spent: Wei; withdrawn: Wei }>;
+  /** The 5% UBI contribution, all time (wei). */
+  ubi: Wei;
+  weekly: Array<{ week: string; earned: Wei; spent: Wei; withdrawn: Wei; ubi: Wei }>;
   /** Team wallets left out of totals and the weekly series. */
   excludedWallets: number;
   player?: PlayerFeed;
@@ -35,8 +35,6 @@ export interface PlayerFeed extends AmountsJson {
   team: boolean;
   purchases: number;
   withdrawals: number;
-  /** Reserved for the 5% UBI contribution; not counted yet. */
-  ubi: null;
 }
 
 /** Every entry from the three sources. */
@@ -46,6 +44,11 @@ export function allEntries(state: LedgerState, referrals: ReadonlyArray<[string,
   for (const [k, e] of referrals) if (e.kind === "referral") out.set(`referral:${k}`, e);
   for (const [k, e] of withdrawals) if (e.kind === "withdrawn") out.set(`withdrawn:${k}`, e);
   return [...out.values()];
+}
+
+/** True once the backfill of the UBI and daily events has reached the checkpoint. */
+export function backfilled(state: LedgerState): boolean {
+  return state.newKinds !== undefined && state.newKinds.cursor > state.checkpointBlock;
 }
 
 export function buildFeed(
@@ -63,11 +66,12 @@ export function buildFeed(
     updatedAt: state.updatedAt,
     checkpointBlock: state.checkpointBlock,
     headSeen: head,
-    complete: head !== null && state.checkpointBlock >= head,
+    // Complete only when the scan has reached the head AND the UBI / daily backfill has caught up with the checkpoint.
+    complete: head !== null && state.checkpointBlock >= head && backfilled(state),
     progress: span > 0 ? Math.max(0, Math.min(1, done / span)) : 0,
     season5: { start: SEASON5_START, startBlock: SEASON5_START_BLOCK },
     totals: { allTime: serialise(all) as AmountsJson & { players: number }, season5: serialise(s5) as AmountsJson & { players: number } },
-    ubi: null,
+    ubi: serialise(all).ubi,
     weekly: weekly(entries, excluded, Math.max(state.checkpointBlock, state.genesisBlock)).map((w) => serialise(w)),
     excludedWallets: excluded.size,
   };
@@ -80,12 +84,13 @@ export function buildFeed(
       rewards: (p?.rewards ?? 0n).toString(),
       prizes: (p?.prizes ?? 0n).toString(),
       referrals: (p?.referrals ?? 0n).toString(),
+      daily: (p?.daily ?? 0n).toString(),
+      ubi: (p?.ubi ?? 0n).toString(),
       earned: (p?.earned ?? 0n).toString(),
       spent: (p?.spent ?? 0n).toString(),
       withdrawn: (p?.withdrawn ?? 0n).toString(),
       purchases: p?.purchases ?? 0,
       withdrawals: p?.withdrawals ?? 0,
-      ubi: null,
     };
   }
   return feed;

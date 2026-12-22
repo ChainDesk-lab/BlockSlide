@@ -11,10 +11,14 @@ export interface Amounts {
   rewards: bigint;
   prizes: bigint;
   referrals: bigint;
-  /** rewards + prizes + referrals */
+  /** Daily rewards paid (V7 at play, V8 on claim). */
+  daily: bigint;
+  /** rewards + prizes + referrals + daily */
   earned: bigint;
   spent: bigint;
   withdrawn: bigint;
+  /** The 5% UBI contribution (not part of earned, spent or withdrawn). */
+  ubi: bigint;
 }
 
 export interface PlayerAmounts extends Amounts {
@@ -24,7 +28,7 @@ export interface PlayerAmounts extends Amounts {
   lastBlock: number;
 }
 
-export const zeroAmounts = (): Amounts => ({ rewards: 0n, prizes: 0n, referrals: 0n, earned: 0n, spent: 0n, withdrawn: 0n });
+export const zeroAmounts = (): Amounts => ({ rewards: 0n, prizes: 0n, referrals: 0n, daily: 0n, earned: 0n, spent: 0n, withdrawn: 0n, ubi: 0n });
 
 function add(a: Amounts, e: LedgerEntry) {
   const wei = BigInt(e.wei);
@@ -32,8 +36,10 @@ function add(a: Amounts, e: LedgerEntry) {
     case "reward": a.rewards += wei; a.earned += wei; break;
     case "prize": a.prizes += wei; a.earned += wei; break;
     case "referral": a.referrals += wei; a.earned += wei; break;
+    case "daily": a.daily += wei; a.earned += wei; break;
     case "spent": a.spent += wei; break;
     case "withdrawn": a.withdrawn += wei; break;
+    case "ubi": a.ubi += wei; break;
   }
 }
 
@@ -67,7 +73,7 @@ export function totals(entries: Iterable<LedgerEntry>, excluded: ReadonlySet<str
   return { ...t, players: players.size };
 }
 
-export interface WeekRow { week: string; earned: bigint; spent: bigint; withdrawn: bigint }
+export interface WeekRow { week: string; earned: bigint; spent: bigint; withdrawn: bigint; ubi: bigint }
 
 /**
  * Earned, spent and withdrawn per ISO week (Monday 00:00 UTC), team wallets left out, from the first
@@ -80,17 +86,18 @@ export function weekly(entries: Iterable<LedgerEntry>, excluded: ReadonlySet<str
     if (excluded.has(e.player)) continue;
     const w = weekIndexOf(blockToUnix(e.block));
     first = Math.min(first, w);
-    const row = rows.get(w) ?? { week: weekIndexToISO(w), earned: 0n, spent: 0n, withdrawn: 0n };
+    const row = rows.get(w) ?? { week: weekIndexToISO(w), earned: 0n, spent: 0n, withdrawn: 0n, ubi: 0n };
     const wei = BigInt(e.wei);
     if (e.kind === "spent") row.spent += wei;
     else if (e.kind === "withdrawn") row.withdrawn += wei;
+    else if (e.kind === "ubi") row.ubi += wei;
     else row.earned += wei;
     rows.set(w, row);
   }
   if (first === Infinity) return [];
   const last = Math.max(weekIndexOf(blockToUnix(headBlock)), first);
   const out: WeekRow[] = [];
-  for (let w = Math.max(first, BASE_WEEK); w <= last; w++) out.push(rows.get(w) ?? { week: weekIndexToISO(w), earned: 0n, spent: 0n, withdrawn: 0n });
+  for (let w = Math.max(first, BASE_WEEK); w <= last; w++) out.push(rows.get(w) ?? { week: weekIndexToISO(w), earned: 0n, spent: 0n, withdrawn: 0n, ubi: 0n });
   return out;
 }
 
@@ -113,19 +120,18 @@ export interface CsvPlayer extends PlayerAmounts { address: string; username: st
 const csvCell = (v: string) => (/[",\n\r]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v);
 
 /**
- * One row per player, amounts in G$ (exact decimals). The UBI column is reserved and left empty
- * until the 5% UBI contribution is counted. A leading =, +, - or @ in a username is quoted with an
+ * One row per player, amounts in G$ (exact decimals). A leading =, +, - or @ in a username is quoted with an
  * apostrophe so a spreadsheet can't read it as a formula.
  */
 export function ledgerCsv(rows: readonly CsvPlayer[]): string {
   const head = [
-    "address", "username", "team_wallet", "earned_total_g", "earned_rewards_g", "earned_prizes_g", "earned_referrals_g",
+    "address", "username", "team_wallet", "earned_total_g", "earned_rewards_g", "earned_prizes_g", "earned_referrals_g", "earned_daily_g",
     "spent_g", "withdrawn_g", "ubi_contribution_g", "purchases", "withdrawals", "first_block", "last_block",
   ];
   const safe = (s: string) => (/^[=+\-@]/.test(s) ? `'${s}` : s);
   const lines = rows.map((r) => [
-    r.address, safe(r.username ?? ""), r.team ? "yes" : "no", weiToG(r.earned), weiToG(r.rewards), weiToG(r.prizes), weiToG(r.referrals),
-    weiToG(r.spent), weiToG(r.withdrawn), "", String(r.purchases), String(r.withdrawals), String(r.firstBlock), String(r.lastBlock),
+    r.address, safe(r.username ?? ""), r.team ? "yes" : "no", weiToG(r.earned), weiToG(r.rewards), weiToG(r.prizes), weiToG(r.referrals), weiToG(r.daily),
+    weiToG(r.spent), weiToG(r.withdrawn), weiToG(r.ubi), String(r.purchases), String(r.withdrawals), String(r.firstBlock), String(r.lastBlock),
   ].map(csvCell).join(","));
   return [head.join(","), ...lines].join("\n") + "\n";
 }

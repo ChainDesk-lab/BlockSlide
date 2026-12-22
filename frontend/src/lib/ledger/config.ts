@@ -15,7 +15,10 @@
  * Withdrawn   A Send G$ transfer made in the app, recorded by the app with its transaction hash and
  *             checked on Celo (a G$ Transfer from the player, to the recipient, for the exact amount).
  *             Transfers made outside the app are never counted.
- * UBI         The 5% UBI contribution is reserved as a fourth figure; it isn't counted yet.
+ * Daily       DailyRewardPaid (V7, paid at play) and DailyRewardsClaimed (V8, paid on claim): G$ the game
+ *             paid a player for a daily reward. Counted as earned. Earned rewards not yet claimed don't count.
+ * UBI         UbiContribution from the game contract: the 5% of each paid Shop purchase sent to GoodDollar's
+ *             UBIScheme (live since the 9 Dec 2026 upgrade). Its own figure, not part of Earned or Spent.
  *
  * Totals leave out the team's own wallets (config/admins.ts); per-player figures still show them.
  * Every on-chain event is counted once, keyed by its block number and log index.
@@ -41,6 +44,9 @@ export const TOPICS = {
   boostV6: toEventSelector("event XpBoostPurchased(address,uint8,uint64,uint256)"),
   boostLegacy: toEventSelector("event XpBoostPurchased(address,uint8,uint64)"),
   undo: toEventSelector("event UndoPurchased(address,uint256,uint256)"),
+  ubi: toEventSelector("event UbiContribution(address,uint8,uint256,uint256,uint256,uint256,address)"),
+  dailyPaid: toEventSelector("event DailyRewardPaid(address,uint256,uint256)"),
+  dailyClaimed: toEventSelector("event DailyRewardsClaimed(address,uint256,uint256)"),
   cosmetic: toEventSelector("event CosmeticPurchased(address,uint256,uint256)"),
   transfer: toEventSelector("event Transfer(address,address,uint256)"),
 } as const;
@@ -48,7 +54,13 @@ export const TOPICS = {
 /** The game-contract events the ledger reads (topic0 values for one eth_getLogs). */
 export const GAME_TOPICS = [
   TOPICS.rewardPaid, TOPICS.shieldV6, TOPICS.shieldLegacy, TOPICS.boostV6, TOPICS.boostLegacy, TOPICS.undo, TOPICS.cosmetic,
+  TOPICS.ubi, TOPICS.dailyPaid, TOPICS.dailyClaimed,
 ];
+
+/** Events added after the first ledger scan: backfilled from NEW_KINDS_FROM_BLOCK (ledger/state newKinds). */
+export const NEW_KIND_TOPICS = [TOPICS.ubi, TOPICS.dailyPaid, TOPICS.dailyClaimed];
+/** The UBI upgrade (live 9 Dec 2026, 12:50Z): the first block a UbiContribution can be in. Daily rewards are later. */
+export const NEW_KINDS_FROM_BLOCK = 84_919_897;
 
 export const addressTopic = (address: string) => `0x${address.toLowerCase().replace(/^0x/, "").padStart(64, "0")}`;
 

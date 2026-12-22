@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { useSearchParams, useRouter } from "next/navigation";
 import { useAuth } from "./auth/AuthContext";
 import { popupDue } from "./lib/modalControl";
@@ -8,6 +8,12 @@ import { getDeviceStorage, setDeviceStorage, getUserStorage, setUserStorage } fr
 import { migrateStorageKeys } from "./lib/storageMigration";
 import Board from "./components/Board";
 import GameControls from "./components/GameControls";
+import { UndoReminderModal } from "./components/UndoReminder";
+import { useToast } from "./contexts/ToastContext";
+import { MOVE_PAUSE_MS } from "./lib/toastQueue";
+import { useUndoPrice } from "./hooks/useUndoPrice";
+import { tightBoardText, undoReminderKind, type UndoReminderKind } from "./lib/undoReminders";
+import { chargeRewind, rewindOffer as canOfferRewind, rewindTarget } from "./lib/rewind";
 import Home from "./components/Home";
 import HowToPlay from "./components/HowToPlay";
 import IdentityGate from "./components/IdentityGate";
@@ -17,7 +23,6 @@ import Shop from "./components/Shop";
 import { ComboMeter, LiveStanding, PodiumTeaser, ReadyToClimb, RunStatsBar, SubmitScoreCard, YourStats, useRunTimer } from "./components/PlayPanels";
 import UsernameEditor from "./components/UsernameEditor";
 import UsernameModal from "./components/UsernameModal";
-import FeatureNotification from "./components/FeatureNotification";
 import Notice from "./components/Notice";
 import { BoltIcon, TrophyIcon } from "./components/icons";
 import { useGame, forgetPersistedGame } from "./hooks/useGame";
@@ -35,12 +40,11 @@ import { useUsername } from "./hooks/useUsername";
 import { usePlayerRegistration } from "./hooks/usePlayerRegistration";
 import { useUndoCredits } from "./hooks/useUndoCredits";
 import { useUndoAvailability } from "./hooks/useUndoAvailability";
-import { usableUndoCredits } from "./lib/undoAvailability";
 import { useFeatureNotifications } from "./hooks/useFeatureNotifications";
 import { useFlowstateVotingContext } from "./contexts/FlowstateVotingContext";
 import { logSubmit } from "./lib/submitLog";
 import SubmitDebugPanel from "./components/SubmitDebugPanel";
-import { VerifyPromptModal, TelegramPromptModal } from "./components/PromptModals";
+import { VerifyPromptModal, TELEGRAM_URL } from "./components/PromptModals";
 import { useGamesStarted } from "./hooks/useGamesStarted";
 import { useChallenge, useChallengePlay, readActiveChallenge, writeActiveChallenge, type ActiveChallenge } from "./hooks/useChallenges";
 import { ChallengeBanner, ChallengeShareCard, canPlay } from "./components/Challenges";
@@ -124,7 +128,7 @@ export default function App() {
   };
   const boardWrapperRef = useRef<HTMLDivElement>(null);
   const bestClient = usePublicClient({ chainId: TARGET_CHAIN.id });
-  const { state, seed, startNewGame, clearGame, isInitialized, lastDirection, canUndo, undoLastMove, undosUsed, endGame, restoredRun, bestAtStart: startBest } = useGame(address, view === "game", boardWrapperRef);
+  const { state, seed, startNewGame, clearGame, isInitialized, lastDirection, canUndo, undoLastMove, setMovesLocked, rewindTo, hasCheckpoint, undosUsed, endGame, restoredRun, bestAtStart: startBest } = useGame(address, view === "game", boardWrapperRef);
   const liveNowSecs = useNowSeconds();
   // Test-only: ?sessionAgeMin=N treats the session as N minutes old (Preview and dev builds only; see testOverride.mjs).
   const [ageOverrideSecs, setAgeOverrideSecs] = useState<number | null>(null);
@@ -155,6 +159,7 @@ export default function App() {
     issue,
     startSession,
     submitScore,
+    spendUndoCredit,
     reset,
     onChainSession,
     sessionExpiresAt,
@@ -181,22 +186,26 @@ export default function App() {
   usePlayerRegistration(username);
 
   // ── Undo ──────────────────────────────────────────────────────────────────
-  // Like an XP boost: taking a move back is instant and local, and this game's tally is deducted
-  // with the score (submitScoreWithUndos). Available only when the operator switch is on AND the
-  // live contract supports undo-at-submit (lib/undoAvailability). The app never calls consumeUndo.
+  // One on-chain credit per undo: consumeUndo(player) is confirmed first, and only then is the move taken
+  // back. A failed, rejected or reverted transaction leaves the board and the credit as they were. The
+  // board takes no moves while the transaction confirms.
   const { undoCredits, refetchUndoCredits } = useUndoCredits(address as `0x${string}` | undefined);
   const undo = useUndoAvailability();
-  const undosLeft = usableUndoCredits(undoCredits, undosUsed);
-  const handleUndo = () => {
-    if (!undo.available || !canUndo || undosLeft === null || undosLeft <= 0n) return;
-    if (undoLastMove({ countCredit: true })) sounds.slide();
+  const [undoPending, setUndoPending] = useState(false);
+  const undosLeft = undoCredits ?? null;
+  const handleUndo = async () => {
+    if (!undo.available || !canUndo || undoPending || undosLeft === null || undosLeft <= 0n) return;
+    setUndoPending(true);
+    setMovesLocked(true);
+    try {
+      const spent = await spendUndoCredit();
+      if (spent && undoLastMove()) sounds.slide();
+    } finally {
+      setMovesLocked(false);
+      setUndoPending(false);
+      refetchUndoCredits();
+    }
   };
-  // Credits change on-chain when a score is submitted with undos.
-  useEffect(() => {
-    const onSubmitted = () => refetchUndoCredits();
-    window.addEventListener("scoreSubmitted", onSubmitted);
-    return () => window.removeEventListener("scoreSubmitted", onSubmitted);
-  }, [refetchUndoCredits]);
 
   useEffect(() => {
     // On wallet change, read the dismiss state from storage.
@@ -336,6 +345,19 @@ export default function App() {
     submitScore(state, (seed as `0x${string}` | null) ?? null, undosUsed, undo.available);
   };
 
+  // Save & new game: submit the finished run through the normal submit flow. Once that save is confirmed,
+  // start a new session. A failed save clears the request, so nothing starts later by surprise.
+  const [startAfterSave, setStartAfterSave] = useState(false);
+  const saveAndNew = () => {
+    if (!state || !(state.over || state.won)) return;
+    setStartAfterSave(true);
+    handleSubmit();
+  };
+  useEffect(() => { if (startAfterSave && error) setStartAfterSave(false); }, [startAfterSave, error]);
+  useEffect(() => {
+    if (startAfterSave && phase === "done" && lastSubmit) { setStartAfterSave(false); void newOrdinaryGame(); }
+  }, [startAfterSave, phase, lastSubmit]); // eslint-disable-line react-hooks/exhaustive-deps
+
   // Auto-clear stale error messages when the session expires so the user
   // isn't stuck seeing "Your session expired" with no way to dismiss it.
   // Keeps a shown reason (e.g. "session expired, start a new game") instead of clearing it.
@@ -361,11 +383,76 @@ export default function App() {
     // session and seed on-chain before sending, so this can't send a bad score.
     (gameEnded && onChainSession?.active && (phase === "starting" || phase === "idle")) ? "active" :
     phase;
+  // The board's one contextual button (lib/boardButton.ts). Out of moves, the Undo/Rewind popup decides what it shows.
+  const getMore = () => router.push("/?tab=shop&category=power-ups&from=game");
   const controlProps = {
     state, phase: controlPhase, isPending, isWrongChain, identityStatus, canSubmitScore: isVerifiedForSubmission,
     onNewGame: newOrdinaryGame, onSubmit: handleSubmit, undoAvailable: undo.available, undoCredits: undosLeft, canUndo,
     onUndo: handleUndo,
+    undoPending,
   } as const;
+
+  // ── Undo reminders (Pip, only when Undo is on). Each kind at most once per game; the popup never
+  // stacks on another popup, and the game-over sheet waits until the out-of-moves popup is closed.
+  const undoPrice = useUndoPrice();
+  // Rewind: once per game. A failed second charge is kept, so the retry pays only the rest.
+  const [rewoundSeed, setRewoundSeed] = useState<string | null>(null);
+  const [rewindPending, setRewindPending] = useState<{ seed: string; charged: number } | null>(null);
+  const rewindUsed = !!seed && rewoundSeed === seed;
+  const pendingCharges = rewindPending && rewindPending.seed === seed ? rewindPending.charged : 0;
+  const rewindTargetNow = state ? rewindTarget(state.moveCount) : null;
+  const rewindOfferNow = canOfferRewind({
+    moveCount: state?.moveCount ?? 0,
+    usedThisGame: rewindUsed,
+    hasCheckpoint: rewindTargetNow !== null && hasCheckpoint(rewindTargetNow),
+    credits: undosLeft,
+    pendingCharges,
+  });
+  const reminderKind = undoReminderKind({ enabled: undo.available, state, sessionExpired, stuckActive, credits: undosLeft, rewindOffer: rewindOfferNow, rewindUsed });
+  const remindedRef = useRef<Set<string>>(new Set());
+  const [openReminder, setOpenReminder] = useState<{ key: string; kind: UndoReminderKind } | null>(null);
+  const { showToast, setNotificationsGated } = useToast();
+  useEffect(() => {
+    if (!reminderKind || !seed) return;
+    const key = `${seed}:${reminderKind}`;
+    if (remindedRef.current.has(key)) return;
+    remindedRef.current.add(key);
+    // The tight-board hint is a non-modal toast: it queues behind any move in progress.
+    if (reminderKind === "tight-board") showToast(tightBoardText(undosLeft ?? 0n), "info");
+    else setOpenReminder({ key, kind: reminderKind });
+  }, [reminderKind, seed, showToast, undosLeft]);
+  // Notifications wait while a move sequence is in progress; they release after a pause or when the game ends.
+  const [lastMoveAt, setLastMoveAt] = useState<number | null>(null);
+  useEffect(() => {
+    if (state && !gameEnded) setLastMoveAt(Date.now());
+  }, [state?.moveCount, gameEnded]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    if (lastMoveAt === null) return;
+    setNotificationsGated(!gameEnded);
+    const t = setTimeout(() => setNotificationsGated(false), MOVE_PAUSE_MS);
+    return () => clearTimeout(t);
+  }, [lastMoveAt, gameEnded, setNotificationsGated]);
+  useEffect(() => () => setNotificationsGated(false), [setNotificationsGated]);
+  const reminderOpen = !!openReminder && reminderKind === openReminder.kind;
+  const closeReminder = useCallback(() => setOpenReminder(null), []);
+  const handleRewind = async () => {
+    if (!seed || !state || undoPending || rewindUsed || !undo.available) return;
+    const target = rewindTarget(state.moveCount);
+    if (target === null || !hasCheckpoint(target)) return;
+    setUndoPending(true);
+    setMovesLocked(true);
+    try {
+      // The rewind happens only after every charge has confirmed.
+      const { done, charged } = await chargeRewind({ alreadyCharged: pendingCharges, spend: spendUndoCredit });
+      if (!done) { setRewindPending({ seed, charged }); return; }
+      setRewindPending(null);
+      if (rewindTo(target)) { setRewoundSeed(seed); sounds.slide(); }
+    } finally {
+      setMovesLocked(false);
+      setUndoPending(false);
+      refetchUndoCredits();
+    }
+  };
 
   // ── Game feel v2 (NEXT_PUBLIC_GAME_FEEL_V2): game-over sheet, celebration, daily progress ──
   // Reads and records only; the submit hook is unchanged.
@@ -575,6 +662,33 @@ export default function App() {
   }, [address, hasOpenModal, isGameActive, anyPromptOpen, isVerifiedForSubmission, identityStatus, triggerVotingReminder, promptTick]);
   const closePrompt = () => { setPrompt(null); setPromptTick((n) => n + 1); };
 
+  // Non-modal notifications: the Telegram invite and the feature notices become toasts in the queue.
+  // Each toast shows once; its actions do what the old pop-up's buttons did.
+  useEffect(() => {
+    if (prompt !== "telegram" || !address) return;
+    showToast(
+      <><strong>Join the BlockSlide Telegram.</strong> Get bounty announcements, winners, new shop items and help from the team and other players.</>,
+      "info",
+      undefined,
+      [
+        { label: "Join Telegram", onClick: () => { window.open(TELEGRAM_URL, "_blank", "noopener,noreferrer"); markTelegramJoined(address); } },
+        { label: "Not this week", onClick: () => dismissTelegramForWeek(address) },
+      ],
+    );
+    closePrompt();
+  }, [prompt, address, showToast, markTelegramJoined, dismissTelegramForWeek]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const shownNotifRef = useRef<Set<string>>(new Set());
+  useEffect(() => {
+    for (const n of visibleNotifications) {
+      if (shownNotifRef.current.has(n.id)) continue;
+      shownNotifRef.current.add(n.id);
+      const toast = featureToast(n, () => router.push("/?tab=shop"));
+      showToast(toast.message, toast.type, undefined, toast.actions);
+      dismissNotification(n.id);
+    }
+  }, [visibleNotifications, showToast, dismissNotification, router]);
+
   // Auth gate — 3-state, to avoid a login loop. The two signals are independent
   // (see MagicBridge): `isConnected` is the SDK's auth truth; `address` is
   // the wagmi account, which the SDK syncs a tick LATER. If we collapsed this to
@@ -779,7 +893,19 @@ export default function App() {
                     )}
                   </div>
                 )}
-                <GameControls {...controlProps} part="board" />
+                <GameControls {...controlProps} reminderOpen={reminderOpen} onGetMore={getMore} onSaveAndNew={saveAndNew} onEndAndSave={saveNow} part="board" />
+                {reminderOpen && openReminder && openReminder.kind !== "tight-board" && (
+                  <UndoReminderModal
+                    kind={openReminder.kind}
+                    credits={undosLeft ?? 0n}
+                    price={undoPrice}
+                    busy={undoPending}
+                    pendingCharges={pendingCharges}
+                    onRewind={() => void handleRewind()}
+                    onGetUndo={() => { closeReminder(); router.push("/?tab=shop&category=power-ups&from=game"); }}
+                    onEndGame={closeReminder}
+                  />
+                )}
               </div>
                           </div>
             <aside className="play-layout__side">
@@ -797,7 +923,7 @@ export default function App() {
             <div className="play-layout__wide">
               <PodiumTeaser onViewAll={() => router.replace("/?tab=leaderboard", { scroll: false })} />
             </div>
-            {gameFeelV2 && gameEnded && state && sheetStage && sheetCollapsed && (
+            {gameFeelV2 && gameEnded && state && sheetStage && !reminderOpen && sheetCollapsed && (
               <button
                 type="button"
                 className="gos-pill"
@@ -806,11 +932,11 @@ export default function App() {
               >
                 <span>Score {state.score.toLocaleString()} · {dailyView && capReached(dailyView) ? capTitle(dailyView.rewardsPerPlayer) : `${Math.min(gamesAtEnd.current ?? dailyView?.gamesToday ?? 0, dailyView?.gamesPerReward ?? 7)}/${dailyView?.gamesPerReward ?? 7}`}</span>
                 {(sheetStage === "ready" || sheetStage === "rejected" || sheetStage === "error") && (
-                  <span className="gos-pill__unsaved">Not saved</span>
+                  <span className="gos-pill__unsaved">Unsaved game · Save it</span>
                 )}
               </button>
             )}
-            {gameFeelV2 && gameEnded && state && sheetStage && !sheetCollapsed && (
+            {gameFeelV2 && gameEnded && state && sheetStage && !reminderOpen && !sheetCollapsed && (
               <GameOverSheet
                 onClose={() => setSheetCollapsed(true)}
                 claim={{ status: claimer.status, error: claimer.error, code: claimer.errorCode, verify: claimer.verify, claimed: claimer.claimed }}
@@ -889,117 +1015,42 @@ export default function App() {
       {prompt === "verify" && (
         <VerifyPromptModal verifiedElsewhere={identityStatus === "verified"} onClose={closePrompt} onStarted={() => { markIdentityPending(); closePrompt(); }} />
       )}
-      {prompt === "telegram" && address && (
-        <TelegramPromptModal
-          onJoin={() => { markTelegramJoined(address); closePrompt(); }}
-          onClose={closePrompt}
-          onDismissWeek={() => { dismissTelegramForWeek(address); closePrompt(); }}
-        />
-      )}
-      {visibleNotifications.map((notif) => (
-        <FeatureNotificationRenderer
-          key={notif.id}
-          type={notif.type}
-          onDismiss={() => dismissNotification(notif.id)}
-          bountyId={notif.bountyId}
-          placement={notif.placement}
-          week={notif.week}
-          prizeAmount={notif.prizeAmount}
-        />
-      ))}
     </>
   );
 }
 
-/**
- * Renders the appropriate notification content based on type.
- */
-function FeatureNotificationRenderer({
-  type,
-  onDismiss,
-  placement,
-  week,
-  prizeAmount,
-}: {
-  type: "undoStep" | "cosmetics" | "flowStateVoting" | "bountyWinner";
-  onDismiss: () => void;
-  bountyId?: string;
-  placement?: number;
-  week?: number;
-  prizeAmount?: number;
-}) {
-  if (type === "undoStep") {
-    return (
-      <FeatureNotification
-        type="undoStep"
-        title="Undo Step"
-        message="Made a mistake? Buy Undo Step credits in the shop, then tap Undo under the board to take back your last move. Each undo uses one credit."
-        actionLabel="Check it out"
-        onAction={() => {
-          // Could navigate to shop here if needed
-          window.location.hash = "#shop";
-        }}
-        onDismiss={onDismiss}
-      />
-    );
+/** What a feature notice says and what its actions do, as a toast. Undo and cosmetics open the Shop. */
+function featureToast(
+  n: { type: "undoStep" | "cosmetics" | "flowStateVoting" | "bountyWinner"; placement?: number; week?: number; prizeAmount?: number },
+  openShop: () => void,
+): { message: ReactNode; type: "info" | "success"; actions: { label: string; onClick: () => void }[] } {
+  const shop = [{ label: "Open the Shop", onClick: openShop }];
+  switch (n.type) {
+    case "undoStep":
+      return {
+        message: <><strong>Undo Step.</strong> Made a mistake? Buy Undo Step credits in the Shop, then tap Undo under the board to take back your last move. Each undo uses one credit.</>,
+        type: "info",
+        actions: shop,
+      };
+    case "cosmetics":
+      return {
+        message: <><strong>Customize your look.</strong> Personalize your game with tile skins, avatars, leaderboard flair and more from the Shop.</>,
+        type: "info",
+        actions: shop,
+      };
+    case "flowStateVoting":
+      return {
+        message: <>Support BlockSlide by voting on Flow States. Verified players can vote to help BlockSlide thrive.</>,
+        type: "info",
+        actions: [{ label: "Vote", onClick: () => window.open("https://flowstate.network/flow-councils/42220/0x889e0aadaa3f8b28a794ef70da147827c620a590", "_blank", "noopener,noreferrer") }],
+      };
+    case "bountyWinner":
+      return {
+        message: <><strong>Bounty winner!</strong> Congrats! You placed #{n.placement} in the Week {n.week} Bounty and won ${n.prizeAmount}. Check Telegram or DM us to claim your reward.</>,
+        type: "success",
+        actions: [],
+      };
   }
-
-  if (type === "cosmetics") {
-    return (
-      <FeatureNotification
-        type="cosmetics"
-        title="Customize Your Look"
-        message="Did you know? You can personalize your game with cosmetics — tile skins, avatars, leaderboard flair, and more from the shop. Make BlockSlide uniquely yours!"
-        actionLabel="Browse cosmetics"
-        onAction={() => {
-          window.location.hash = "#shop";
-        }}
-        onDismiss={onDismiss}
-      />
-    );
-  }
-
-  if (type === "flowStateVoting") {
-    return (
-      <FeatureNotification
-        type="flowStateVoting"
-        title="Vote for BlockSlide"
-        message={
-          <>
-            Support BlockSlide by voting on{" "}
-            <a
-              href="https://flowstate.network/flow-councils/42220/0x889e0aadaa3f8b28a794ef70da147827c620a590"
-              target="_blank"
-              rel="noopener noreferrer"
-              style={{ color: "inherit", textDecoration: "underline" }}
-            >
-              Flow States
-            </a>
-            . Your verified account can vote to help BlockSlide thrive! (Verified
-            players only.)
-          </>
-        }
-        autoHideDuration={0}
-        onDismiss={onDismiss}
-      />
-    );
-  }
-
-  if (type === "bountyWinner") {
-    return (
-      <FeatureNotification
-        type="bountyWinner"
-        title="Bounty Winner!"
-        message={`Congrats! You placed #${placement} in the Week ${week} Bounty and won $${prizeAmount}. Check Telegram/DM us to claim your reward.`}
-        actionLabel="Got it"
-        onAction={onDismiss}
-        autoHideDuration={0}
-        onDismiss={onDismiss}
-      />
-    );
-  }
-
-  return null;
 }
 
 function SessionCountdown({ expiresAt }: { expiresAt: number }) {

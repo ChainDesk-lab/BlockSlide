@@ -9,7 +9,7 @@
  * 3. Send G$ withdrawals still pending confirmation.
  */
 import { checkReferralPayouts } from "./referrals";
-import { defaultScanOptions, headBlock, scanForward, sweep, type ScanResult } from "./scan";
+import { backfillNewKinds, defaultScanOptions, headBlock, scanForward, sweep, type ScanResult } from "./scan";
 import type { LedgerState } from "./state";
 import { createLedgerIfMissing, loadLedger, saveLedger, type LedgerLoad, type Redis, type SaveResult } from "./store";
 import { recheckPending } from "./withdrawals";
@@ -18,7 +18,7 @@ export type LedgerRefresh =
   | { status: "not_loaded"; load: Exclude<LedgerLoad, { status: "ok" | "missing" }> }
   | { status: "failed"; state: LedgerState; error: string }
   | {
-      status: "scanned"; state: LedgerState; head: number; scan: ScanResult; sweep: { chunks: number; added: number };
+      status: "scanned"; state: LedgerState; head: number; scan: ScanResult; sweep: { chunks: number; added: number }; newKinds: { chunks: number; added: number; done: boolean };
       save: SaveResult | "nothing_new"; referrals: { checked: number; added: number } | null; pending: { checked: number; counted: number; dropped: number } | null;
     };
 
@@ -37,17 +37,20 @@ export async function refreshLedger(redis: Redis, budgetMs: number, maxChunks?: 
     .catch((e) => { console.error("[ledger] referral check failed:", (e as Error).message); return null; });
   const work = structuredClone(load.state);
   let head: number, scan: ScanResult, swept = { chunks: 0, added: 0 };
+  let newKinds = { chunks: 0, added: 0, done: false };
   try {
     head = await headBlock(opts.clients);
     work.headSeen = Math.max(work.headSeen ?? 0, head);
     scan = await scanForward(work, head, opts);
+    // The UBI and daily-reward backfill runs before the sweep, within this refresh's budget.
+    newKinds = await backfillNewKinds(work, { ...opts, maxChunks: Math.max(0, opts.maxChunks - scan.chunks) });
     if (scan.caughtUp && Date.now() < opts.deadline) swept = await sweep(work, { ...opts, maxChunks: SWEEP_CHUNKS });
   } catch (err) {
     return { status: "failed", state: load.state, error: (err as Error).message };
   }
-  const save = scan.chunks > 0 || swept.chunks > 0 ? await saveLedger(redis, work, load.raw) : "nothing_new";
+  const save = scan.chunks > 0 || swept.chunks > 0 || newKinds.chunks > 0 ? await saveLedger(redis, work, load.raw) : "nothing_new";
 
   const deadline = started + budgetMs;
   const pending = await recheckPending(redis, opts.clients, deadline).catch((e) => { console.error("[ledger] pending recheck failed:", (e as Error).message); return null; });
-  return { status: "scanned", state: work, head, scan, sweep: swept, save, referrals, pending };
+  return { status: "scanned", state: work, head, scan, sweep: swept, newKinds, save, referrals, pending };
 }

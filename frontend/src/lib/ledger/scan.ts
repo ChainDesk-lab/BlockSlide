@@ -17,8 +17,8 @@
  */
 import { createPublicClient, http, parseAbi, type PublicClient } from "viem";
 import { celo } from "viem/chains";
-import { GAME_ADDRESS, GAME_TOPICS, GDOLLAR_ADDRESS, PRIZE_FROM_BLOCK, PRIZE_WALLET, TOPICS, addressTopic } from "./config";
-import { applyRange, legacyPurchases, type ChainLog, type LedgerState, type PriceGetter } from "./state";
+import { GAME_ADDRESS, GAME_TOPICS, GDOLLAR_ADDRESS, NEW_KINDS_FROM_BLOCK, NEW_KIND_TOPICS, PRIZE_FROM_BLOCK, PRIZE_WALLET, TOPICS, addressTopic } from "./config";
+import { addChainLogs, applyRange, legacyPurchases, type ChainLog, type LedgerState, type PriceGetter } from "./state";
 import { excludedRecipients } from "../prizeScan";
 
 export const CHUNK = 5_000;
@@ -81,9 +81,11 @@ export async function getLogs(client: PublicClient, filter: { address: string; t
 const GAME_FILTER = { address: GAME_ADDRESS, topics: [GAME_TOPICS] };
 const PRIZE_FILTER = { address: GDOLLAR_ADDRESS, topics: [TOPICS.transfer, addressTopic(PRIZE_WALLET)] };
 
+const NEW_KIND_FILTER = { address: GAME_ADDRESS, topics: [NEW_KIND_TOPICS] };
+
 /** One chunk, read `repeats` times per source and merged; null if a source never answered. */
-export async function readChunk(opts: Pick<ScanOptions, "clients" | "repeats">, from: number, to: number): Promise<ChainLog[] | null> {
-  const sources = to >= PRIZE_FROM_BLOCK ? [GAME_FILTER, PRIZE_FILTER] : [GAME_FILTER];
+export async function readChunk(opts: Pick<ScanOptions, "clients" | "repeats">, from: number, to: number, only?: "new"): Promise<ChainLog[] | null> {
+  const sources = only === "new" ? [NEW_KIND_FILTER] : to >= PRIZE_FROM_BLOCK ? [GAME_FILTER, PRIZE_FILTER] : [GAME_FILTER];
   const seen = new Map<string, ChainLog>();
   for (const filter of sources) {
     let answered = false;
@@ -196,4 +198,26 @@ export async function sweep(state: LedgerState, opts: ScanOptions): Promise<{ ch
     chunks += 1;
   }
   return { chunks, added };
+}
+
+/**
+ * Backfills the events added after the first scan (NEW_KIND_TOPICS: UBI contributions, daily rewards) from
+ * NEW_KINDS_FROM_BLOCK up to the checkpoint, `maxChunks` chunks at a time. Same reads as the forward scan
+ * (repeats, merged). Entries are keyed, so a range read twice adds nothing; the checkpoint never moves here.
+ * Stops at the first chunk it can't read, so the cursor never skips a range.
+ */
+export async function backfillNewKinds(state: LedgerState, opts: ScanOptions): Promise<{ chunks: number; added: number; done: boolean }> {
+  const excluded = excludedRecipients();
+  const nk = (state.newKinds ??= { cursor: NEW_KINDS_FROM_BLOCK });
+  let chunks = 0, added = 0;
+  while (nk.cursor <= state.checkpointBlock && chunks < opts.maxChunks && Date.now() <= opts.deadline) {
+    const from = nk.cursor;
+    const to = Math.min(from + CHUNK - 1, state.checkpointBlock);
+    const logs = await readChunk(opts, from, to, "new");
+    if (logs === null) break;
+    added += addChainLogs(state, logs, excluded);
+    nk.cursor = to + 1;
+    chunks += 1;
+  }
+  return { chunks, added, done: nk.cursor > state.checkpointBlock };
 }

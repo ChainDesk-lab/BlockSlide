@@ -1,9 +1,11 @@
 import { UNDO_ENABLED } from "../lib/constants";
-import { undoAvailability, type UndoAvailability } from "../lib/undoAvailability";
-import { useUndoMode } from "./useUndoMode";
+import type { UndoAvailability } from "../lib/undoAvailability";
 
-/** Undo availability for this session: the operator switch AND the live contract's support (see lib/undoAvailability). */
+/**
+ * Undo availability for this session. Each undo is charged on-chain as it happens (consumeUndo(player),
+ * restricted to the player on the V8 implementation), so it does not wait for the undo-at-submit probe:
+ * the operator switch alone decides.
+ */
 export function useUndoAvailability(): UndoAvailability {
-  const mode = useUndoMode();
-  return undoAvailability({ enabled: UNDO_ENABLED, mode });
+  return UNDO_ENABLED ? { available: true, reason: null } : { available: false, reason: "switched-off" };
 }
