@@ -1,7 +1,9 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { KIND_LABEL, TX_HASH_RE, type CampaignPayout } from "../../../src/lib/campaignPayouts";
+import { type CampaignPayout } from "../../../src/lib/campaignPayouts";
+import { canMarkPaid, markPaidLabel, payoutLabel, selectionState, toggleAll } from "../../../src/lib/adminModel";
+import { AddressChip, Alert, EmptyState, Money, Pill, Section, TxLink, formatG } from "./AdminUI";
 
 /**
  * Feedback bounty, X campaign and campus ambassador payouts. Nothing is sent from here: campus payouts are
@@ -38,13 +40,20 @@ export function CampaignPayoutsPanel({ token, onUnauthorized }: { token: string;
     if (!res?.ok) { setMessage({ kind: "error", text: "Couldn't load campaign payouts." }); return; }
     const body = (await res.json()) as { items: CampaignPayout[] };
     setItems(body.items);
+    // Forget selections that are no longer unpaid (paid elsewhere, or the list changed).
+    setSelected((s) => {
+      const open = new Set(body.items.filter((p) => p.status === "pending").map((p) => p.id));
+      return new Set([...s].filter((id) => open.has(id)));
+    });
   }, [token, onUnauthorized]);
 
   useEffect(() => { void load(); }, [load]);
 
-  const pending = useMemo(() => (items ?? []).filter((p) => p.status === "pending"), [items]);
-  const toggle = (id: string) => setSelected((s) => { const n = new Set(s); if (n.has(id)) n.delete(id); else n.add(id); return n; });
+  const list = items ?? [];
+  const sel = useMemo(() => selectionState(list, selected), [list, selected]);
+  const pending = list.filter((p) => p.status === "pending");
   const pendingTotal = pending.reduce((n, p) => n + p.amountG, 0);
+  const toggle = (id: string) => setSelected((s) => { const n = new Set(s); if (n.has(id)) n.delete(id); else n.add(id); return n; });
 
   const exportSafe = async () => {
     const res = await authedFetch("/api/admin/campaign-payouts?format=safe-csv", token).catch(() => null);
@@ -75,8 +84,10 @@ export function CampaignPayoutsPanel({ token, onUnauthorized }: { token: string;
 
   const markPaid = async () => {
     setMessage(null);
-    if (!TX_HASH_RE.test(txHash.trim())) { setMessage({ kind: "error", text: "Enter the transaction hash (0x + 64 hex characters)." }); return; }
-    if (!selected.size) { setMessage({ kind: "error", text: "Select the payouts this transaction paid." }); return; }
+    if (!canMarkPaid(selected.size, txHash)) {
+      setMessage({ kind: "error", text: selected.size ? "Enter the transaction hash (0x + 64 hex characters)." : "Select the payouts this transaction paid." });
+      return;
+    }
     setBusy(true);
     const res = await authedFetch("/api/admin/campaign-payouts", token, {
       method: "POST",
@@ -97,55 +108,125 @@ export function CampaignPayoutsPanel({ token, onUnauthorized }: { token: string;
     setMessage({ kind: "error", text: [body.error ?? "Couldn't mark them paid.", detail].filter(Boolean).join(" ") });
   };
 
-  return (
-    <section className="admin__section" aria-label="Campaign payouts">
-      <h2 className="admin__h2">Campaign and campus payouts</h2>
-      <p className="admin__meta">{pending.length} unpaid · {pendingTotal.toLocaleString("en-US")} G$ to send</p>
-      <div className="admin__row">
-        <button type="button" className="btn btn--xs" onClick={exportSafe} disabled={!pending.length}>Export unpaid as Safe CSV</button>
-      </div>
-      {items === null ? <p className="admin__meta">Loading…</p> : (
-        <table className="admin__table">
-          <thead><tr><th scope="col"><span className="admin__sr">Select</span></th><th scope="col">Type</th><th scope="col">Wallet</th><th scope="col">G$</th><th scope="col">Status</th></tr></thead>
-          <tbody>
-            {items.map((p) => (
-              <tr key={p.id}>
-                <td>{p.status === "pending" && <input type="checkbox" aria-label={`Select ${KIND_LABEL[p.kind]} ${short(p.payTo)}`} checked={selected.has(p.id)} onChange={() => toggle(p.id)} />}</td>
-                <td>{KIND_LABEL[p.kind]}{p.note && <span className="admin__meta"> · {p.note}</span>}</td>
-                <td title={p.payTo}>{short(p.payTo)}</td>
-                <td>{p.amountG.toLocaleString("en-US")}</td>
-                <td>{p.status === "paid" ? `Paid ${p.txHash ? short(p.txHash) : ""}` : "Pending"}</td>
-              </tr>
-            ))}
-            {!items.length && <tr><td colSpan={5}>No campaign payouts yet.</td></tr>}
-          </tbody>
-        </table>
-      )}
-      <form className="admin__row" aria-label="Add a campus ambassador payout" onSubmit={(e) => { e.preventDefault(); void addCampus(); }}>
-        <label className="admin__field">
-          <span>Campus ambassador wallet</span>
+  const hasUnpaid = sel.selectable.length > 0;
+  const addForm = (
+    <details className="card adm-details adm-collapsible">
+      <summary>Add campus payout</summary>
+      <form
+        className="adm-form adm-collapsible__form"
+        aria-label="Add a campus ambassador payout"
+        onSubmit={(e) => { e.preventDefault(); void addCampus(); }}
+      >
+        <label>
+          Campus ambassador wallet
           <input className="admin__input" value={campus.payTo} onChange={(e) => setCampus({ ...campus, payTo: e.target.value })} placeholder="0x…" spellCheck={false} />
         </label>
-        <label className="admin__field">
-          <span>G$</span>
+        <label>
+          G$
           <input className="admin__input" inputMode="numeric" value={campus.amountG} onChange={(e) => setCampus({ ...campus, amountG: e.target.value.replace(/[^0-9]/g, "") })} />
         </label>
-        <label className="admin__field">
-          <span>Note</span>
+        <label>
+          Note
           <input className="admin__input" value={campus.note} maxLength={200} onChange={(e) => setCampus({ ...campus, note: e.target.value })} placeholder="What it's for" />
         </label>
-        <button type="submit" className="btn btn--xs" disabled={busy || !campus.payTo || !campus.amountG || !campus.note.trim()}>Add campus payout</button>
+        <div className="adm-form__wide">
+          <button type="submit" className="admin__btn" disabled={busy || !campus.payTo || !campus.amountG || !campus.note.trim()}>Add campus payout</button>
+        </div>
       </form>
-      <div className="admin__row">
-        <label className="admin__field">
-          <span>Transaction hash of the Safe batch</span>
-          <input className="admin__input" value={txHash} onChange={(e) => setTxHash(e.target.value)} placeholder="0x…" spellCheck={false} />
-        </label>
-        <button type="button" className="btn btn--xs btn--primary" onClick={markPaid} disabled={busy || !selected.size}>
-          {busy ? "Checking on Celo…" : `Mark ${selected.size} paid`}
-        </button>
-      </div>
-      {message && <p className={message.kind === "error" ? "admin__error" : "admin__ok"} role={message.kind === "error" ? "alert" : "status"}>{message.text}</p>}
-    </section>
+    </details>
+  );
+
+  return (
+    <Section
+      id="campaign"
+      title="Campaign and campus payouts"
+      description={`${pending.length} unpaid · ${formatG(pendingTotal)} G$ to send. Export unpaid as a Safe batch, then mark them paid with the batch's transaction hash.`}
+      actions={
+        <button type="button" className="admin__ghost" onClick={exportSafe} disabled={!pending.length}>Export unpaid as Safe CSV</button>
+      }
+    >
+      {items === null ? (
+        <p className="admin__hint">Loading…</p>
+      ) : !list.length ? (
+        <EmptyState>No campaign payouts yet.</EmptyState>
+      ) : (
+        <div className="adm-table-wrap">
+          <table className="adm-table">
+            <thead>
+              <tr>
+                {hasUnpaid && (
+                  <th scope="col" className="adm-check">
+                    <input
+                      type="checkbox"
+                      aria-label="Select all unpaid payouts"
+                      checked={sel.allSelected}
+                      ref={(el) => { if (el) el.indeterminate = sel.someSelected; }}
+                      onChange={() => setSelected(toggleAll(list, selected))}
+                    />
+                  </th>
+                )}
+                <th scope="col">Type</th>
+                <th scope="col">Wallet</th>
+                <th scope="col" className="adm-num">G$</th>
+                <th scope="col">Status</th>
+              </tr>
+            </thead>
+            <tbody>
+              {list.map((p) => {
+                const label = payoutLabel(p);
+                return (
+                  <tr key={p.id}>
+                    {hasUnpaid && (
+                      <td className="adm-check">
+                        {p.status === "pending" && (
+                          <input
+                            type="checkbox"
+                            aria-label={`Select ${label.type} ${short(p.payTo)}`}
+                            checked={selected.has(p.id)}
+                            onChange={() => toggle(p.id)}
+                          />
+                        )}
+                      </td>
+                    )}
+                    <td>
+                      {label.type}
+                      {label.note && <span className="adm-cell-sub">{label.note}</span>}
+                    </td>
+                    <td><AddressChip address={p.payTo} /></td>
+                    <td className="adm-num"><Money value={p.amountG} /></td>
+                    <td>
+                      {p.status === "paid"
+                        ? <><Pill tone="paid">Paid</Pill>{p.txHash && <span className="adm-cell-sub"><TxLink hash={p.txHash} /></span>}</>
+                        : <Pill tone="pending">Pending</Pill>}
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+      )}
+
+      {hasUnpaid && (
+        <div className="adm-form adm-form--batch">
+          <label>
+            Transaction hash of the Safe batch
+            <input className="admin__input" value={txHash} onChange={(e) => setTxHash(e.target.value)} placeholder="0x…" spellCheck={false} />
+          </label>
+          <button
+            type="button"
+            className="admin__btn"
+            onClick={markPaid}
+            disabled={busy || !canMarkPaid(selected.size, txHash)}
+          >
+            {busy ? "Checking on Celo…" : markPaidLabel(selected.size)}
+          </button>
+        </div>
+      )}
+      {message && <Alert tone={message.kind === "error" ? "error" : "ok"}><p>{message.text}</p></Alert>}
+
+      {addForm}
+    </Section>
   );
 }
+

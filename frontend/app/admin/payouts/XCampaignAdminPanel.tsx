@@ -2,12 +2,19 @@
 
 import { useCallback, useEffect, useState } from "react";
 import type { XEntry } from "../../../src/lib/xCampaignStore";
+import { AddressChip, Alert, EmptyState, Pill, Section, type PillTone } from "./AdminUI";
 
 /**
  * X campaign entries: the post link, the screenshot (fetched through the admin route, never a public URL),
  * and Approve / Reject. Approve creates a pending payout; reject needs a reason the player will see.
  */
 const short = (a: string) => `${a.slice(0, 6)}…${a.slice(-4)}`;
+
+const STATUS: Record<string, { tone: PillTone; text: string }> = {
+  pending: { tone: "pending", text: "Pending" },
+  approved: { tone: "approved", text: "Approved" },
+  rejected: { tone: "rejected", text: "Rejected" },
+};
 
 function Screenshot({ token, wallet }: { token: string; wallet: string }) {
   const [url, setUrl] = useState<string | null>(null);
@@ -19,7 +26,7 @@ function Screenshot({ token, wallet }: { token: string; wallet: string }) {
       .then((b) => { if (b && !cancelled) { objectUrl = URL.createObjectURL(b); setUrl(objectUrl); } });
     return () => { cancelled = true; if (objectUrl) URL.revokeObjectURL(objectUrl); };
   }, [token, wallet]);
-  if (!url) return <span className="admin__meta">Screenshot unavailable</span>;
+  if (!url) return <span className="adm-cell-sub">No screenshot</span>;
   return <img className="admin__shot" src={url} alt={`Screenshot from ${short(wallet)}`} width={160} />;
 }
 
@@ -52,41 +59,63 @@ export function XCampaignAdminPanel({ token, onUnauthorized }: { token: string; 
     void load();
   };
 
+  const waiting = entries ? entries.filter((e) => e.status === "pending").length : null;
+
   return (
-    <section className="admin__section" aria-label="X campaign entries">
-      <h2 className="admin__h2">X campaign entries</h2>
-      <p className="admin__meta">{entries ? `${entries.filter((e) => e.status === "pending").length} waiting for review` : "Loading…"}</p>
-      {message && <p className={message.kind === "error" ? "admin__error" : "admin__ok"} role={message.kind === "error" ? "alert" : "status"}>{message.text}</p>}
-      {entries && (
-        <div className="admin__scroll">
-          <table className="admin__table">
-            <thead><tr><th scope="col">Wallet</th><th scope="col">Post</th><th scope="col">Screenshot</th><th scope="col">Status</th><th scope="col">Decide</th></tr></thead>
+    <Section
+      id="x-campaign"
+      title="X campaign"
+      description={waiting === null ? "Loading…" : `${waiting} waiting for review. Approve creates a pending payout; a rejection needs a reason the player sees.`}
+    >
+      {message && <Alert tone={message.kind === "error" ? "error" : "ok"}><p>{message.text}</p></Alert>}
+      {!entries ? null : !entries.length ? (
+        <EmptyState>No X entries yet.</EmptyState>
+      ) : (
+        <div className="adm-table-wrap">
+          <table className="adm-table">
+            <thead>
+              <tr>
+                <th scope="col">Wallet</th>
+                <th scope="col">Post</th>
+                <th scope="col">Screenshot</th>
+                <th scope="col">Status</th>
+                <th scope="col">Decision</th>
+              </tr>
+            </thead>
             <tbody>
               {entries.map((e) => (
                 <tr key={e.wallet}>
-                  <td title={e.wallet}>{short(e.wallet)}</td>
-                  <td><a href={e.postUrl} target="_blank" rel="noopener noreferrer">Open post</a></td>
+                  <td><AddressChip address={e.wallet} /></td>
+                  <td><a className="adm-tx" href={e.postUrl} target="_blank" rel="noopener noreferrer">Open post ↗</a></td>
                   <td><Screenshot token={token} wallet={e.wallet} /></td>
-                  <td>{e.status}{e.reason ? ` (${e.reason})` : ""}</td>
+                  <td>
+                    <Pill tone={STATUS[e.status]?.tone ?? "neutral"}>{STATUS[e.status]?.text ?? e.status}</Pill>
+                    {e.reason && <span className="adm-cell-sub">{e.reason}</span>}
+                  </td>
                   <td>
                     {e.status === "pending" && (
-                      <div className="admin__row">
-                        <button type="button" className="btn btn--xs btn--primary" onClick={() => decide(e.wallet, "approve")}>Approve</button>
-                        <label className="admin__field">
-                          <span>Reason if rejected</span>
-                          <input className="admin__input" value={reasons[e.wallet] ?? ""} maxLength={200} onChange={(ev) => setReasons((r) => ({ ...r, [e.wallet]: ev.target.value }))} />
-                        </label>
-                        <button type="button" className="btn btn--xs" onClick={() => decide(e.wallet, "reject")}>Reject</button>
+                      <div className="adm-decide">
+                        <div className="adm-btn-row">
+                          <button type="button" className="admin__btn" onClick={() => decide(e.wallet, "approve")}>Approve</button>
+                          <button type="button" className="admin__ghost" onClick={() => decide(e.wallet, "reject")}>Reject</button>
+                        </div>
+                        <input
+                          className="admin__input"
+                          aria-label={`Reason if rejected, for ${short(e.wallet)}`}
+                          placeholder="Reason if rejected"
+                          value={reasons[e.wallet] ?? ""}
+                          maxLength={200}
+                          onChange={(ev) => setReasons((r) => ({ ...r, [e.wallet]: ev.target.value }))}
+                        />
                       </div>
                     )}
                   </td>
                 </tr>
               ))}
-              {!entries.length && <tr><td colSpan={5}>No entries yet.</td></tr>}
             </tbody>
           </table>
         </div>
       )}
-    </section>
+    </Section>
   );
 }
