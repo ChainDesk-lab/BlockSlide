@@ -412,3 +412,12 @@ export function CopyIcon({ className, size = 16 }: IconProps) {
     </LineIcon>
   );
 }
+
+export function XIcon({ className, size = 18 }: IconProps) {
+  return (
+    <svg {...base(size, className)}>
+      <path d="M4 4l16 16" />
+      <path d="M20 4L4 20" />
+    </svg>
+  );
+}
