@@ -67,8 +67,14 @@ export const DRAFT_PREFIX = "blockslide:feedback-draft:v1:";
 export interface FeedbackDraft { index: number; answers: Record<string, unknown> }
 export type DraftStore = Pick<Storage, "getItem" | "setItem" | "removeItem">;
 
-export function draftKey(address: string): string {
-  return DRAFT_PREFIX + address.toLowerCase();
+/** Saved progress for one wallet in one round. */
+export function draftKey(address: string, campaignId: string): string {
+  return `${DRAFT_PREFIX}${address.toLowerCase()}:${campaignId}`;
+}
+
+/** Saved progress for the preview (no wallet). Separate from any real player's key. */
+export function previewDraftKey(campaignId: string): string {
+  return `${DRAFT_PREFIX}preview:${campaignId}`;
 }
 
 /** The browser's localStorage, or null when it is blocked (private mode, disabled storage). */

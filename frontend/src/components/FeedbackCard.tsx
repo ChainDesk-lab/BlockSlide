@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, type CSSProperties, type ReactNode } from "react";
+import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import Pip from "./Pip";
 import { CoinBurst } from "./FeelFx";
 import {
@@ -15,7 +15,7 @@ import { previewOpensCopy, previewStatus } from "../lib/feedbackPreview";
 import { OPTION_ICON, PLACEHOLDER, type FeedbackIconName } from "../lib/feedbackDisplay";
 import {
   answerSummary, bonusPlacesLeft, canAdvance, clearDraft, defaultDraftStore, draftKey, loadDraft, pipLineFor,
-  progressPct, reviewIndex, saveDraft, scoreHue, stepLabel, textCounter,
+  previewDraftKey, progressPct, reviewIndex, saveDraft, scoreHue, stepLabel, textCounter, type DraftStore,
 } from "../lib/feedbackStepper";
 
 /** The picks after toggling `o`. An exclusive option clears the others, and any other option clears it. */
@@ -190,8 +190,8 @@ function QuestionStep({ q, value, onChange }: { q: FeedbackQuestion; value: unkn
   );
 }
 
-/** The question step, its progress and Pip's line, then Back and Next. Next waits until the answer is valid. */
-function StepFlow({ status, answers, setAnswers, index, setIndex, dir, setDir, submit, onSubmit, preview }: {
+/** The question step: progress, Pip's line, then the answer. Back and Next live in the sticky footer. */
+function StepFlow({ status, answers, setAnswers, index, setIndex, dir, setDir, editing, setEditing, saved, submit, onSubmit, preview }: {
   status: FeedbackStatus;
   answers: Record<string, unknown>;
   setAnswers: (fn: (a: Record<string, unknown>) => Record<string, unknown>) => void;
@@ -199,6 +199,9 @@ function StepFlow({ status, answers, setAnswers, index, setIndex, dir, setDir, s
   setIndex: (i: number) => void;
   dir: 1 | -1;
   setDir: (d: 1 | -1) => void;
+  editing: boolean;
+  setEditing: (e: boolean) => void;
+  saved: boolean;
   submit: SubmitState;
   onSubmit: (answers: Record<string, unknown>) => void;
   preview: boolean;
@@ -215,6 +218,19 @@ function StepFlow({ status, answers, setAnswers, index, setIndex, dir, setDir, s
   const go = (n: number) => {
     setDir(n >= index ? 1 : -1);
     setIndex(n);
+  };
+  // After Edit from the review, Next goes back to the review instead of the next question.
+  const next = () => {
+    if (editing) {
+      setEditing(false);
+      go(reviewIndex(total));
+      return;
+    }
+    go(index + 1);
+  };
+  const edit = (i: number) => {
+    setEditing(true);
+    go(i);
   };
   const rewardLine = status.rewardsLeft === 0
     ? "The reward pool is finished. Feedback is still welcome."
@@ -255,7 +271,7 @@ function StepFlow({ status, answers, setAnswers, index, setIndex, dir, setDir, s
                       <span className="fb-review__q">{item.label}</span>
                       <span className={`fb-review__a${summary ? "" : " is-skipped"}`}>{summary || "Skipped"}</span>
                     </div>
-                    <button type="button" className="fb-edit" onClick={() => go(i)} aria-label={`Edit: ${item.label}`}>Edit</button>
+                    <button type="button" className="fb-edit" onClick={() => edit(i)} aria-label={`Edit: ${item.label}`}>Edit</button>
                   </li>
                 );
               })}
@@ -270,14 +286,17 @@ function StepFlow({ status, answers, setAnswers, index, setIndex, dir, setDir, s
         )}
       </div>
 
-      <nav className="fb-nav" aria-label="Feedback steps">
-        <button type="button" className="btn btn--ghost" disabled={index === 0} onClick={() => go(index - 1)}>Back</button>
-        {!review && (
-          <button type="button" className="btn btn--primary" disabled={!ok} onClick={() => go(index + 1)}>
-            {index === total - 1 ? "Review" : "Next"}
-          </button>
-        )}
-      </nav>
+      <div className="fb-foot">
+        <p className={`fb-saved${saved ? " is-on" : ""}`} role="status" aria-live="polite">{saved ? "Progress saved" : ""}</p>
+        <nav className="fb-nav" aria-label="Feedback steps">
+          {index > 0 ? <button type="button" className="btn btn--ghost" onClick={() => go(index - 1)}>Back</button> : <span />}
+          {!review && (
+            <button type="button" className="btn btn--primary" disabled={!ok} onClick={next}>
+              {editing ? "Next" : index === total - 1 ? "Review" : "Next"}
+            </button>
+          )}
+        </nav>
+      </div>
     </>
   );
 }
@@ -337,49 +356,78 @@ function Teaser({ status }: { status: FeedbackStatus }) {
   );
 }
 
-/** Pure view: every state the profile card can show. */
-export function FeedbackCardView({ status: given, submit, isOwn, verified, onSubmit, preview = false, draftKey: key = null, initialStep, initialAnswers }: {
+/** Pure view: every state the profile card can show. The answers and the step live here, above the steps. */
+export function FeedbackCardView({ status: given, submit, isOwn, verified, onSubmit, preview = false, draftKey: key = null, store, initialStep, initialAnswers }: {
   status: FeedbackStatus | null;
   submit: SubmitState;
   isOwn: boolean;
   verified: boolean;
   onSubmit: (answers: Record<string, unknown>) => void;
-  /** Preview: the full stepper before the round opens. Sending stays off. */
+  /** Preview: the full stepper before the round opens. Sending stays off; progress is still saved (under the preview key). */
   preview?: boolean;
-  /** localStorage key for saved progress; null means no saving (preview, or no wallet). */
+  /** localStorage key for saved progress; null means no saving. */
   draftKey?: string | null;
-  /** Starting step and answers, for tests and the preview screenshots. */
+  /** Storage to use; defaults to the browser's localStorage. Tests pass their own. */
+  store?: DraftStore | null;
+  /** Starting step and answers, for tests and the screenshots. */
   initialStep?: number;
   initialAnswers?: Record<string, unknown>;
 }) {
   const [answers, setAnswers] = useState<Record<string, unknown>>(initialAnswers ?? {});
   const [index, setIndex] = useState(initialStep ?? 0);
   const [dir, setDir] = useState<1 | -1>(1);
-  const [restored, setRestored] = useState(!key || preview);
+  const [editing, setEditing] = useState(false);
+  const [restored, setRestored] = useState(!key);
+  const [saved, setSaved] = useState(false);
+  const dirty = useRef(false);
+  const storeOf = () => (store === undefined ? defaultDraftStore() : store);
 
-  // Restore a saved draft once; save each change after that; clear it once the send succeeds.
+  // Restore saved progress once the key is known (on load, on refresh, and when the page is opened again).
   useEffect(() => {
-    if (!key || preview) return;
-    const saved = loadDraft(defaultDraftStore(), key, FEEDBACK_CAMPAIGN.questions);
-    if (saved) {
-      setAnswers(saved.answers);
-      setIndex(saved.index);
+    if (!key) return;
+    const draft = loadDraft(storeOf(), key, FEEDBACK_CAMPAIGN.questions);
+    if (draft) {
+      setAnswers(draft.answers);
+      setIndex(draft.index);
     }
     setRestored(true);
-  }, [key, preview]);
+    // storeOf is read once per key on purpose.
+  }, [key]);
+
+  // Save after each change the player made (not after the restore itself), and say so briefly.
   useEffect(() => {
-    if (!key || preview || !restored) return;
-    saveDraft(defaultDraftStore(), key, { index, answers });
-  }, [key, preview, restored, index, answers]);
+    if (!key || !restored || !dirty.current) return;
+    dirty.current = false;
+    saveDraft(storeOf(), key, { index, answers });
+    setSaved(true);
+  }, [key, restored, index, answers]);
+
   useEffect(() => {
-    if (key && submit.status === "sent") clearDraft(defaultDraftStore(), key);
-  }, [key, submit.status]);
+    if (!saved) return;
+    const t = setTimeout(() => setSaved(false), 1800);
+    return () => clearTimeout(t);
+  }, [saved]);
+
+  // A successful send clears the saved answers (never in preview, which sends nothing).
+  useEffect(() => {
+    if (!key || preview || submit.status !== "sent") return;
+    clearDraft(storeOf(), key);
+  }, [key, preview, submit.status]);
+
+  const changeAnswers = (fn: (a: Record<string, unknown>) => Record<string, unknown>) => {
+    dirty.current = true;
+    setAnswers(fn);
+  };
+  const changeIndex = (i: number) => {
+    dirty.current = true;
+    setIndex(i);
+  };
 
   if (!isOwn && !preview) return null;
   if (preview) {
     return (
       <section id="feedback" className="fb" aria-label="Feedback">
-        <StepFlow status={given ?? previewStatus()} answers={answers} setAnswers={setAnswers} index={index} setIndex={setIndex} dir={dir} setDir={setDir} submit={submit} onSubmit={() => {}} preview />
+        <StepFlow status={given ?? previewStatus()} answers={answers} setAnswers={changeAnswers} index={index} setIndex={changeIndex} dir={dir} setDir={setDir} editing={editing} setEditing={setEditing} saved={saved} submit={submit} onSubmit={() => {}} preview />
       </section>
     );
   }
@@ -412,7 +460,7 @@ export function FeedbackCardView({ status: given, submit, isOwn, verified, onSub
   }
   return (
     <section id="feedback" className="fb" aria-label="Feedback">
-      <StepFlow status={status} answers={answers} setAnswers={setAnswers} index={index} setIndex={setIndex} dir={dir} setDir={setDir} submit={submit} onSubmit={onSubmit} preview={false} />
+      <StepFlow status={status} answers={answers} setAnswers={changeAnswers} index={index} setIndex={changeIndex} dir={dir} setDir={setDir} editing={editing} setEditing={setEditing} saved={saved} submit={submit} onSubmit={onSubmit} preview={false} />
     </section>
   );
 }
@@ -422,6 +470,8 @@ export default function FeedbackCard({ address, isOwn, verified, preview = false
   const { status, loading, submit, state } = useFeedback(isOwn ? address : undefined);
   if (!isOwn && !preview) return null;
   if (!preview && loading && !status) return <section id="feedback" className="fb" aria-label="Feedback"><p className="fb__note">Loading…</p></section>;
+  const campaignId = FEEDBACK_CAMPAIGN.id;
+  const key = preview ? previewDraftKey(campaignId) : isOwn && address ? draftKey(address, campaignId) : null;
   return (
     <FeedbackCardView
       status={status}
@@ -430,7 +480,7 @@ export default function FeedbackCard({ address, isOwn, verified, preview = false
       verified={verified}
       onSubmit={(a) => void submit(a)}
       preview={preview}
-      draftKey={isOwn && address && !preview ? draftKey(address) : null}
+      draftKey={key}
     />
   );
 }

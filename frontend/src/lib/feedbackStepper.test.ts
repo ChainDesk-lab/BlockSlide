@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { FEEDBACK_CAMPAIGN, type FeedbackQuestion } from "../config/campaigns";
 import {
-  answerSummary, bonusPlacesLeft, canAdvance, clearDraft, draftKey, DRAFT_PREFIX, loadDraft, pipLineFor, progressPct,
+  answerSummary, bonusPlacesLeft, canAdvance, clearDraft, draftKey, previewDraftKey, DRAFT_PREFIX, loadDraft, pipLineFor, progressPct,
   reviewIndex, saveDraft, scoreHue, stepLabel, textCounter, type DraftStore,
 } from "./feedbackStepper";
 
@@ -118,10 +118,12 @@ describe("score colour and review text", () => {
 });
 
 describe("saved progress", () => {
-  const key = draftKey("0xABCDef0000000000000000000000000000000001");
+  const key = draftKey("0xABCDef0000000000000000000000000000000001", "feedback-2026-12");
 
   it("keys the draft by wallet, lower-cased", () => {
-    expect(key).toBe(DRAFT_PREFIX + "0xabcdef0000000000000000000000000000000001");
+    expect(key).toBe(DRAFT_PREFIX + "0xabcdef0000000000000000000000000000000001:feedback-2026-12");
+    expect(previewDraftKey("feedback-2026-12")).toBe(DRAFT_PREFIX + "preview:feedback-2026-12");
+    expect(draftKey("0xAAA", "c1")).not.toBe(draftKey("0xBBB", "c1"));
   });
 
   it("round-trips the step and the answers", () => {

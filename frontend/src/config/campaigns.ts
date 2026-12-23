@@ -46,6 +46,8 @@ export interface ScaleQuestion extends FeedbackQuestionBase {
 export type FeedbackQuestion = TextQuestion | SingleQuestion | MultiQuestion | ScaleQuestion;
 
 export interface FeedbackCampaign {
+  /** Stable id for this round; keys the saved progress in the browser. */
+  id: string;
   startsAt: string;
   endsAt: string;
   /** Total G$ for the campaign. */
@@ -58,6 +60,7 @@ export interface FeedbackCampaign {
 }
 
 export const FEEDBACK_CAMPAIGN: FeedbackCampaign = {
+  id: "feedback-2026-12",
   startsAt: "2026-12-23T13:00:00.000Z",
   endsAt: "2027-01-06T22:59:00.000Z",
   poolG: 5000,
