@@ -45,17 +45,18 @@ describe("preview form", () => {
     status: null, submit: idle, isOwn, verified: true, onSubmit: () => {}, preview,
   }));
 
-  it("shows all nine questions and the opening note, with submit disabled", () => {
+  it("opens the stepper on question 1, with the opening note and Next waiting for an answer", () => {
     const out = html(true);
     expect(out).toContain("Preview: opens Wed 2:00 PM WAT");
-    for (const q of previewStatus().questions) expect(out).toContain(q.label);
-    expect(out).toMatch(/fb__send" disabled=""/);
+    expect(out).toContain("Question 1 of 9");
+    expect(out).toContain(previewStatus().questions[0].label);
+    expect(out).toMatch(/class="btn btn--primary" disabled=""/);
   });
 
   it("the preview renders for a visitor who is not the owner, since it only comes in when the gate allows it", () => {
     const out = html(true, false);
     expect(out).toContain("Preview: opens Wed 2:00 PM WAT");
-    expect(out).toMatch(/fb__send" disabled=""/);
+    expect(out).toContain("Question 1 of 9");
   });
 
   it("without the preview flag, a visitor who is not the owner sees nothing", () => {

@@ -1,27 +1,204 @@
-/* Feedback bounty: profile card and Pip reminder. Uses the app's tokens (game-feel.css). Fits 360 x 640. */
-.fb { margin: 12px 0; padding: 14px; border-radius: 16px; border: 1px solid var(--border); background: var(--surface, #fff); }
-.fb__title { margin: 0 0 6px; font-size: 16px; }
-.fb__note { margin: 0 0 10px; font-size: 13px; line-height: 1.4; }
-.fb__form { display: grid; gap: 10px; }
-.fb__field { display: grid; gap: 4px; }
-.fb__label { font-size: 13px; }
-.fb__input { width: 100%; box-sizing: border-box; resize: vertical; min-height: 56px; padding: 8px 10px; border-radius: 10px; border: 1px solid var(--border); font: inherit; background: transparent; color: inherit; }
-.fb__error { margin: 0; color: #b42318; font-size: 13px; }
-.fb__send { justify-self: start; }
+/* Feedback: the profile card (a one-question-at-a-time stepper), the review and success screens, and the Pip
+   reminder. Uses the app's tokens (index.css) and buttons. Fits 360 x 640; mobile first. Motion is off under
+   prefers-reduced-motion. */
 
+.fb {
+  margin: 12px 0;
+  padding: 16px;
+  border-radius: 18px;
+  border: 1px solid var(--border);
+  background: var(--surface, #fff);
+  display: grid;
+  gap: 14px;
+}
+
+/* Hero: Pip, the title and the reward pills on a soft brand gradient. */
+.fb-hero {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 12px;
+  align-items: center;
+  padding: 14px;
+  border-radius: 14px;
+  background:
+    radial-gradient(120% 140% at 0% 0%, rgba(var(--brand-rgb), 0.28), transparent 60%),
+    linear-gradient(135deg, rgba(var(--brand-rgb), 0.12), rgba(var(--brand-rgb), 0.04));
+  border: 1px solid rgba(var(--brand-rgb), 0.22);
+}
+.fb-hero__pip { display: block; }
+.fb-hero__text { display: grid; gap: 4px; min-width: 0; }
+.fb-hero__title { margin: 0; font-family: var(--font-display, inherit); font-size: 18px; line-height: 1.2; }
+.fb-hero__sub { margin: 0; font-size: 13px; line-height: 1.4; opacity: 0.85; }
+
+.fb-pills { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 4px; }
+.fb-pill {
+  display: inline-flex; flex-direction: column; gap: 2px;
+  padding: 5px 10px; border-radius: 999px;
+  font-size: 12px; font-weight: 700; line-height: 1.2;
+}
+.fb-pill small { font-size: 11px; font-weight: 500; opacity: 0.85; }
+.fb-pill--brand { background: var(--brand); color: #fff; }
+.fb-pill--gold { background: rgba(245, 158, 11, 0.18); color: var(--warning, #b45309); border: 1px solid rgba(245, 158, 11, 0.45); }
+
+.fb-teaser__when { margin: 0; font-size: 14px; font-weight: 600; }
+.fb-countdown { margin: 0; font-size: 13px; opacity: 0.8; font-variant-numeric: tabular-nums; }
+
+.fb__note { margin: 0; font-size: 13px; line-height: 1.4; }
+.fb__preview-note { margin: 0; font-size: 13px; line-height: 1.4; opacity: 0.9; }
+.fb__error { margin: 0; color: var(--error, #b42318); font-size: 13px; }
+.fb-hint { margin: 0; font-size: 12px; opacity: 0.75; }
+
+/* Progress bar: the fill animates between steps. */
+.fb-progress { display: grid; gap: 6px; }
+.fb-progress__meta { display: flex; justify-content: space-between; font-size: 12px; font-weight: 600; letter-spacing: 0.02em; opacity: 0.8; }
+.fb-progress__track { height: 8px; border-radius: 999px; background: rgba(var(--brand-rgb), 0.14); overflow: hidden; }
+.fb-progress__fill {
+  height: 100%; border-radius: 999px;
+  background: linear-gradient(90deg, var(--brand), var(--accent-green, #10b981));
+  transition: width 420ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+/* Pip's short line, never blocking. */
+.fb-pipline {
+  display: flex; align-items: center; gap: 8px; margin: 0;
+  padding: 8px 12px; border-radius: 12px;
+  background: rgba(var(--brand-rgb), 0.08);
+  font-size: 14px; font-weight: 600;
+}
+
+/* One step at a time. The key on the wrapper remounts it, so the slide plays for each step. */
+.fb-step { display: grid; gap: 12px; animation: fb-in 280ms ease both; --fb-x: 18px; }
+.fb-step--back { --fb-x: -18px; }
+@keyframes fb-in {
+  from { opacity: 0; transform: translateX(var(--fb-x)); }
+  to { opacity: 1; transform: none; }
+}
+
+.fb-q { border: 0; margin: 0; padding: 0; min-width: 0; display: grid; gap: 10px; }
+.fb-q__label { font-size: 16px; font-weight: 700; line-height: 1.3; padding: 0; margin: 0; }
+
+/* Chips: large tappable cards with an icon and a check when chosen. */
+.fb-chips { display: grid; gap: 8px; }
+.fb-chip {
+  position: relative;
+  display: flex; align-items: center; gap: 12px;
+  min-height: 52px; padding: 10px 12px;
+  border-radius: 14px;
+  border: 1.5px solid var(--border);
+  background: var(--cell, transparent);
+  cursor: pointer;
+  transition: background 160ms ease, border-color 160ms ease, transform 120ms ease;
+  -webkit-tap-highlight-color: transparent;
+}
+.fb-chip:active { transform: scale(0.99); }
+.fb-chip__input { position: absolute; opacity: 0; width: 1px; height: 1px; pointer-events: none; margin: 0; }
+.fb-chip__icon { display: inline-flex; flex: 0 0 auto; color: var(--brand); }
+.fb-chip__text { flex: 1 1 auto; font-size: 15px; line-height: 1.3; }
+.fb-chip__check { display: inline-flex; color: var(--brand); }
+.fb-chip.is-on { border-color: var(--brand); background: rgba(var(--brand-rgb), 0.16); box-shadow: 0 0 0 1px var(--brand) inset; }
+.fb-chip.is-on .fb-chip__icon { color: var(--brand); }
+.fb-chip.is-full { opacity: 0.45; cursor: not-allowed; }
+.fb-chip:focus-within { outline: 2px solid var(--brand); outline-offset: 2px; }
+
+/* Scale 1 to 5: five equal steps. */
+.fb-steps { display: grid; grid-template-columns: repeat(5, 1fr); gap: 8px; }
+.fb-step-btn {
+  position: relative; display: grid; place-items: center;
+  min-height: 52px; border-radius: 14px;
+  border: 1.5px solid var(--border); font-weight: 700; font-size: 18px;
+  cursor: pointer; transition: background 160ms ease, border-color 160ms ease;
+}
+.fb-step-btn.is-on { background: var(--brand); border-color: var(--brand); color: #fff; }
+.fb-step-btn:focus-within { outline: 2px solid var(--brand); outline-offset: 2px; }
+
+/* Scale 0 to 10: pills from red through amber to green. --score is the hue (0 to 120). */
+.fb-scores { display: grid; grid-template-columns: repeat(6, 1fr); gap: 6px; }
+.fb-score {
+  position: relative; display: grid; place-items: center;
+  min-height: 44px; border-radius: 12px;
+  border: 1.5px solid hsl(var(--score) 62% 46%);
+  color: hsl(var(--score) 62% 40%);
+  font-weight: 700; font-size: 16px;
+  cursor: pointer; transition: background 160ms ease, transform 120ms ease;
+}
+.fb-score.is-on { background: hsl(var(--score) 66% 42%); color: #fff; border-color: hsl(var(--score) 66% 36%); transform: scale(1.04); }
+.fb-score:focus-within { outline: 2px solid var(--brand); outline-offset: 2px; }
+.fb-scale-labels { display: flex; justify-content: space-between; font-size: 12px; opacity: 0.75; }
+
+/* Text answers. */
+.fb-input {
+  width: 100%; box-sizing: border-box; resize: vertical; min-height: 96px;
+  padding: 10px 12px; border-radius: 12px;
+  border: 1.5px solid var(--border); font: inherit; font-size: 15px; line-height: 1.4;
+  background: transparent; color: inherit;
+}
+.fb-input:focus { outline: 2px solid var(--brand); outline-offset: 1px; }
+.fb-counter { margin: 0; font-size: 12px; opacity: 0.75; font-variant-numeric: tabular-nums; }
+.fb-counter.is-ok { color: var(--success, #10b981); opacity: 1; font-weight: 600; }
+
+/* Footer: Back, Next and the saved note stay at the bottom of the card, clear of the app's tab bar. */
+.fb-foot {
+  position: sticky; bottom: var(--bnav-h, 0px); z-index: 5;
+  display: grid; gap: 6px;
+  margin: 0 -16px -16px; padding: 10px 16px 16px;
+  background: var(--surface, #fff);
+  border-top: 1px solid var(--border);
+  border-radius: 0 0 18px 18px;
+}
+@media (min-width: 560px) { .fb-foot { margin: 0 -22px -22px; padding: 10px 22px 16px; } }
+.fb-saved { min-height: 16px; margin: 0; font-size: 12px; font-weight: 600; color: var(--success, #10b981); opacity: 0; transition: opacity 240ms ease; }
+.fb-saved.is-on { opacity: 1; }
+.fb-nav { display: flex; justify-content: space-between; gap: 10px; }
+.fb-nav .btn { min-width: 110px; }
+
+/* Review. */
+.fb-review { display: grid; gap: 12px; }
+.fb-review__title { margin: 0; font-size: 16px; }
+.fb-review__list { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.fb-review__item {
+  display: flex; align-items: center; justify-content: space-between; gap: 10px;
+  padding: 10px 12px; border-radius: 12px; border: 1px solid var(--border);
+}
+.fb-review__text { display: grid; gap: 2px; min-width: 0; }
+.fb-review__q { font-size: 12px; opacity: 0.75; }
+.fb-review__a { font-size: 14px; font-weight: 600; overflow-wrap: anywhere; }
+.fb-review__a.is-skipped { opacity: 0.6; font-weight: 500; font-style: italic; }
+.fb-send {
+  width: 100%; min-height: 56px; display: grid; gap: 2px; place-items: center;
+  font-size: 17px;
+}
+.fb-send small { font-size: 12px; font-weight: 600; opacity: 0.9; }
+
+/* Edit a review line: a small brand outline. */
+.fb-edit {
+  flex: 0 0 auto; padding: 6px 14px; border-radius: 999px;
+  border: 1.5px solid var(--brand); background: transparent; color: var(--brand);
+  font: inherit; font-size: 13px; font-weight: 700; cursor: pointer;
+}
+.fb-edit:hover { background: rgba(var(--brand-rgb), 0.1); }
+.fb-edit:focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; }
+
+/* Success. */
+.fb-done { display: grid; justify-items: center; gap: 10px; padding: 8px 4px 4px; text-align: center; }
+.fb-done__pip { position: relative; display: grid; place-items: center; }
+.fb-done__title { margin: 0; font-family: var(--font-display, inherit); font-size: 24px; }
+.fb-done__text { margin: 0; font-size: 15px; line-height: 1.4; max-width: 30ch; }
+.fb-done__share { display: inline-flex; align-items: center; gap: 8px; }
+
+/* Pip reminder (FeedbackPip). */
 .fb-pip { max-width: 340px; }
 .fb-pip__card { display: grid; justify-items: center; gap: 12px; padding: 18px; text-align: center; }
 .fb-pip__title { margin: 0; font-size: 18px; line-height: 1.3; }
 .fb-pip__actions { display: flex; gap: 8px; justify-content: center; }
-.fb__hint { font-size: 12px; opacity: 0.7; }
 
-/* Choice questions: one fieldset per question, options as rows; the scale as a row of steps. */
-.fb__choices { border: 0; margin: 0; padding: 0; min-width: 0; }
-.fb__choices > .fb__label { padding: 0; margin-bottom: 6px; }
-.fb__choice { display: flex; align-items: center; gap: 8px; margin: 4px 0; font-size: 0.92rem; cursor: pointer; }
-.fb__choice input { margin: 0; }
-.fb__choice input:disabled { cursor: not-allowed; }
-.fb__choice:has(input:disabled) { opacity: 0.5; }
-.fb__scale { display: flex; flex-wrap: wrap; gap: 6px; }
-.fb__scale-step { display: inline-flex; align-items: center; gap: 4px; padding: 4px 8px; border: 1px solid currentColor; border-radius: 6px; font-size: 0.9rem; cursor: pointer; }
-.fb__scale-step input { margin: 0; }
+@media (min-width: 560px) {
+  .fb { padding: 22px; }
+  .fb-chips { grid-template-columns: 1fr 1fr; }
+  .fb-pill { flex-direction: row; align-items: baseline; gap: 6px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .fb-step { animation: none; }
+  .fb-progress__fill, .fb-chip, .fb-score, .fb-step-btn { transition: none; }
+  .fb-score.is-on { transform: none; }
+}
