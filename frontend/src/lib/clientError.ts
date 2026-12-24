@@ -17,6 +17,14 @@ export type ClientErrorReport = {
   detail?: string | null;
   /** True when the player pressed Report problem. */
   reported?: boolean;
+  /** Public wallet address (0x…40 hex). Addresses are public; no keys or signed data. */
+  walletAddress?: string;
+  /** Connector id/name from wagmi (e.g. "io.metamask", "walletConnect"). */
+  walletConnector?: string;
+  /** Chain id the wallet was on when the error happened. */
+  chainId?: number;
+  /** Host only (no path, query or key) of the RPC endpoint that returned the error. */
+  rpcHost?: string;
 };
 
 const clip = (v: unknown, max: number): string => (typeof v === "string" ? v.slice(0, max) : "");
@@ -37,10 +45,16 @@ export function sanitizeClientError(input: unknown): ClientErrorReport | null {
     revertReason: clip(r.revertReason, 80) || null,
     appVersion: clip(r.appVersion, 40) || "unknown",
   };
-  // Automatic reports keep the original shape. Only a player's Report problem adds detail.
+  const out: ClientErrorReport = { ...base };
   const detail = clip(r.detail, 160);
-  if (detail) return { ...base, detail, reported: r.reported === true };
-  return base;
+  if (detail) { out.detail = detail; out.reported = r.reported === true; }
+  if (typeof r.walletAddress === "string" && /^0x[0-9a-fA-F]{40}$/.test(r.walletAddress)) out.walletAddress = r.walletAddress;
+  const connector = clip(r.walletConnector, 40);
+  if (connector && /^[A-Za-z0-9 ._:-]+$/.test(connector)) out.walletConnector = connector;
+  if (Number.isInteger(r.chainId) && (r.chainId as number) > 0 && (r.chainId as number) < 1e9) out.chainId = r.chainId as number;
+  const rpcHost = clip(r.rpcHost, 80);
+  if (rpcHost && /^[A-Za-z0-9.-]+(:\d{1,5})?$/.test(rpcHost)) out.rpcHost = rpcHost;
+  return out;
 }
 
 /** Fire-and-forget. A failed report must never change what the player sees. */

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { BaseError, ContractFunctionRevertedError, encodeFunctionData, keccak256, toHex } from "viem";
+import { useAccount } from "wagmi";
 import { signTransaction } from "viem/actions";
 import {
   usePublicClient,
@@ -16,7 +17,7 @@ import { challengeStartDecision } from "../lib/challenges";
 import { isInsufficientGasError } from "../lib/gasError";
 import { formatCelo, planTransaction, type TxPlan } from "../lib/gasPlan";
 import { classifyTxError } from "../lib/txErrors";
-import { RPC_REJECTED_MESSAGE, SUBMIT_FAILED_MESSAGE, isRpcRejection, playerMessageFor, redactDetail } from "../lib/txErrorMessage";
+import { RPC_REJECTED_MESSAGE, SUBMIT_FAILED_MESSAGE, isRpcRejection, playerMessageFor, redactDetail, rpcHostOf } from "../lib/txErrorMessage";
 import { runExclusive } from "../lib/runExclusive";
 import { useNoGas } from "../contexts/NoGasContext";
 import { useToast } from "../contexts/ToastContext";
@@ -100,6 +101,7 @@ export function useGameSession() {
   const address = useContractAddress();
   const { isConnected, authType } = useAuth();
   const chainId = useWalletChainId();
+  const { connector } = useAccount();
   const { switchChain, isPending: isSwitchPending } = useSwitchChain();
   const { triggerNoGas } = useNoGas();
   const { showToast } = useToast();
@@ -1298,7 +1300,14 @@ export function useGameSession() {
 
         setError(errMsg);
         setIssue({ title: null, code, pending: false });
-        const report: ClientErrorReport = { code, stage, errorName: error.name || "Error", revertReason: revertNameOf(error), walletType: authType === "magic" ? "magic" : "wallet", appVersion: APP_VERSION, detail: redactDetail(error.message ?? "") };
+        // Wallet context for support: public address, connector id, chain, and the RPC host only.
+        const context = {
+          walletAddress: address,
+          walletConnector: connector?.id ?? connector?.name,
+          chainId,
+          rpcHost: rpcHostOf(error) ?? undefined,
+        };
+        const report: ClientErrorReport = { code, stage, errorName: error.name || "Error", revertReason: revertNameOf(error), walletType: authType === "magic" ? "magic" : "wallet", appVersion: APP_VERSION, detail: redactDetail(error.message ?? ""), ...context };
         lastFailureRef.current = report;
         if (classifyTxError(error) !== "user_rejected") {
           // Automatic reports carry no raw text; the player's own Report problem tap adds it.
@@ -1315,7 +1324,7 @@ export function useGameSession() {
         submissionInProgressRef.current = false;
       }
     },
-    [address, isConnected, contractDeployed, signer, signerError, publicClient, onChainSession, refetchSession, signAndBroadcast, triggerNoGas, showToast, ensureGas, authType, chainId, isWrongChain, finishSubmitted],
+    [address, isConnected, contractDeployed, signer, signerError, publicClient, onChainSession, refetchSession, signAndBroadcast, triggerNoGas, showToast, ensureGas, authType, chainId, connector, isWrongChain, finishSubmitted],
   );
 
   // One submission at a time, from the first tap: the gas check, seed recovery

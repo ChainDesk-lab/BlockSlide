@@ -8,6 +8,8 @@ export const RPC_REJECTED_MESSAGE =
 export const SUBMIT_FAILED_MESSAGE =
   "Score submission failed. Try again, or use Report problem if it keeps happening.";
 
+import { BaseError, HttpRequestError } from "viem";
+
 /**
  * True when an RPC or wallet endpoint refused the request itself (HTTP 400/non-200, or an
  * "internal error" wrapper around one). viem reports these as "An internal error was received.
@@ -27,6 +29,17 @@ export function playerMessageFor(raw: string): string | null {
   if (/nonce/i.test(raw)) return "A previous transaction from this wallet is still pending. Wait for it to finish, then try again.";
   if (/fee cap|base fee|underpriced/i.test(raw)) return "Gas price changed while sending. Try again.";
   return null;
+}
+
+/**
+ * Host (with port if any) of the RPC endpoint that returned the error, from viem's HttpRequestError.
+ * Host only: the path, query and any key in the URL are dropped.
+ */
+export function rpcHostOf(error: unknown): string | null {
+  if (!(error instanceof BaseError)) return null;
+  const http = error.walk((e) => e instanceof HttpRequestError) as HttpRequestError | null;
+  if (!http?.url) return null;
+  try { return new URL(http.url).host || null; } catch { return null; }
 }
 
 const LONG_HEX = /0x[0-9a-fA-F]{40,}/g;

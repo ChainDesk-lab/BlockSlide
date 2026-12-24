@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 // This test only needs parseContractError, which never calls the SDK.
 vi.mock("@goodsdks/citizen-sdk", () => ({ triggerFaucet: () => undefined }));
 const { parseContractError } = await import("../hooks/useGameSession");
-import { RPC_REJECTED_MESSAGE, SUBMIT_FAILED_MESSAGE, isRpcRejection, playerMessageFor, redactDetail } from "./txErrorMessage";
+import { RPC_REJECTED_MESSAGE, SUBMIT_FAILED_MESSAGE, isRpcRejection, playerMessageFor, redactDetail, rpcHostOf } from "./txErrorMessage";
 import { sanitizeClientError } from "./clientError";
 
 // The exact message a player reported, as viem 2.53.1 formats an HTTP 400 from the RPC.
@@ -85,5 +85,27 @@ describe("client error report with detail", () => {
   it("clips an oversized detail", () => {
     const r = sanitizeClientError({ code: "SEND-HTTP_400", stage: "send", walletType: "wallet", errorName: "E", detail: "y".repeat(1000) });
     expect(r?.detail?.length).toBe(160);
+  });
+});
+
+describe("wallet context on reports", () => {
+  it("rpcHostOf returns only the host of the endpoint that returned the 400", async () => {
+    const { HttpRequestError } = await import("viem");
+    const err = new HttpRequestError({ body: { jsonrpc: "2.0" }, url: "https://forno.celo.org/?key=SECRET", status: 400, details: "Non-200 status code: '400'" });
+    expect(rpcHostOf(err)).toBe("forno.celo.org");
+    expect(rpcHostOf(new Error("plain"))).toBeNull();
+  });
+
+  it("keeps a valid address, connector, chainId and host on the report", () => {
+    const r = sanitizeClientError({ code: "SEND-HTTP_400", stage: "send", walletType: "wallet", errorName: "E", walletAddress: "0xa5581dd877267ac4f2e962ba8e40d7cb624e7a0c", walletConnector: "io.metamask", chainId: 42220, rpcHost: "rpc.ankr.com" });
+    expect(r).toMatchObject({ walletAddress: "0xa5581dd877267ac4f2e962ba8e40d7cb624e7a0c", walletConnector: "io.metamask", chainId: 42220, rpcHost: "rpc.ankr.com" });
+  });
+
+  it("drops malformed context instead of logging it", () => {
+    const r = sanitizeClientError({ code: "SEND-HTTP_400", stage: "send", walletType: "wallet", errorName: "E", walletAddress: "0xnothex", walletConnector: "bad<script>", chainId: 1.5, rpcHost: "evil.com/path?k=1" });
+    expect(r).not.toHaveProperty("walletAddress");
+    expect(r).not.toHaveProperty("walletConnector");
+    expect(r).not.toHaveProperty("chainId");
+    expect(r).not.toHaveProperty("rpcHost");
   });
 });
