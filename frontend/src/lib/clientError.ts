@@ -13,6 +13,10 @@ export type ClientErrorReport = {
   revertReason: string | null;
   walletType: (typeof CLIENT_ERROR_WALLETS)[number];
   appVersion: string;
+  /** Redacted raw error text from the player's own "Report problem" tap. Null for automatic reports. */
+  detail?: string | null;
+  /** True when the player pressed Report problem. */
+  reported?: boolean;
 };
 
 const clip = (v: unknown, max: number): string => (typeof v === "string" ? v.slice(0, max) : "");
@@ -25,7 +29,7 @@ export function sanitizeClientError(input: unknown): ClientErrorReport | null {
   const walletType = CLIENT_ERROR_WALLETS.find((w) => w === r.walletType);
   const code = clip(r.code, 40);
   if (!stage || !walletType || !/^[A-Z]{3,4}-[A-Z0-9_]+$/.test(code)) return null;
-  return {
+  const base: ClientErrorReport = {
     code,
     stage,
     walletType,
@@ -33,6 +37,10 @@ export function sanitizeClientError(input: unknown): ClientErrorReport | null {
     revertReason: clip(r.revertReason, 80) || null,
     appVersion: clip(r.appVersion, 40) || "unknown",
   };
+  // Automatic reports keep the original shape. Only a player's Report problem adds detail.
+  const detail = clip(r.detail, 160);
+  if (detail) return { ...base, detail, reported: r.reported === true };
+  return base;
 }
 
 /** Fire-and-forget. A failed report must never change what the player sees. */

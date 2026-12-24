@@ -16,6 +16,7 @@ import { challengeStartDecision } from "../lib/challenges";
 import { isInsufficientGasError } from "../lib/gasError";
 import { formatCelo, planTransaction, type TxPlan } from "../lib/gasPlan";
 import { classifyTxError } from "../lib/txErrors";
+import { RPC_REJECTED_MESSAGE, SUBMIT_FAILED_MESSAGE, isRpcRejection, playerMessageFor, redactDetail } from "../lib/txErrorMessage";
 import { runExclusive } from "../lib/runExclusive";
 import { useNoGas } from "../contexts/NoGasContext";
 import { useToast } from "../contexts/ToastContext";
@@ -49,7 +50,7 @@ import {
   type SubmitIssue,
   type SubmitStageName,
 } from "../lib/submitRecovery";
-import { APP_VERSION, reportClientError } from "../lib/clientError";
+import { APP_VERSION, reportClientError, type ClientErrorReport } from "../lib/clientError";
 import { logSubmit } from "../lib/submitLog";
 import { gateReport } from "../lib/gateReport";
 
@@ -133,6 +134,8 @@ export function useGameSession() {
   // What the sheet shows for a failed or unconfirmed submit: an optional title (null = the friendly line)
   // and a short code for support. pending = the transaction may still land; the player checks again.
   const [issue, setIssue] = useState<SubmitIssue | null>(null);
+  // The last submit failure's details, kept for "Report problem" (redacted, never shown to the player).
+  const lastFailureRef = useRef<ClientErrorReport | null>(null);
   // This tab's own game start (wall clock + a per-tab id), so another tab's newer start can be recognised.
   const ownSessionRef = useRef<{ at: number; tab: string } | null>(null);
   const tabIdRef = useRef(Math.random().toString(36).slice(2));
@@ -1295,8 +1298,11 @@ export function useGameSession() {
 
         setError(errMsg);
         setIssue({ title: null, code, pending: false });
+        const report: ClientErrorReport = { code, stage, errorName: error.name || "Error", revertReason: revertNameOf(error), walletType: authType === "magic" ? "magic" : "wallet", appVersion: APP_VERSION, detail: redactDetail(error.message ?? "") };
+        lastFailureRef.current = report;
         if (classifyTxError(error) !== "user_rejected") {
-          reportClientError({ code, stage, errorName: error.name || "Error", revertReason: revertNameOf(error), walletType: authType === "magic" ? "magic" : "wallet", appVersion: APP_VERSION });
+          // Automatic reports carry no raw text; the player's own Report problem tap adds it.
+          reportClientError({ ...report, detail: null });
         }
         // ALWAYS show the error toast (removed the rejection filter so users see all errors)
         showToast(errMsg, "error");
@@ -1423,8 +1429,17 @@ export function useGameSession() {
   const sessionExpired =
     sessionExpiresAt !== null && Date.now() / 1000 > sessionExpiresAt;
 
+  // Sends the last failure's details (redacted) to /api/client-error. The player sees a confirmation only.
+  const reportProblem = useCallback((): boolean => {
+    const failure = lastFailureRef.current;
+    if (!failure) return false;
+    reportClientError({ ...failure, detail: failure.detail ?? null, reported: true });
+    return true;
+  }, []);
+
   return {
     phase,
+    reportProblem,
     // Busy from the first tap on Submit, not only while the tx is broadcasting,
     // so the Submit button can't be pressed twice.
     isPending: isPending || submitBusy,
@@ -1497,6 +1512,9 @@ export function parseContractError(error: Error): string {
     return "Celo RPC unavailable. Check your wallet's Celo RPC is set to https://rpc.ankr.com/celo";
   if (msg.includes("fee cap") || msg.includes("base fee"))
     return "Gas price too low for the current network. Please try again in a moment.";
+  // An RPC/wallet endpoint refused the request (HTTP 400 etc.). Checked before the generic
+  // "network" match below, so it gets the specific line instead.
+  if (isRpcRejection(msg)) return RPC_REJECTED_MESSAGE;
   // Distinguish provider/wallet errors ("invalid chain ID") from genuine network mismatches
   // If the error is from the provider during signing, it's likely already checked client-side
   if (msg.includes("wrong network") || msg.includes("switch network") || msg.includes("switch to"))
@@ -1508,5 +1526,6 @@ export function parseContractError(error: Error): string {
   if (msg.includes("timeout") || msg.includes("Timeout"))
     return "Transaction took too long to complete. Your score may still be submitted — check your game history.";
 
-  return `Score submission failed: ${msg.slice(0, 100)}`;
+  // Never show raw RPC/viem text to the player. The details go to Report problem instead.
+  return playerMessageFor(msg) ?? SUBMIT_FAILED_MESSAGE;
 }

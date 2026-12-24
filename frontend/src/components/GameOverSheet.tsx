@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import Pip from "./Pip";
 import { CloseIcon, FlameIcon } from "./icons";
 import { CoinFly, LineIcon, SegmentBar, Sparkles, TileConfetti } from "./FeelFx";
@@ -43,6 +43,8 @@ export interface GameOverSheetProps {
   onVerifyClaim: () => void;
   /** On-chain streak, shown in the celebration. */
   streak: { days: number; active: boolean } | null;
+  /** Sends the failure's details to support. Returns false when there is nothing to send. Optional. */
+  onReport?: () => boolean;
   /** Extra content shown in the done stage (e.g. challenge share). */
   children?: ReactNode;
 }
@@ -128,11 +130,23 @@ function activePart(p: GameOverSheetProps): { body: ReactNode; actions: ReactNod
         <>
           <Status icon={p.issue?.pending ? "chain" : "refresh"} title={p.issue?.title ?? FRIENDLY_ERROR} spin={false} small />
           {p.issue && <p className="gos__code">Error code {p.issue.code}</p>}
+          {p.onReport && <ReportProblem onReport={p.onReport} />}
         </>
       )}
     </div>
   );
   return { body, actions };
+}
+
+/** Sends the redacted failure details to support. The player sees only a confirmation. */
+function ReportProblem({ onReport }: { onReport: () => boolean }) {
+  const [sent, setSent] = useState(false);
+  if (sent) return <p className="gos__code" role="status">Thanks. We have the details and will look into it.</p>;
+  return (
+    <button type="button" className="btn btn--block gos__report" onClick={() => setSent(onReport())}>
+      Report problem
+    </button>
+  );
 }
 
 /** Ready stage, between the score and Submit: the daily progress preview (verified), or the verify note (unverified). */
