@@ -157,6 +157,7 @@ export default function App() {
     isWrongChain,
     error,
     issue,
+    reportProblem,
     startSession,
     submitScore,
     spendUndoCredit,
@@ -953,6 +954,7 @@ export default function App() {
                 daily={dailyView ? { done: dailyView.cycleGames, of: dailyView.gamesPerReward, rewardG: dailyView.rewardG, rewardsLeft: dailyView.rewardsLeft, rewardsPerPlayer: dailyView.rewardsPerPlayer } : null}
                 error={error}
                 issue={issue}
+                onReport={reportProblem}
                 streak={streakInfo}
                 celebration={celeb && celebProgress ? { line: celeb.line, progress: celebProgress, tierBest: celeb.tierBest, tier: celeb.tier } : null}
                 onSubmit={handleSubmit}
