@@ -29,6 +29,36 @@ abstract contract ConversionBase is Test {
     MockIdentity id;
     address ubi = makeAddr("ubi");
 
+    // Read-only views the contract no longer carries (they cost bytecode the upgrade can't spare).
+    // These re-derive them from the public storage, the same way the app does.
+    function _freeOf(Game2048 g) internal view returns (uint256) {
+        return token.balanceOf(address(g)) - g.conversionReserved();
+    }
+
+    function _weekStart(uint256 week) internal pure returns (uint256) {
+        return week * 1 weeks - 3 days;
+    }
+
+    function _currentWeek() internal view returns (uint256) {
+        return (block.timestamp + 3 days) / 1 weeks;
+    }
+
+    function _rate(uint256 week) internal view returns (uint256) {
+        (uint256 pool, uint256 totalXp, uint256 ceiling, uint256 rate, bool closed) = game.conversionWeeks(week);
+        if (closed) return rate;
+        if (totalXp == 0) return pool == 0 ? 0 : ceiling;
+        uint256 r = pool / totalXp;
+        return r > ceiling ? ceiling : r;
+    }
+
+    function _claimable(address player, uint256[] memory weeks_) internal view returns (uint256 total) {
+        uint256 now_ = (block.timestamp + 3 days) / 1 weeks;
+        for (uint256 i = 0; i < weeks_.length; i++) {
+            if (weeks_[i] >= now_) continue;
+            total += game.convertedXp(weeks_[i], player) * _rate(weeks_[i]);
+        }
+    }
+
     function _deployGame(address tok) internal returns (Game2048) {
         Game2048 impl = new Game2048(ubi);
         Game2048 g = Game2048(address(new ERC1967Proxy(address(impl), abi.encodeCall(Game2048.initialize, (tok, address(id))))));
@@ -66,9 +96,7 @@ contract Game2048XpConversionTest is ConversionBase {
     address carol = makeAddr("carol"); // a connected account of alice's
     address dave  = makeAddr("dave");  // never verified
 
-    event SpendableXpCredited(address indexed player, uint256 amount, uint256 total);
     event XpConverted(address indexed player, uint256 indexed week, uint256 xp, address indexed root);
-    event ConversionWeekOpened(uint256 indexed week, uint256 pool, uint256 ceiling);
     event ConversionWeekClosed(uint256 indexed week, uint256 totalXp, uint256 rate, uint256 returned);
     event ConversionClaimed(address indexed player, uint256 indexed week, uint256 xp, uint256 amount);
     event ConversionParamsSet(uint256 weeklyPool, uint256 maxRatePerXp, uint256 minConversionXp, uint256 weeklyCapXp);
@@ -92,11 +120,12 @@ contract Game2048XpConversionTest is ConversionBase {
 
     function test_OffUntilTheSafeSetsParameters() public {
         Game2048 fresh = _deployGame(address(token));
-        assertTrue(fresh.supportsXpConversion());
-        assertEq(fresh.weeklyPool(), 0);
-        assertEq(fresh.weeklyCapXp(), 0);
-        assertEq(fresh.maxRatePerXp(), 0);
-        assertEq(fresh.minConversionXp(), 0);
+        assertEq(fresh.IMPLEMENTATION_VERSION(), 9);
+        (uint256 pool, uint256 ceil, uint256 minXp, uint256 capXp) = fresh.conversionParams();
+        assertEq(pool, 0);
+        assertEq(capXp, 0);
+        assertEq(ceil, 0);
+        assertEq(minXp, 0);
         vm.prank(alice);
         vm.expectRevert(Game2048.ConversionOff.selector);
         fresh.convertXp(1_000);
@@ -107,8 +136,6 @@ contract Game2048XpConversionTest is ConversionBase {
     function test_EachGameCreditsSpendableXpAndLifetimeXpAlike() public {
         vm.prank(alice);
         game.startSession(SEED_HASH);
-        vm.expectEmit(true, false, false, true, address(game));
-        emit SpendableXpCredited(alice, 1_234, 1_234);
         vm.prank(alice);
         game.submitScore(12_340, 128, 100, SEED, 0);
         assertEq(game.xp(alice), 1_234);
@@ -150,8 +177,6 @@ contract Game2048XpConversionTest is ConversionBase {
     function test_ConvertMovesXpIntoTheWeekAndOpensThePool() public {
         _earn(alice, 20_000);
         uint256 lifetime = game.xp(alice);
-        vm.expectEmit(true, false, false, true, address(game));
-        emit ConversionWeekOpened(WEEK, POOL, CEIL);
         vm.expectEmit(true, true, true, true, address(game));
         emit XpConverted(alice, WEEK, 12_000, alice);
         _convert(alice, 12_000);
@@ -166,7 +191,7 @@ contract Game2048XpConversionTest is ConversionBase {
         assertEq(rate, 0);
         assertFalse(closed);
         assertEq(game.conversionReserved(), POOL);
-        assertEq(game.freeTreasury(), TREASURY - POOL);
+        assertEq(_freeOf(game), TREASURY - POOL);
     }
 
     function test_SecondConversionDoesNotReserveAgain() public {
@@ -270,11 +295,11 @@ contract Game2048XpConversionTest is ConversionBase {
         _earn(alice, 5_000);
         _convert(alice, 5_000);
         vm.warp(MONDAY + 1 weeks - 1); // Sunday 23:59:59 UTC
-        assertEq(game.currentWeek(), WEEK);
+        assertEq(_currentWeek(), WEEK);
         vm.expectRevert(Game2048.WeekNotOver.selector);
         game.closeWeek(WEEK);
         vm.warp(MONDAY + 1 weeks); // Monday 00:00:00 UTC
-        assertEq(game.currentWeek(), WEEK + 1);
+        assertEq(_currentWeek(), WEEK + 1);
         game.closeWeek(WEEK);
     }
 
@@ -287,8 +312,8 @@ contract Game2048XpConversionTest is ConversionBase {
         emit ConversionWeekClosed(WEEK, 5_000, CEIL, POOL - owed);
         game.closeWeek(WEEK);
         assertEq(game.conversionReserved(), owed);
-        assertEq(game.weekRate(WEEK), CEIL);
-        assertEq(game.freeTreasury(), TREASURY - owed);
+        assertEq(_rate(WEEK), CEIL);
+        assertEq(_freeOf(game), TREASURY - owed);
     }
 
     function test_PoolSharedProRataInABusyWeek() public {
@@ -367,7 +392,7 @@ contract Game2048XpConversionTest is ConversionBase {
         w[0] = WEEK;
         w[1] = WEEK + 1;
         w[2] = WEEK; // a duplicate is harmless
-        assertEq(game.claimable(alice, w), (10_000 + 20_000 + 10_000) * CEIL, "claimable counts each listed entry");
+        assertEq(_claimable(alice, w), (10_000 + 20_000 + 10_000) * CEIL, "claimable counts each listed entry");
         vm.prank(alice);
         game.claimConversion(w);
         assertEq(token.balanceOf(alice), 30_000 * CEIL);
@@ -403,7 +428,7 @@ contract Game2048XpConversionTest is ConversionBase {
         game.withdrawTreasury(TREASURY - POOL);
         _earn(alice, 5_000);
         _convert(alice, 5_000);
-        assertEq(game.freeTreasury(), 0);
+        assertEq(_freeOf(game), 0);
         // A 2048 tile would pay 160 G$ of milestones, but no G$ is free: the reward waits.
         _game(bob, 30_000, 2048, 0);
         assertEq(token.balanceOf(bob), 0);
@@ -421,7 +446,7 @@ contract Game2048XpConversionTest is ConversionBase {
     function test_WithdrawalLimitedToFreeG() public {
         _earn(alice, 5_000);
         _convert(alice, 5_000);
-        uint256 free = game.freeTreasury();
+        uint256 free = _freeOf(game);
         vm.expectRevert(Game2048.AmountAboveFreeTreasury.selector);
         game.withdrawTreasury(free + 1);
         game.withdrawTreasury(free);
@@ -523,23 +548,23 @@ contract Game2048XpConversionTest is ConversionBase {
     // ─── Views ────────────────────────────────────────────────────────────────
 
     function test_WeeksStartMondayMidnightUtc() public {
-        assertEq(game.currentWeek(), WEEK);
-        assertEq(game.weekStart(WEEK), MONDAY);
+        assertEq(_currentWeek(), WEEK);
+        assertEq(_weekStart(WEEK), MONDAY);
         vm.warp(MONDAY - 1);
-        assertEq(game.currentWeek(), WEEK - 1);
-        assertEq(game.weekStart(WEEK - 1), MONDAY - 1 weeks);
+        assertEq(_currentWeek(), WEEK - 1);
+        assertEq(_weekStart(WEEK - 1), MONDAY - 1 weeks);
     }
 
     function test_WeekRateEstimateWhileOpen() public {
-        assertEq(game.weekRate(WEEK), 0, "not opened");
+        assertEq(_rate(WEEK), 0, "not opened");
         _earn(alice, 100_000);
         _earn(bob, 100_000);
         _convert(alice, 1_000);
-        assertEq(game.weekRate(WEEK), CEIL, "capped by the ceiling");
+        assertEq(_rate(WEEK), CEIL, "capped by the ceiling");
         _convert(alice, 49_000);
         _convert(bob, 50_000);
         // 100,000 XP @ 0.04 = 4,000 G$ < pool: still the ceiling.
-        assertEq(game.weekRate(WEEK), CEIL);
+        assertEq(_rate(WEEK), CEIL);
     }
 
     // ─── V8 daily reward claims are reserve-aware (V9) ──────────────────────
@@ -551,8 +576,8 @@ contract Game2048XpConversionTest is ConversionBase {
         _earn(alice, 4_000); // a qualifying game of 4,000 XP: earns one daily reward for today
         _convert(alice, 3_000);      // opens this week's pool and reserves it
         assertEq(game.conversionReserved(), POOL);
-        game.withdrawTreasury(game.freeTreasury());
-        assertEq(game.freeTreasury(), 0);
+        game.withdrawTreasury(_freeOf(game));
+        assertEq(_freeOf(game), 0);
 
         vm.warp(block.timestamp + 1 days); // the next UTC day, inside the claim window
         vm.prank(alice);
@@ -664,7 +689,7 @@ contract ConversionHandler is Test {
     bytes32 constant SEED = bytes32(uint256(0xdeadbeef));
     bytes32 constant SEED_HASH = keccak256(abi.encodePacked(SEED));
 
-    mapping(address => uint256) public credited;   // spendable XP credited, from SpendableXpCredited math
+    mapping(address => uint256) public credited;   // spendable XP credited, mirrored by the test model
     mapping(address => uint256) public converted;  // XP converted
     mapping(address => uint256) public lastXp;
     mapping(uint256 => uint256) public paidOut;    // week => G$ claimed
@@ -681,7 +706,7 @@ contract ConversionHandler is Test {
         id = i;
         owner = o;
         actors = a;
-        maxCapEverSet = g.weeklyCapXp();
+        (, , , maxCapEverSet) = g.conversionParams();
         for (uint256 k = 0; k < a.length; k++) {
             t.mint(a[k], 1_000_000e18);
             vm.prank(a[k]);
@@ -727,7 +752,7 @@ contract ConversionHandler is Test {
         uint256 spendable = game.spendableXp(p);
         if (spendable == 0) return;
         amount = bound(amount, 1, spendable);
-        uint256 week = game.currentWeek();
+        uint256 week = (block.timestamp + 3 days) / 1 weeks;
         vm.prank(p);
         game.convertXp(amount);
         converted[p] += amount;
@@ -762,7 +787,7 @@ contract ConversionHandler is Test {
     }
 
     function withdraw(uint256 amount) external {
-        amount = bound(amount, 0, game.freeTreasury());
+        amount = bound(amount, 0, token.balanceOf(address(game)) - game.conversionReserved());
         vm.prank(owner);
         game.withdrawTreasury(amount);
         _afterAction();

@@ -24,8 +24,8 @@ const WEI = 10n ** 18n;
 
 const conversionAbi = parseAbi([
   "function conversionReserved() view returns (uint256)",
-  "function weeklyPool() view returns (uint256)",
-  "function supportsXpConversion() pure returns (bool)",
+  "function conversionParams() view returns (uint256 pool, uint256 ceiling, uint256 minXp, uint256 capXp)",
+  "function IMPLEMENTATION_VERSION() view returns (uint256)",
 ]);
 
 /** TREASURY_ALERT_G as wei: a whole number of G$ above 0, else the 20,000 G$ default. */
@@ -65,15 +65,17 @@ export async function readTreasury(client: PublicClient = treasuryClient()): Pro
   const balance = await client.readContract({ address: G_DOLLAR_ADDRESS, abi: erc20Abi, functionName: "balanceOf", args: [GAME2048_ADDRESS], ...at });
   let conversionLive = false;
   try {
-    conversionLive = await client.readContract({ address: GAME2048_ADDRESS, abi: conversionAbi, functionName: "supportsXpConversion", ...at });
+    // V9 added the conversion settings; V8 and earlier have no IMPLEMENTATION_VERSION >= 9.
+    conversionLive = (await client.readContract({ address: GAME2048_ADDRESS, abi: conversionAbi, functionName: "IMPLEMENTATION_VERSION", ...at })) >= 9n;
   } catch {
     conversionLive = false; // the function doesn't exist before the upgrade
   }
   if (!conversionLive) return { balance, reserved: 0n, free: balance, weeklyPool: 0n, conversionLive, block };
-  const [reserved, weeklyPool] = await Promise.all([
+  const [reserved, params] = await Promise.all([
     client.readContract({ address: GAME2048_ADDRESS, abi: conversionAbi, functionName: "conversionReserved", ...at }),
-    client.readContract({ address: GAME2048_ADDRESS, abi: conversionAbi, functionName: "weeklyPool", ...at }),
+    client.readContract({ address: GAME2048_ADDRESS, abi: conversionAbi, functionName: "conversionParams", ...at }),
   ]);
+  const weeklyPool = params[0];
   return { balance, reserved, free: balance > reserved ? balance - reserved : 0n, weeklyPool, conversionLive, block };
 }
 

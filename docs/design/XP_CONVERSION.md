@@ -158,7 +158,7 @@ MATCH"). The storage-layout check compares the new build's layout with the live 
 | `closeWeek(uint256 week)` | anyone, after the week | Fixes the rate and releases the pool's unused part. Can be done once. |
 | `claimConversion(uint256[] weeks)` | the converter | For each finished week, closes it if needed and pays `convertedXp × rate`. Effects before the transfer (`SafeERC20`, `nonReentrant`): G$ on Celo is a SuperToken. |
 | `setConversionParams(pool, ceiling, minXp, capXp)` | owner (the Safe) | Each value must be within the hard limits. A change of pool or ceiling applies from the next week that opens; minimum and cap apply at once. |
-| Views | anyone | `currentWeek()`, `weekStart(week)`, `weekRate(week)` (the rate, or the current estimate for an open week), `freeTreasury()` (balance − reserved, floored at 0), `claimable(player, weeks)`, `conversionWeeks(w)`, `convertedXp(w, wallet)`, `personConvertedXp(w, root)`, `supportsXpConversion()` (returns true; the app uses it to detect the upgrade, like `supportsUndoAtSubmit`). |
+| Views | anyone | `currentWeek()` (internal to the contract; the app computes the week itself), `conversionParams()` (pool, ceiling, minimum, cap), `conversionWeeks(week)`, `convertedXp`, `personConvertedXp`, `spendableXp`, `conversionReserved`. The rate and claimable amounts are computed from these (`weekRate` and `claimable` were removed to fit the 24 KB limit). |
 
 **Hard limits** (constants, so only another reviewed upgrade can raise them):
 - pool ≤ 1,000,000 G$ a week;
@@ -166,9 +166,7 @@ MATCH"). The storage-layout check compares the new build's layout with the live 
 - cap ≤ 10,000,000 XP.
 
 **Events** (as built):
-- `SpendableXpCredited(player, amount, total)`;
 - `XpConverted(player, week, xp, root)`;
-- `ConversionWeekOpened(week, pool, ceiling)`;
 - `ConversionWeekClosed(week, totalXp, rate, returned)`;
 - `ConversionClaimed(player, week, xp, amount)`;
 - `ConversionParamsSet(pool, ceiling, minXp, capXp)`.
@@ -228,7 +226,7 @@ usernames, referrals and the leaderboard.
   - this week's pool, total converted, estimated rate and cap left;
   - **Convert**, for verified players only, with the same wallet and network checks as the Shop;
   - **Claim**, for finished weeks.
-- **Turning it on:** it reads the contract directly and appears only when `supportsXpConversion()` is true
+- **Turning it on:** it reads the contract directly and appears only when `IMPLEMENTATION_VERSION()` is 9 or higher
   and `weeklyPool > 0`.
 - **Unchanged:** the leaderboard and rank.
 - **Subgraph:** nothing is required. The live 2.0.0 ignores the new events and keeps indexing `XpEarned`
@@ -259,7 +257,7 @@ It reads `conversionReserved()` only after the upgrade; before it, free G$ is th
 |---|---|---|
 | 0. Build, tests, storage-layout comparison, fork rehearsal, feature parity, preflight | nobody | `STEP=preflight`: owner is the Safe; the proxy runs `0xe636…16bd`; treasury, identity and G$ as expected. |
 | 1. Deploy the implementation (any wallet; it gets no rights) | the user | `STEP=deploy`: bytecode equals the build; `ubiRecipient` is unchanged; initializers are disabled. |
-| 2. The Safe upgrades the proxy (`upgradeToAndCall`, no call data; conversion stays off) | the Safe: 2 sign, 1 executes | `STEP=upgrade`: the implementation slot; owner unchanged; sampled player state identical before and after; `supportsXpConversion()`; `weeklyPool` is 0; `consumeUndo(other)` reverts `NotPlayer`. |
+| 2. The Safe upgrades the proxy (`upgradeToAndCall`, no call data; conversion stays off) | the Safe: 2 sign, 1 executes | `STEP=upgrade`: the implementation slot; owner unchanged; sampled player state identical before and after; `IMPLEMENTATION_VERSION()` is 9; `conversionParams()` is all zero; `consumeUndo(other)` reverts `NotPlayer`. |
 | 3. Frontend PR with the profile card (stays hidden while the pool is 0) | review, merge | the card is hidden in production |
 | 4. The Safe sets the approved parameters | the Safe | `STEP=params`: values and event. |
 | 5. The first real conversion | a verified player | `STEP=convert TX=…`: week opened, pool reserved, spendable XP down, free G$ ≥ 0. |

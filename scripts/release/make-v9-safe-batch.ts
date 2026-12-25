@@ -30,15 +30,10 @@ export const TRIAL = { pool: parseEther("10000"), ceiling: 40_000_000_000_000_00
 
 const setParamsAbi = parseAbi([
   "function setConversionParams(uint256 pool, uint256 ceiling, uint256 minXp, uint256 capXp)",
-  "function weeklyPool() view returns (uint256)",
-  "function maxRatePerXp() view returns (uint256)",
-  "function minConversionXp() view returns (uint256)",
-  "function weeklyCapXp() view returns (uint256)",
+  "function conversionParams() view returns (uint256 pool, uint256 ceiling, uint256 minXp, uint256 capXp)",
   "function ubiRecipient() view returns (address)",
   "function IMPLEMENTATION_VERSION() view returns (uint256)",
-  "function supportsXpConversion() view returns (bool)",
   "function owner() view returns (address)",
-  "function freeTreasury() view returns (uint256)",
 ]);
 
 const ACTION = process.env.ACTION ?? "";
@@ -77,7 +72,9 @@ if (ACTION === "upgrade") {
   add("ubiRecipient() = GoodDollar UBIScheme", getAddress(ubi) === UBI_SCHEME, ubi);
   const ver = await pc.readContract({ address: impl, abi: setParamsAbi, functionName: "IMPLEMENTATION_VERSION" });
   add("IMPLEMENTATION_VERSION() = 9", ver === 9n, String(ver));
-  add("supportsXpConversion() = true", await pc.readContract({ address: impl, abi: setParamsAbi, functionName: "supportsXpConversion" }), "");
+  // The upgrade leaves conversion off: all four settings are zero until the parameters batch runs.
+  const [pool, ceiling, minXp, capXp] = await pc.readContract({ address: impl, abi: setParamsAbi, functionName: "conversionParams" });
+  add("conversion is off after the upgrade (pool, ceiling, minimum and cap all 0)", pool === 0n && ceiling === 0n && minXp === 0n && capXp === 0n, `pool ${pool}, cap ${capXp}`);
   const passed = printChecks(`Implementation ${impl} (read from ${new URL(RPC).host})`, checks);
   if (!passed) { console.error("\nNot writing the upgrade file: the implementation is not this build."); process.exit(1); }
   call = {

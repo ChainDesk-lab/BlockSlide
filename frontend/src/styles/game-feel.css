@@ -499,3 +499,16 @@ html.dark-mode .gos { --gos-track: rgba(255, 255, 255, 0.16); --gos-gold-ink: #f
   opacity: 0.75;
   font-variant-numeric: tabular-nums;
 }
+
+/* Convert XP card (profile). Uses the daily rewards card's head, amount and button; this adds the facts list and the field. */
+.xpc-card { margin-top: 12px; }
+.xpc-facts { display: grid; gap: 6px; margin: 12px 0 8px; }
+.xpc-facts > div { display: flex; justify-content: space-between; gap: 12px; font-size: 0.9rem; }
+.xpc-facts dt { color: var(--text-muted); }
+.xpc-facts dd { margin: 0; text-align: right; font-weight: 600; }
+.xpc-note { margin: 6px 0; font-size: 0.8rem; color: var(--text-muted); }
+.xpc-field { display: grid; gap: 6px; margin: 12px 0 4px; font-size: 0.9rem; }
+.xpc-field__row { display: flex; gap: 8px; }
+.xpc-field input { flex: 1; min-width: 0; padding: 10px 12px; border-radius: 10px; border: 1px solid var(--border, #d0d0d0); font: inherit; }
+.xpc-estimate { margin: 4px 0 10px; font-size: 0.9rem; }
+.xpc-blocked { margin: 12px 0; font-size: 0.9rem; color: var(--text-muted); }

@@ -44,7 +44,7 @@ The script refuses unless the proxy still runs V8, the deployed code is this bui
 excluded), `ubiRecipient()` is the UBIScheme, and `IMPLEMENTATION_VERSION()` is 9. The file is
 `release/safe/v9-upgrade-<IMPL>.json`: upgradeToAndCall(IMPL, 0x), no initializer. Conversion stays off.
 
-**Read-only checks after the upgrade:** the implementation slot equals IMPL; owner is the Safe; `weeklyPool()` = 0;
+**Read-only checks after the upgrade:** the implementation slot equals IMPL; owner is the Safe; `conversionParams()` pool = 0 (and cap = 0);
 `weeklyCapXp()` = 0; `conversionReserved()` = 0; `consumeUndo(other)` reverts `NotPlayer`; a sampled player's `xp`,
 `bestScore`, `streakCount`, `undoCredits` are unchanged.
 
@@ -55,7 +55,7 @@ ACTION=params EXPECT_IMPL=<deployed V9 address> npx hardhat run --build-profile 
 ```
 
 Sets `setConversionParams(10,000 G$, 0.04 G$/XP, 1,000 XP, 50,000 XP)`. Before any conversion, confirm
-`freeTreasury()` is at least 10,000 G$; the first conversion reverts `PoolNotFunded` otherwise.
+free G$ (`balanceOf(proxy)` minus `conversionReserved()`) is at least 10,000 G$; the first conversion reverts `PoolNotFunded` otherwise.
 
 ## 5. Stop and rollback
 

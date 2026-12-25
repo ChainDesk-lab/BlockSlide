@@ -33,7 +33,6 @@ contract Game2048V9ForkTest is Test {
 
     bytes32 constant SEED = bytes32(uint256(0x5eed));
     bytes32 immutable SEED_HASH = keccak256(abi.encodePacked(SEED));
-    bytes32 constant SPENDABLE_CREDITED = keccak256("SpendableXpCredited(address,uint256,uint256)");
 
     Game2048 game;
     IGDollarV9 token;
@@ -44,6 +43,14 @@ contract Game2048V9ForkTest is Test {
         vm.createSelectFork(url, 85_974_000);
         game = Game2048(PROXY);
         token = IGDollarV9(G_DOLLAR);
+    }
+
+    function _weekStart(uint256 week) internal pure returns (uint256) {
+        return week * 1 weeks - 3 days;
+    }
+
+    function _currentWeek() internal view returns (uint256) {
+        return (block.timestamp + 3 days) / 1 weeks;
     }
 
     /// The Safe's one call: the new implementation, no initializer (V9 needs none; conversion stays off).
@@ -93,16 +100,17 @@ contract Game2048V9ForkTest is Test {
         assertEq(token.balanceOf(PROXY), treasuryBefore, "no G$ moved by the upgrade");
         // Conversion is off after the upgrade: nothing is spendable, no pool, no cap.
         assertEq(game.spendableXp(PLAYER), 0);
-        assertEq(game.weeklyPool(), 0);
-        assertEq(game.weeklyCapXp(), 0);
+        (uint256 pool, , , uint256 capXp) = game.conversionParams();
+        assertEq(pool, 0);
+        assertEq(capXp, 0);
         assertEq(game.conversionReserved(), 0);
-        assertEq(game.freeTreasury(), token.balanceOf(PROXY));
+        assertEq((token.balanceOf(PROXY) - game.conversionReserved()), token.balanceOf(PROXY));
     }
 
     // ─── Parity: the same games give the same events and state on V8 and V9 ─────
 
     /// Runs the same games and returns what a player sees: XP, best score, streak, and the proxy's event topics
-    /// (minus SpendableXpCredited, which only V9 emits).
+    /// (V9 adds no event to a game; conversion only emits when a player converts.)
     function _scenario() internal returns (uint256 xp, uint256 best, uint256 streak, bytes32[] memory topics) {
         vm.recordLogs();
         _play(PLAYER, 3_000, 256, 0);
@@ -110,11 +118,11 @@ contract Game2048V9ForkTest is Test {
         _play(UNDO_OWNER, 1_500, 128, 0);
         Vm.Log[] memory logs = vm.getRecordedLogs();
         uint256 n;
-        for (uint256 i = 0; i < logs.length; i++) if (logs[i].emitter == PROXY && logs[i].topics[0] != SPENDABLE_CREDITED) n++;
+        for (uint256 i = 0; i < logs.length; i++) if (logs[i].emitter == PROXY) n++;
         topics = new bytes32[](n);
         uint256 k;
         for (uint256 i = 0; i < logs.length; i++) {
-            if (logs[i].emitter == PROXY && logs[i].topics[0] != SPENDABLE_CREDITED) topics[k++] = logs[i].topics[0];
+            if (logs[i].emitter == PROXY) topics[k++] = logs[i].topics[0];
         }
         xp = game.xp(PLAYER);
         best = game.bestScore(PLAYER);
@@ -165,7 +173,7 @@ contract Game2048V9ForkTest is Test {
         // The Safe sets the approved parameters (docs/design/XP_CONVERSION.md, decision 1, option B).
         vm.prank(SAFE);
         game.setConversionParams(10_000e18, 4e16, 1_000, 50_000);
-        assertGe(game.freeTreasury(), 10_000e18, "the treasury covers the pool");
+        assertGe((token.balanceOf(PROXY) - game.conversionReserved()), 10_000e18, "the treasury covers the pool");
 
         _play(PLAYER, 5_000, 256, 0); // 500 base XP, all spendable (no boost)
         assertEq(game.spendableXp(PLAYER), 500);
@@ -177,12 +185,12 @@ contract Game2048V9ForkTest is Test {
         uint256 convert = 1_000;
         vm.prank(PLAYER);
         game.convertXp(convert);
-        uint256 week = game.currentWeek();
+        uint256 week = _currentWeek();
         assertEq(game.conversionReserved(), 10_000e18, "the whole pool is reserved when the week opens");
         assertEq(game.spendableXp(PLAYER), spendable - convert);
 
         // Next Monday 00:00 UTC, then the claim.
-        vm.warp(game.weekStart(week + 1));
+        vm.warp(_weekStart(week + 1));
         uint256[] memory claimWeeks = new uint256[](1);
         claimWeeks[0] = week;
         uint256 balBefore = token.balanceOf(PLAYER);

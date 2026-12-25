@@ -102,12 +102,12 @@ describe("readTreasury", () => {
       return impl[functionName];
     },
   });
-  it("before the upgrade (no supportsXpConversion): reserved 0, free = balance", async () => {
+  it("before the upgrade (no IMPLEMENTATION_VERSION 9): reserved 0, free = balance", async () => {
     const r = await readTreasury(client("missing") as never);
     expect(r).toMatchObject({ balance: G(66_945), reserved: 0n, free: G(66_945), conversionLive: false, block: 100n });
   });
   it("after the upgrade: free = balance − reserved", async () => {
-    const r = await readTreasury(client({ supportsXpConversion: true, conversionReserved: G(10_000), weeklyPool: G(10_000) }) as never);
+    const r = await readTreasury(client({ IMPLEMENTATION_VERSION: 9n, conversionReserved: G(10_000), conversionParams: [G(10_000), 0n, 0n, 0n] }) as never);
     expect(r).toMatchObject({ reserved: G(10_000), free: G(56_945), weeklyPool: G(10_000), conversionLive: true });
   });
 });
@@ -127,7 +127,7 @@ vi.mock("viem", async (orig) => ({
     readContract: async ({ functionName }: { functionName: string }) => {
       if (functionName === "balanceOf") return chain.balance;
       if (!chain.live) throw new Error("execution reverted");
-      return { supportsXpConversion: true, conversionReserved: chain.reserved, weeklyPool: chain.pool }[functionName];
+      return { IMPLEMENTATION_VERSION: 9n, conversionReserved: chain.reserved, conversionParams: [chain.pool, 0n, 0n, 0n] }[functionName];
     },
   }),
 }));

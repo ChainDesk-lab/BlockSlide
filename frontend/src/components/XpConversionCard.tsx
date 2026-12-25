@@ -1,0 +1,99 @@
+// The profile's Convert XP card. Shown only when NEXT_PUBLIC_XP_CONVERSION=true and the contract is V9+.
+import { useEffect, useState } from "react";
+import { useXpConversion, useConvertXp } from "../hooks/useXpConversion";
+import { conversionView, estimateG, XP_CONVERSION_ENABLED } from "../lib/xpConversion";
+import { LineIcon } from "./FeelFx";
+
+interface Props {
+  address: `0x${string}` | undefined;
+  verified: boolean;
+}
+
+export default function XpConversionCard({ address, verified }: Props) {
+  const [now, setNow] = useState(() => Date.now());
+  const data = useXpConversion(address, now);
+  const { status, error, convert, reset } = useConvertXp();
+  const [amountText, setAmountText] = useState("");
+
+  useEffect(() => {
+    const t = setInterval(() => setNow(Date.now()), 30_000);
+    const onChange = () => { data.refetch(); };
+    window.addEventListener("xpConversionChanged", onChange);
+    return () => { clearInterval(t); window.removeEventListener("xpConversionChanged", onChange); };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [data.refetch]);
+
+  if (!XP_CONVERSION_ENABLED || !data.live) return null;
+
+  const view = conversionView({
+    verified,
+    spendableXp: data.spendableXp ?? 0n,
+    params: data.params,
+    week: data.week,
+    personConvertedXp: data.personConvertedXp,
+    nowSec: data.nowSec,
+  });
+
+  const amount = /^\d+$/.test(amountText) ? BigInt(amountText) : 0n;
+  const amountOk = amount > 0n && amount <= view.maxConvertXp;
+  const busy = status === "signing" || status === "confirming";
+
+  const onConvert = async () => {
+    if (!address || !amountOk) return;
+    const ok = await convert(amount, address);
+    if (ok) setAmountText("");
+  };
+
+  return (
+    <section className="dr-card xpc-card" aria-labelledby="xpc-title">
+      <div className="dr-card__head">
+        <div className="dr-card__titles">
+          <p className="dr-card__eyebrow">XP to G$</p>
+          <h3 className="dr-card__amount" id="xpc-title">{view.spendableXp.toLocaleString("en-US")} XP ready</h3>
+          <p className="dr-card__meta"><LineIcon name="target" size={14} /> {view.endsInLabel}</p>
+        </div>
+      </div>
+
+      <dl className="xpc-facts">
+        <div><dt>Rate</dt><dd>{view.rateLabel}</dd></div>
+        <div><dt>Pool</dt><dd>{view.poolLabel}</dd></div>
+        <div><dt>Minimum</dt><dd>{view.minXp.toLocaleString("en-US")} XP</dd></div>
+        <div><dt>Weekly cap</dt><dd>{view.capXp.toLocaleString("en-US")} XP per person</dd></div>
+        <div><dt>Cap left</dt><dd>{view.capLeftXp.toLocaleString("en-US")} XP</dd></div>
+      </dl>
+      <p className="xpc-note">Lifetime XP and the leaderboard don&apos;t change. The rate moves until the week closes; the final rate is set then.</p>
+
+      {view.canConvert ? (
+        <>
+          <label className="xpc-field" htmlFor="xpc-amount">
+            <span>XP to convert</span>
+            <span className="xpc-field__row">
+              <input
+                id="xpc-amount"
+                inputMode="numeric"
+                value={amountText}
+                onChange={(e) => { setAmountText(e.target.value.replace(/[^\d]/g, "")); if (status !== "idle") reset(); }}
+                placeholder={`Up to ${view.maxConvertXp.toLocaleString("en-US")}`}
+                disabled={busy}
+              />
+              <button type="button" className="btn xpc-max" onClick={() => setAmountText(view.maxConvertXp.toString())} disabled={busy}>Max</button>
+            </span>
+          </label>
+          <p className="xpc-estimate">
+            {amountOk
+              ? `About ${estimateG(amount, view.rateWei)} G$ at today's rate`
+              : `Enter up to ${view.maxConvertXp.toLocaleString("en-US")} XP`}
+          </p>
+          <button type="button" className="btn btn--primary btn--block dr-card__primary" onClick={onConvert} disabled={!amountOk || busy}>
+            {status === "signing" ? "Confirm in your wallet" : status === "confirming" ? "Converting..." : "Convert XP"}
+          </button>
+        </>
+      ) : (
+        <p className="xpc-blocked" role="status">{view.blockedReason}</p>
+      )}
+
+      {status === "done" && <p className="dr-card__success" role="status">Converted. Your share is set when the week closes.</p>}
+      {status === "error" && error && <p className="dr-card__status dr-card__status--error" role="alert">{error}</p>}
+    </section>
+  );
+}

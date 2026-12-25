@@ -25,6 +25,7 @@ const RPC = process.env.CELO_RPC_URL ?? "https://forno.celo.org";
 const BASE = process.env.BASE ?? "origin/master";
 const SOURCE = "project/contracts/Game2048.sol";
 const LAST_BASELINE_SLOT = 67; // dailyRewardsClaimedAmount, the last V8 variable
+const LIVE_OPTIMIZER_RUNS = 200; // the optimizer runs the live V8 implementation was compiled with
 
 /** The slots the upgrade appends, in order. Nothing else may be added or moved. */
 export const APPENDED: { label: string; slot: number; type: string }[] = [
@@ -107,7 +108,10 @@ input.settings.outputSelection = { [SOURCE]: { Game2048: ["storageLayout", "evm.
 
 const built = compile(input);
 const baseSource = execFileSync("git", ["show", `${BASE}:contracts/Game2048.sol`]).toString();
-const baseline = compile({ ...input, sources: { ...input.sources, [SOURCE]: { content: baseSource } } });
+// The live V8 code was compiled with 200 optimizer runs. The new build may use other settings (V9 uses 100 to fit
+// the 24 KB limit), so the baseline is always compiled at the live settings, not at the production build's.
+const baselineInput = { ...input, settings: { ...input.settings, optimizer: { ...input.settings.optimizer, enabled: true, runs: LIVE_OPTIMIZER_RUNS } } };
+const baseline = compile({ ...baselineInput, sources: { ...input.sources, [SOURCE]: { content: baseSource } } });
 
 const liveMatch = sameRuntime(baseline.runtime, liveCode, baseline.immutables);
 check(liveMatch.ok, `${BASE}:contracts/Game2048.sol compiles to the live implementation's runtime code (metadata and immutables excluded)`,

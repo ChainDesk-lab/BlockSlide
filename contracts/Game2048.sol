@@ -225,12 +225,12 @@ contract Game2048 is Initializable, UUPSUpgradeable, OwnableUpgradeable, Reentra
     /// Spendable XP per wallet: the game's XP before any boost. Converting subtracts from it.
     mapping(address => uint256) public spendableXp;                          // slot 68
     /// G$ (wei) per week; 0 = no new weeks open.
-    uint256 public weeklyPool;                                               // slot 69
+    uint256 internal weeklyPool;                                             // slot 69
     /// Ceiling, G$ (wei) per XP, applied to the week when it opens.
-    uint256 public maxRatePerXp;                                             // slot 70
-    uint256 public minConversionXp;                                          // slot 71
+    uint256 internal maxRatePerXp;                                           // slot 70
+    uint256 internal minConversionXp;                                        // slot 71
     /// Per GoodDollar root per week; 0 = conversions stopped.
-    uint256 public weeklyCapXp;                                              // slot 72
+    uint256 internal weeklyCapXp;                                            // slot 72
     /// G$ owed to converters: open pools plus unclaimed shares.
     uint256 public conversionReserved;                                       // slot 73
     mapping(uint256 => ConversionWeek) public conversionWeeks;               // slot 74
@@ -271,9 +271,7 @@ contract Game2048 is Initializable, UUPSUpgradeable, OwnableUpgradeable, Reentra
         address indexed recipient
     );
     event ReferrerSet(address indexed player, address indexed referrer);
-    event SpendableXpCredited(address indexed player, uint256 amount, uint256 total);
     event XpConverted(address indexed player, uint256 indexed week, uint256 xp, address indexed root);
-    event ConversionWeekOpened(uint256 indexed week, uint256 pool, uint256 ceiling);
     event ConversionWeekClosed(uint256 indexed week, uint256 totalXp, uint256 rate, uint256 returned);
     event ConversionClaimed(address indexed player, uint256 indexed week, uint256 xp, uint256 amount);
     event ConversionParamsSet(uint256 weeklyPool, uint256 maxRatePerXp, uint256 minConversionXp, uint256 weeklyCapXp);
@@ -322,6 +320,10 @@ contract Game2048 is Initializable, UUPSUpgradeable, OwnableUpgradeable, Reentra
     error ClaimTransferFailed();
     error InvalidClaimWindow();
     error NotPlayer();
+    error NotExpiredYet();
+    error ZeroAddress();
+    error LengthMismatch();
+    error TooManyEntries();
     error ConversionOff();
     error BelowMinimum();
     error AboveWeeklyCap();
@@ -482,7 +484,7 @@ contract Game2048 is Initializable, UUPSUpgradeable, OwnableUpgradeable, Reentra
     function expireSession(address player) external {
         Session storage session = sessions[player];
         if (!session.active) revert NoActiveSession();
-        require(block.timestamp > session.startTime + SESSION_TIMEOUT, "Not expired yet");
+        if (block.timestamp <= session.startTime + SESSION_TIMEOUT) revert NotExpiredYet();
         session.active = false;
     }
 
@@ -635,12 +637,11 @@ contract Game2048 is Initializable, UUPSUpgradeable, OwnableUpgradeable, Reentra
             // The week's first conversion opens it, only if the whole pool is covered by free G$.
             uint256 pool = weeklyPool;
             if (pool == 0) revert ConversionOff();
-            if (freeTreasury() < pool) revert PoolNotFunded();
+            if (_freeTreasury() < pool) revert PoolNotFunded();
             uint256 ceiling = maxRatePerXp;
             w.pool = pool;
             w.ceiling = ceiling;
             conversionReserved += pool;
-            emit ConversionWeekOpened(week, pool, ceiling);
         }
 
         spendableXp[msg.sender] = spendable - amount;
@@ -705,7 +706,7 @@ contract Game2048 is Initializable, UUPSUpgradeable, OwnableUpgradeable, Reentra
     /// the original initialize() committed an incorrect G$ address with no code
     /// on Celo, which made the milestone reward path revert. Owner-only.
     function setTokens(address _gDollar, address _identity) external onlyOwner {
-        require(_gDollar != address(0) && _identity != address(0), "zero address");
+        if (_gDollar == address(0) || _identity == address(0)) revert ZeroAddress();
         // Reserved G$ is owed in the current token; switching tokens would strand it.
         if (_gDollar != address(gDollar) && conversionReserved != 0) revert ConversionFundsReserved();
         gDollar  = IERC20(_gDollar);
@@ -719,7 +720,7 @@ contract Game2048 is Initializable, UUPSUpgradeable, OwnableUpgradeable, Reentra
 
     /// Withdraws free G$ only: G$ reserved for conversion weeks belongs to the converters.
     function withdrawTreasury(uint256 amount) external onlyOwner {
-        if (amount > freeTreasury()) revert AmountAboveFreeTreasury();
+        if (amount > _freeTreasury()) revert AmountAboveFreeTreasury();
         gDollar.transfer(owner(), amount);
     }
 
@@ -792,6 +793,11 @@ contract Game2048 is Initializable, UUPSUpgradeable, OwnableUpgradeable, Reentra
         uint256 claimedToday;  // V8: rewards earned today that have been claimed
     }
 
+    /// The conversion settings in one read: weekly pool, ceiling (G$ wei per XP), minimum XP, per-person weekly cap.
+    function conversionParams() external view returns (uint256 pool, uint256 ceiling, uint256 minXp, uint256 capXp) {
+        return (weeklyPool, maxRatePerXp, minConversionXp, weeklyCapXp);
+    }
+
     /// Conversion settings. The pool and ceiling apply from the next week that opens; the minimum and
     /// the per-person cap apply at once. Cap 0 stops conversions immediately (claims still work);
     /// pool 0 stops new weeks from opening.
@@ -844,8 +850,8 @@ contract Game2048 is Initializable, UUPSUpgradeable, OwnableUpgradeable, Reentra
         onlyOwner
     {
         if (leaderboardSeeded) revert LeaderboardAlreadySeeded();
-        require(players.length == scores.length, "Length mismatch");
-        require(players.length <= 10, "Max 10 entries");
+        if (players.length != scores.length) revert LengthMismatch();
+        if (players.length > 10) revert TooManyEntries();
 
         leaderboardSeeded = true;
 
@@ -878,44 +884,16 @@ contract Game2048 is Initializable, UUPSUpgradeable, OwnableUpgradeable, Reentra
         return cosmeticCatalog[itemId];
     }
 
-    /// The app checks this to know the conversion upgrade is live.
-    function supportsXpConversion() external pure returns (bool) {
-        return true;
-    }
-
     /// Weeks run Monday 00:00 UTC to the next Monday (1 Jan 1970 was a Thursday).
-    function currentWeek() public view returns (uint256) {
+    function currentWeek() internal view returns (uint256) {
         return (block.timestamp + 3 days) / 1 weeks;
     }
 
-    /// The Unix time week `week` starts (Monday 00:00 UTC). Week 0 started before 1970 and is never used.
-    function weekStart(uint256 week) external pure returns (uint256) {
-        return week * 1 weeks - 3 days;
-    }
-
     /// G$ in the treasury that isn't owed to converters: what rewards, withdrawals and new pools can use.
-    function freeTreasury() public view returns (uint256) {
+    function _freeTreasury() internal view returns (uint256) {
         uint256 bal = gDollar.balanceOf(address(this));
         uint256 reserved = conversionReserved;
         return bal > reserved ? bal - reserved : 0;
-    }
-
-    /// G$ per XP for `week`: final once closed, otherwise what it would be if the week closed now.
-    function weekRate(uint256 week) public view returns (uint256) {
-        ConversionWeek storage w = conversionWeeks[week];
-        if (w.closed) return w.rate;
-        if (w.totalXp == 0) return w.pool == 0 ? 0 : w.ceiling;
-        uint256 rate = w.pool / w.totalXp;
-        return rate > w.ceiling ? w.ceiling : rate;
-    }
-
-    /// What `player` can claim now for the finished weeks among `weeks_` (unfinished weeks count 0).
-    function claimable(address player, uint256[] calldata weeks_) external view returns (uint256 total) {
-        uint256 now_ = currentWeek();
-        for (uint256 i = 0; i < weeks_.length; i++) {
-            if (weeks_[i] >= now_) continue;
-            total += convertedXp[weeks_[i]][player] * weekRate(weeks_[i]);
-        }
     }
 
     function getCosmeticsOwned(address player, uint256[] calldata itemIds)
@@ -977,7 +955,7 @@ contract Game2048 is Initializable, UUPSUpgradeable, OwnableUpgradeable, Reentra
         emit DailyRewardConfigSet(true, 25e18, 7, 2, 2_500e18, 500);
     }
 
-    /// Balance not owed to conversion weeks (the same rule as freeTreasury(), without reverting on a bad token).
+    /// Balance not owed to conversion weeks (the same rule as _freeTreasury(), without reverting on a bad token).
     function _freeBalanceOrZero() internal view returns (uint256) {
         uint256 bal = _balanceOrZero();
         uint256 reserved = conversionReserved;
@@ -1074,7 +1052,6 @@ contract Game2048 is Initializable, UUPSUpgradeable, OwnableUpgradeable, Reentra
         if (spendable > 0) {
             uint256 total = spendableXp[player] + spendable;
             spendableXp[player] = total;
-            emit SpendableXpCredited(player, spendable, total);
         }
     }
 
