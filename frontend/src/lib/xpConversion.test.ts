@@ -109,6 +109,20 @@ describe("WAT labels", () => {
     expect(formatWat(MON_2026_12_21 + 7 * 86_400)).toBe("Mon 28 Dec, 01:00 WAT");
     expect(formatWat(Date.UTC(2026, 11, 31, 23, 30) / 1000)).toBe("Fri 1 Jan, 00:30 WAT");
   });
+  const sec = (iso: string) => Date.parse(iso) / 1000;
+  it("ends the week at the NEXT Monday for a mid-week timestamp (2026-12-28 21:00Z -> 2027-01-04 00:00Z)", () => {
+    const now = sec("2026-12-28T21:00:00Z");
+    expect(weekEndSec(currentWeek(now))).toBe(sec("2027-01-04T00:00:00Z"));
+    expect(conversionView({ ...base, nowSec: now }).weekEndsWatLabel).toBe("Mon 4 Jan, 01:00 WAT (00:00 UTC)");
+  });
+  it("on the boundary, the new week starts and ends the following Monday (2027-01-04 00:00Z -> 2027-01-11 00:00Z)", () => {
+    const now = sec("2027-01-04T00:00:00Z");
+    expect(weekEndSec(currentWeek(now))).toBe(sec("2027-01-11T00:00:00Z"));
+    expect(conversionView({ ...base, nowSec: now }).weekEndsWatLabel).toBe("Mon 11 Jan, 01:00 WAT (00:00 UTC)");
+  });
+  it("one second before the boundary still ends that Monday (2027-01-03 23:59:59Z -> 2027-01-04 00:00Z)", () => {
+    expect(weekEndSec(currentWeek(sec("2027-01-03T23:59:59Z")))).toBe(sec("2027-01-04T00:00:00Z"));
+  });
 });
 
 describe("copy", () => {
