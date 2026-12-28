@@ -20,6 +20,7 @@ import { BountyExportPanel } from "./BountyExportPanel";
 import { CampaignPayoutsPanel } from "./CampaignPayoutsPanel";
 import { FeedbackAdminPanel } from "./FeedbackAdminPanel";
 import { XCampaignAdminPanel } from "./XCampaignAdminPanel";
+import { TreasuryBanner } from "./TreasuryBanner";
 import "../../../src/styles/admin.css";
 
 /**
@@ -31,6 +32,7 @@ import "../../../src/styles/admin.css";
  * allowed); Telegram covers the admins when it's closed.
  *
  * Each pending request also shows who sent CELO to its wallets (FundingCheck), as a warning only.
+ * The game treasury is shown at the top, in red when free G$ is below the alert line (TreasuryBanner).
  *
  * Paying: the admin sends the exact G$ amount to the player's payout wallet from their own wallet,
  * or pastes a payment made elsewhere. Either way the server checks the transaction on Celo before
@@ -368,6 +370,8 @@ export default function AdminPayoutsPage() {
           </div>
           {session && <button type="button" className="admin__ghost" onClick={signOut}>Sign out</button>}
         </header>
+
+        <TreasuryBanner />
 
         {!session ? (
           <div className="card admin__unlock">
