@@ -14,8 +14,11 @@ the 4-week trial starts at launch. The user signs and sends every mainnet transa
 | Identity (`getWhitelistedRoot` present) | `0xC361A6E67822a0EDc17D899227dd9FC50BD62F42` |
 | UBIScheme (constructor `ubiRecipient`) | `0x43d72Ff17701B2DA814620735C39C620Ce0ea4A1` |
 | Storage | V8 ends at slot 67; V9 appends 68–76 |
-| Runtime size | 24,575 bytes of the 24,576-byte limit (one byte of headroom) |
+| Runtime size | 23,425 bytes of the 24,576-byte limit (1,151 bytes of headroom), at 100 optimizer runs |
+| Optimizer | 100 runs, permanently (`foundry.toml`, `hardhat.config.ts`). Do not change it. See the note below. |
 | Trial settings (revised 28 Dec 2026) | pool 10,000 G$ a week, ceiling 0.2 G$ per XP, minimum 1,000 XP per conversion, cap 10,000 XP per person a week |
+
+> **Optimizer note (permanent): keep `optimizer_runs` and `runs` at 100.** The live V9 implementation was built at 100 runs. Master was 200 before #147. A 200-run build of the same source has different bytecode, so it cannot be checked against the live implementation, and it is about 0.5 to 1.6% bigger per call (startSession 3,468 to 3,524 gas; submitScore 29,016 to 29,164; buyXpBoost 37,186 to 37,418). Any upgrade to this source must be built at 100 runs and checked with `scripts/checks/check-storage-layout.ts` and the bytecode comparison in `deploy-game2048-v9.ts`. Changing the setting is a contract change: it needs a new bytecode check and a new approval.
 
 ## 1. Build and checks (nobody signs)
 
