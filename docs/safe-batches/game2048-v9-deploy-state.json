@@ -1,0 +1,14 @@
+{
+  "deployments": [
+    {
+      "impl": "0xFDC80465179B9F98880C3feF0c30CD7ae438a89E",
+      "tx": "0x2cf58b466033f23bff27b4217074f6a542abf661856d9954fdb4c792b6b1f1e8",
+      "block": "86587773",
+      "confirmedAt": "2026-12-28T20:08:55.217Z"
+    }
+  ],
+  "artifactCodeHash": "0x3c0692fc08227be193a4f887efd7c7b1aae1f743a989f7536af016e0f7b1965b",
+  "deployer": "0xd6406B10d2de6114ecc1FC87885b6B9b939577Bb",
+  "nonceAtDryRun": 3,
+  "dryRunAt": "2026-12-28T19:47:47.969Z"
+}

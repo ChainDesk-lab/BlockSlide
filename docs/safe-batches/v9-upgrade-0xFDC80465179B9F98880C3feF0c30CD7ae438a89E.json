@@ -1,0 +1,22 @@
+{
+  "version": "1.0",
+  "chainId": "42220",
+  "createdAt": 1798488982389,
+  "meta": {
+    "name": "BlockSlide: upgrade Game2048 to V9 (Undo consumeUndo fix, XP to G$ conversion, conversion off)",
+    "description": "upgradeToAndCall(0xFDC80465179B9F98880C3feF0c30CD7ae438a89E, 0x) on the Game2048 proxy 0xD551317265B9c4D1D453d399D8b8fa0b98D8ceB6. No initializer. Conversion stays off until the parameters batch. Value 0.",
+    "txBuilderVersion": "1.19.0",
+    "createdFromSafeAddress": "0x53C12c3F238F41a57282579aC659A1741375C773",
+    "createdFromOwnerAddress": "",
+    "checksum": "0xca5c25c7f037800c441d93063442a53e63e16d6a6f08d4ad4723942712d4ec66"
+  },
+  "transactions": [
+    {
+      "to": "0xD551317265B9c4D1D453d399D8b8fa0b98D8ceB6",
+      "value": "0",
+      "data": "0x4f1ef286000000000000000000000000fdc80465179b9f98880c3fef0c30cd7ae438a89e00000000000000000000000000000000000000000000000000000000000000400000000000000000000000000000000000000000000000000000000000000000",
+      "contractMethod": null,
+      "contractInputsValues": null
+    }
+  ]
+}
