@@ -48,6 +48,8 @@ read-only checks after each step, Safe batch files, and a rollback.
 
 ## Decision 1: the weekly budget (approved 10 Dec 2026: option B)
 
+> **Revised 28 Dec 2026:** the trial settings are now 10,000 G$ a week, ceiling 0.2 G$ per XP, minimum 1,000 XP per conversion, cap 10,000 XP per person a week. The option B numbers below are superseded for the trial.
+
 **Approved: 10,000 G$ a week for a 4-week trial, paid from the game treasury.**
 
 - **Pool:** 10,000 G$ a week, about $1.14 at the rate the team paid Season 5 prizes (8,741 G$ per $1, 28

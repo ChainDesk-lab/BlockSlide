@@ -15,7 +15,7 @@ the 4-week trial starts at launch. The user signs and sends every mainnet transa
 | UBIScheme (constructor `ubiRecipient`) | `0x43d72Ff17701B2DA814620735C39C620Ce0ea4A1` |
 | Storage | V8 ends at slot 67; V9 appends 68–76 |
 | Runtime size | 24,575 bytes of the 24,576-byte limit (one byte of headroom) |
-| Approved trial (decision 1, option B) | pool 10,000 G$ a week, ceiling 0.04 G$ per XP, minimum 1,000 XP, cap 50,000 XP a week |
+| Trial settings (revised 28 Dec 2026) | pool 10,000 G$ a week, ceiling 0.2 G$ per XP, minimum 1,000 XP per conversion, cap 10,000 XP per person a week |
 
 ## 1. Build and checks (nobody signs)
 
@@ -68,7 +68,7 @@ excluded), `ubiRecipient()` is the UBIScheme, and `IMPLEMENTATION_VERSION()` is 
 ACTION=params EXPECT_IMPL=<deployed V9 address> npx hardhat run --build-profile production scripts/release/make-v9-safe-batch.ts
 ```
 
-Sets `setConversionParams(10,000 G$, 0.04 G$/XP, 1,000 XP, 50,000 XP)`. Before any conversion, confirm
+Sets `setConversionParams(10,000 G$, 0.2 G$/XP, 1,000 XP, 10,000 XP)`. Before any conversion, confirm
 free G$ (`balanceOf(proxy)` minus `conversionReserved()`) is at least 10,000 G$; the first conversion reverts `PoolNotFunded` otherwise.
 
 ## 5. Stop and rollback

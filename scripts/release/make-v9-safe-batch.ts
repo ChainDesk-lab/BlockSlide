@@ -25,8 +25,8 @@ import {
 
 /** The implementation live now (V8, master 6e437412). The rollback target and the base of the V9 storage check. */
 export const V8_IMPL: Address = "0x7a28DA31DedC9e3590E644a34BD7935Ed7a50c84";
-/** Approved in docs/design/XP_CONVERSION.md, decision 1 (option B): 10,000 G$ a week, 0.04 G$ per XP, 1,000 XP minimum, 50,000 XP cap. */
-export const TRIAL = { pool: parseEther("10000"), ceiling: 40_000_000_000_000_000n, minXp: 1_000n, capXp: 50_000n } as const;
+/** Conversion settings for the trial (set by the team, 28 Dec 2026): 10,000 G$ a week, 0.2 G$ per XP ceiling, 1,000 XP minimum per conversion, 10,000 XP cap per person per week. */
+export const TRIAL = { pool: parseEther("10000"), ceiling: 200_000_000_000_000_000n, minXp: 1_000n, capXp: 10_000n } as const;
 
 const setParamsAbi = parseAbi([
   "function setConversionParams(uint256 pool, uint256 ceiling, uint256 minXp, uint256 capXp)",
