@@ -8,7 +8,7 @@
  *        DEPLOYER=0x... npx hardhat run --build-profile production scripts/release/deploy-game2048-v9.ts
  *
  *   2. Deploy (once). The key is read silently in the shell, never written to a file or printed:
- *        read -rs CELO_PRIVATE_KEY && export CELO_PRIVATE_KEY
+ *        read -rs DEPLOYER_PRIVATE_KEY && export DEPLOYER_PRIVATE_KEY
  *        DEPLOY=1 ETHERSCAN_API_KEY=... npx hardhat run --build-profile production scripts/release/deploy-game2048-v9.ts
  *      Refuses if the state file already records a deployment or a pending transaction, if the deployer's nonce
  *      moved since the dry run, if the key is not the dry run's deployer, or if the live proxy is no longer V8.
@@ -217,8 +217,8 @@ if (DEPLOY) {
   if (state.artifactCodeHash !== artifactCodeHash) {
     throw new Error("The build changed since the dry run. Run the dry run again.");
   }
-  const key = process.env.CELO_PRIVATE_KEY;
-  if (!key) throw new Error("Set CELO_PRIVATE_KEY (read it with: read -rs CELO_PRIVATE_KEY && export CELO_PRIVATE_KEY). The key pays gas only; it has no rights over the proxy.");
+  const key = process.env.DEPLOYER_PRIVATE_KEY;
+  if (!key) throw new Error("Set DEPLOYER_PRIVATE_KEY (read it with: read -rs DEPLOYER_PRIVATE_KEY && export DEPLOYER_PRIVATE_KEY). The key pays gas only; it has no rights over the proxy.");
   const account = privateKeyToAccount(key as Hex);
   if (getAddress(account.address) !== getAddress(state.deployer)) {
     throw new Error(`The key is ${account.address}, but the dry run recorded ${state.deployer}. Not deploying.`);
