@@ -306,7 +306,7 @@ contract Game2048ClaimV8Test is Test {
         emit ClaimWindowSet(7);
         g.initializeV8();
         assertEq(g.claimWindowDays(), 7);
-        assertEq(g.IMPLEMENTATION_VERSION(), 8);
+        assertEq(g.IMPLEMENTATION_VERSION(), 9);
         vm.expectRevert();
         g.initializeV8(); // reinitializer(8) already ran
     }

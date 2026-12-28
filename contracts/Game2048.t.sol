@@ -442,7 +442,7 @@ contract Game2048Test is Test {
 
     function test_ExpireSession_RevertsIfNotExpiredYet() public {
         _startSession(alice);
-        vm.expectRevert("Not expired yet");
+        vm.expectRevert(Game2048.NotExpiredYet.selector);
         game.expireSession(alice);
     }
 
