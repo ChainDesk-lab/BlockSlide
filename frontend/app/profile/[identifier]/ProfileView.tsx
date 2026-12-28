@@ -17,6 +17,8 @@ import { useInviteCounts, useMyInvitees, useRequestPayout, type InviteCounts } f
 import ReferralRewards from "../../../src/components/ReferralRewards";
 import { BadgesCard } from "../../../src/components/BadgesCard";
 import DailyRewardsCard from "../../../src/components/DailyRewardsCard";
+import XpConversionCard from "../../../src/components/XpConversionCard";
+import { XP_CONVERSION_ENABLED } from "../../../src/lib/xpConversion";
 import FeedbackCard from "../../../src/components/FeedbackCard";
 import { feedbackPreviewRequested } from "../../../src/lib/feedbackPreview";
 import XCampaignCard from "../../../src/components/XCampaignCard";
@@ -246,6 +248,7 @@ export default function ProfileView({ identifier }: { identifier: string }) {
       </div>
 
       {isOwnProfile && <DailyRewardsCard address={profileAddress as `0x${string}`} verified={!!isVerified} />}
+      {isOwnProfile && XP_CONVERSION_ENABLED && <XpConversionCard address={profileAddress as `0x${string}`} verified={!!isVerified} />}
       {(isOwnProfile || feedbackPreview) && (
         <FeedbackCard address={profileAddress ?? undefined} isOwn={!!isOwnProfile} verified={!!isVerified} preview={feedbackPreview} />
       )}

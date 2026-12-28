@@ -110,7 +110,8 @@ describe("What players actually see", () => {
     // The contract: rewards are checked against this game's highestTile, unpaid ones stay unclaimed, all lower tiles are checked.
     expect(contract).toContain("_payMilestoneRewards(highestTile)");
     expect(contract).toContain("if (_sendReward(256, REWARD_256)) claimedMilestones[msg.sender] |= MILESTONE_256;");
-    expect(contract).toMatch(/if \(bal >= amount\) \{/);
+    // Paid only from free G$: G$ reserved for XP conversion claims is never used for rewards.
+    expect(contract).toMatch(/if \(bal >= reserved && bal - reserved >= amount\) \{/);
   });
 
   it("score: each merge adds the new tile's value, as gameLogic does", () => {

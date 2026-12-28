@@ -1,0 +1,22 @@
+{
+  "version": "1.0",
+  "chainId": "42220",
+  "createdAt": 1798492554008,
+  "meta": {
+    "name": "BlockSlide: conversion parameters (params)",
+    "description": "setConversionParams(pool 10000000000000000000000 wei, ceiling 200000000000000000 wei per XP, minimum 1000 XP, cap 10000 XP) on 0xD551317265B9c4D1D453d399D8b8fa0b98D8ceB6. Value 0.",
+    "txBuilderVersion": "1.19.0",
+    "createdFromSafeAddress": "0x53C12c3F238F41a57282579aC659A1741375C773",
+    "createdFromOwnerAddress": "",
+    "checksum": "0x08f0cee997b96f05e21b731000e124d808cc41d9b84bc4dd9edcb902e44d4363"
+  },
+  "transactions": [
+    {
+      "to": "0xD551317265B9c4D1D453d399D8b8fa0b98D8ceB6",
+      "value": "0",
+      "data": "0xc52fbdd600000000000000000000000000000000000000000000021e19e0c9bab240000000000000000000000000000000000000000000000000000002c68af0bb14000000000000000000000000000000000000000000000000000000000000000003e80000000000000000000000000000000000000000000000000000000000002710",
+      "contractMethod": null,
+      "contractInputsValues": null
+    }
+  ]
+}
