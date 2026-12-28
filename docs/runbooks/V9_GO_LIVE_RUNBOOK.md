@@ -31,8 +31,22 @@ upgrade script prints it for the deployed implementation.
 
 ## 2. Deploy the implementation (the user; any wallet, gets no rights)
 
-Deploy `Game2048` from the production build with constructor argument `ubiRecipient = 0x43d72Ff17701B2DA814620735C39C620Ce0ea4A1`, the same as the
-live V8 implementation. Record the address.
+Use `scripts/release/deploy-game2048-v9.ts`. It is a dry run unless `DEPLOY=1` is set, and it refuses unless the live proxy is V8 at
+initializer 8, the storage check passes against the live bytecode, and the build uses the optimizer at 100 runs. Sequence:
+
+```
+DEPLOYER=0x<deployer> npx hardhat run --build-profile production scripts/release/deploy-game2048-v9.ts     # dry run, records the nonce
+read -rs CELO_PRIVATE_KEY && export CELO_PRIVATE_KEY                                                       # silent entry, not stored
+DEPLOY=1 ETHERSCAN_API_KEY=... npx hardhat run --build-profile production scripts/release/deploy-game2048-v9.ts
+unset CELO_PRIVATE_KEY
+```
+
+The deploy is recorded in `docs/safe-batches/game2048-v9-deploy-state.json`; a second `DEPLOY=1` is refused. After the post-deploy
+checks and Celoscan verification, the script writes the Safe batch through step 3. Constructor argument `ubiRecipient =
+0x43d72Ff17701B2DA814620735C39C620Ce0ea4A1`, the same as the live V8 implementation.
+
+Optimizer: 100 runs (the V9 build). Measured against 200 runs: startSession +1.6%, submitScore +0.5%, buyStreakShield +0.7%,
+buyXpBoost +0.6%, buyUndoMove +0.5%. Runtime 23,425 bytes at 100 runs (1,151 bytes headroom), against 23,620 at 200.
 
 ## 3. Upgrade batch (the Safe: 2 sign, 1 executes)
 

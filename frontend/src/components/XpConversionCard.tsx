@@ -1,7 +1,7 @@
 // The profile's Convert XP card. Shown only when NEXT_PUBLIC_XP_CONVERSION=true and the contract is V9+.
 import { useEffect, useState } from "react";
-import { useXpConversion, useConvertXp } from "../hooks/useXpConversion";
-import { conversionView, estimateG, XP_CONVERSION_ENABLED } from "../lib/xpConversion";
+import { useXpConversion, useConvertXp, useConversionClaims, useClaimConversion } from "../hooks/useXpConversion";
+import { conversionView, estimateG, formatGWei, weekStartSec, XP_CONVERSION_ENABLED } from "../lib/xpConversion";
 import { LineIcon } from "./FeelFx";
 
 interface Props {
@@ -13,11 +13,13 @@ export default function XpConversionCard({ address, verified }: Props) {
   const [now, setNow] = useState(() => Date.now());
   const data = useXpConversion(address, now);
   const { status, error, convert, reset } = useConvertXp();
+  const claims = useConversionClaims(address, now, data.live);
+  const claimer = useClaimConversion();
   const [amountText, setAmountText] = useState("");
 
   useEffect(() => {
     const t = setInterval(() => setNow(Date.now()), 30_000);
-    const onChange = () => { data.refetch(); };
+    const onChange = () => { data.refetch(); claims.refetch(); };
     window.addEventListener("xpConversionChanged", onChange);
     return () => { clearInterval(t); window.removeEventListener("xpConversionChanged", onChange); };
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -37,6 +39,13 @@ export default function XpConversionCard({ address, verified }: Props) {
   const amount = /^\d+$/.test(amountText) ? BigInt(amountText) : 0n;
   const amountOk = amount > 0n && amount <= view.maxConvertXp;
   const busy = status === "signing" || status === "confirming";
+
+  const claimBusy = claimer.status === "signing" || claimer.status === "confirming";
+  const onClaim = async () => {
+    if (!address || claims.rows.length === 0) return;
+    await claimer.claim(claims.rows.map((r) => r.week), address);
+  };
+  const dateOf = (week: bigint) => new Date(weekStartSec(week) * 1000).toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "UTC" });
 
   const onConvert = async () => {
     if (!address || !amountOk) return;
@@ -90,6 +99,26 @@ export default function XpConversionCard({ address, verified }: Props) {
         </>
       ) : (
         <p className="xpc-blocked" role="status">{view.blockedReason}</p>
+      )}
+
+      {claims.rows.length > 0 && (
+        <div className="xpc-claims" aria-labelledby="xpc-claims-title">
+          <h4 className="xpc-claims__title" id="xpc-claims-title">G$ ready to claim</h4>
+          <ul className="xpc-claims__list">
+            {claims.rows.map((r) => (
+              <li key={r.week.toString()}>
+                <span>Week of {dateOf(r.week)}</span>
+                <span>{formatGWei(r.amountWei, 2)} G$</span>
+              </li>
+            ))}
+          </ul>
+          <p className="xpc-note">Claims don&apos;t expire. A week that has ended is paid at its final rate; if it is still being closed, the amount shown is the rate it will close at.</p>
+          <button type="button" className="btn btn--primary btn--block dr-card__primary" onClick={onClaim} disabled={claimBusy}>
+            {claimer.status === "signing" ? "Confirm in your wallet" : claimer.status === "confirming" ? "Claiming..." : `Claim ${formatGWei(claims.totalWei, 2)} G$`}
+          </button>
+          {claimer.status === "done" && <p className="dr-card__success" role="status">Claimed. The G$ is on its way to your wallet.</p>}
+          {claimer.status === "error" && claimer.error && <p className="dr-card__status dr-card__status--error" role="alert">{claimer.error}</p>}
+        </div>
       )}
 
       {status === "done" && <p className="dr-card__success" role="status">Converted. Your share is set when the week closes.</p>}

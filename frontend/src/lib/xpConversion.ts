@@ -122,3 +122,53 @@ export function conversionView(input: ConversionInput): ConversionView {
 export function estimateG(xp: bigint, rateWei: bigint): string {
   return formatGWei(xp * rateWei, 2);
 }
+
+// ─── Claims ───────────────────────────────────────────────────────────────────
+//
+// A finished week pays each converter `convertedXp × rate`. Everything needed is public on the contract:
+// convertedXp(week, wallet), conversionWeeks(week) (pool, totalXp, ceiling, rate, closed). The contract has
+// no expiry, so a finished week stays claimable until it is claimed.
+
+/** How many finished weeks the card looks back over. Conversions run for a few weeks at a time in the trial. */
+export const CLAIM_SCAN_WEEKS = 26;
+
+/** Unix second a week starts (its Monday 00:00 UTC). */
+export function weekStartSec(week: bigint): number {
+  return Number(week * BigInt(WEEK_SEC) - BigInt(WEEK_OFFSET_SEC));
+}
+
+/** The finished weeks to look at, newest first: the last `scanWeeks` weeks before the current one. */
+export function finishedWeeks(nowSec: number, scanWeeks = CLAIM_SCAN_WEEKS): bigint[] {
+  const cur = currentWeek(nowSec);
+  const out: bigint[] = [];
+  for (let i = 1n; i <= BigInt(scanWeeks); i++) {
+    const w = cur - i;
+    if (w < 0n) break;
+    out.push(w);
+  }
+  return out;
+}
+
+export interface WeekClaim { week: bigint; xp: bigint; rateWei: bigint; amountWei: bigint; }
+export interface ClaimRows { rows: WeekClaim[]; totalWei: bigint }
+
+/**
+ * What each finished week pays this wallet. A closed week pays its fixed rate. An unclosed finished week pays
+ * the rate it would close at, which is the same formula the contract uses at close, and nothing changes after
+ * the week ends. Weeks with nothing converted, or never opened, are left out.
+ */
+export function claimRows(
+  entries: { week: bigint; xp: bigint; state: WeekState | null }[],
+): ClaimRows {
+  const rows: WeekClaim[] = [];
+  let totalWei = 0n;
+  for (const e of entries) {
+    if (e.xp === 0n || !e.state || e.state.pool === 0n) continue;
+    const rateWei = weekRateNow(e.state);
+    const amountWei = e.xp * rateWei;
+    rows.push({ week: e.week, xp: e.xp, rateWei, amountWei });
+    totalWei += amountWei;
+  }
+  rows.sort((a, b) => (a.week > b.week ? -1 : a.week < b.week ? 1 : 0));
+  return { rows, totalWei };
+}

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { conversionView, currentWeek, estimateG, formatGWei, weekEndSec, weekRateNow, xpConversionEnabled, type ConversionParams, type WeekState } from "./xpConversion";
+import { claimRows, conversionView, currentWeek, estimateG, finishedWeeks, formatGWei, weekEndSec, weekRateNow, weekStartSec, xpConversionEnabled, type ConversionParams, type WeekState } from "./xpConversion";
 
 const G = 10n ** 18n;
 const MON_2026_12_21 = Date.UTC(2026, 11, 21) / 1000; // a Monday 00:00 UTC
@@ -80,5 +80,49 @@ describe("copy", () => {
   it("has no emoji in player-facing text", () => {
     const texts = [conversionView(base).rateLabel, conversionView(base).endsInLabel, conversionView({ ...base, verified: false }).blockedReason ?? ""];
     for (const t of texts) expect(/\p{Extended_Pictographic}/u.test(t)).toBe(false);
+  });
+});
+
+describe("claims", () => {
+  // Week 2972 is the week of Mon 14 Dec 2026, the trial's first week in the contract tests.
+  const wk = 2972n;
+  const nowSec = weekStartSec(wk + 2n) + 3_600; // inside week wk+2
+
+  it("looks at the finished weeks only, newest first", () => {
+    const weeks = finishedWeeks(nowSec, 3);
+    expect(weeks).toEqual([wk + 1n, wk, wk - 1n]);
+    expect(finishedWeeks(weekStartSec(0n) + 3_600, 5)).toEqual([]);
+  });
+
+  it("weekStartSec is the Monday 00:00 UTC that currentWeek maps back to", () => {
+    expect(currentWeek(weekStartSec(wk))).toBe(wk);
+    expect(new Date(weekStartSec(wk) * 1000).getUTCDay()).toBe(1);
+  });
+
+  it("pays a closed week at its fixed rate", () => {
+    const closed: WeekState = { pool: 10_000n * G, totalXp: 20_000n, ceiling: 4n * 10n ** 16n, rate: 25n * 10n ** 16n, closed: true };
+    const { rows, totalWei } = claimRows([{ week: wk, xp: 1_000n, state: closed }]);
+    expect(rows).toHaveLength(1);
+    expect(rows[0].rateWei).toBe(25n * 10n ** 16n);
+    expect(totalWei).toBe(1_000n * 25n * 10n ** 16n);
+  });
+
+  it("estimates an unclosed finished week with the close formula, capped at the ceiling", () => {
+    const unclosed: WeekState = { pool: 10_000n * G, totalXp: 100_000n, ceiling: 4n * 10n ** 16n, rate: 0n, closed: false };
+    // 10,000 G$ / 100,000 XP = 0.1 G$ per XP, above the 0.04 ceiling, so 0.04.
+    expect(claimRows([{ week: wk, xp: 500n, state: unclosed }]).totalWei).toBe(500n * 4n * 10n ** 16n);
+    const sparse: WeekState = { ...unclosed, totalXp: 400_000n };
+    expect(claimRows([{ week: wk, xp: 500n, state: sparse }]).rows[0].rateWei).toBe(10_000n * G / 400_000n);
+  });
+
+  it("drops weeks with nothing converted or never opened, and sums the rest", () => {
+    const a: WeekState = { pool: 10_000n * G, totalXp: 10_000n, ceiling: 4n * 10n ** 16n, rate: 4n * 10n ** 16n, closed: true };
+    const { rows, totalWei } = claimRows([
+      { week: wk + 1n, xp: 0n, state: a },
+      { week: wk, xp: 200n, state: { ...a, pool: 0n, closed: false } },
+      { week: wk - 1n, xp: 100n, state: a },
+    ]);
+    expect(rows.map((r) => r.week)).toEqual([wk - 1n]);
+    expect(totalWei).toBe(100n * 4n * 10n ** 16n);
   });
 });

@@ -65,7 +65,8 @@ if (ACTION === "upgrade") {
   for (const { start, length } of Object.values(artifact.immutableReferences ?? {}).flat()) for (let i = start; i < start + length; i++) masked.add(i);
   let diffs = 0;
   if (a.length === b.length) for (let i = 0; i < a.length / 2; i++) if (a.slice(i * 2, i * 2 + 2) !== b.slice(i * 2, i * 2 + 2) && !masked.has(i)) diffs++;
-  add("the implementation's runtime code is this build (metadata and immutables excluded)", a.length === b.length && diffs === 0, `${diffs} differing bytes, code ${(code.length - 2) / 2} bytes`);
+  add("the implementation's runtime code is this build (metadata and immutables excluded)", a.length === b.length && diffs === 0,
+    a.length === b.length ? `${diffs} differing bytes, ${b.length / 2} code bytes` : `code ${b.length / 2} bytes, this build ${a.length / 2}`);
   add("keccak of the runtime code (for the record)", true, keccak256(code));
 
   const ubi = await pc.readContract({ address: impl, abi: setParamsAbi, functionName: "ubiRecipient" });
@@ -73,8 +74,10 @@ if (ACTION === "upgrade") {
   const ver = await pc.readContract({ address: impl, abi: setParamsAbi, functionName: "IMPLEMENTATION_VERSION" });
   add("IMPLEMENTATION_VERSION() = 9", ver === 9n, String(ver));
   // The upgrade leaves conversion off: all four settings are zero until the parameters batch runs.
-  const [pool, ceiling, minXp, capXp] = await pc.readContract({ address: impl, abi: setParamsAbi, functionName: "conversionParams" });
-  add("conversion is off after the upgrade (pool, ceiling, minimum and cap all 0)", pool === 0n && ceiling === 0n && minXp === 0n && capXp === 0n, `pool ${pool}, cap ${capXp}`);
+  // A build without conversionParams() (or any revert) fails this check instead of stopping the script.
+  const params = await pc.readContract({ address: impl, abi: setParamsAbi, functionName: "conversionParams" }).catch(() => null);
+  const [pool, ceiling, minXp, capXp] = params ?? [-1n, -1n, -1n, -1n];
+  add("conversion is off after the upgrade (pool, ceiling, minimum and cap all 0)", params !== null && pool === 0n && ceiling === 0n && minXp === 0n && capXp === 0n, params ? `pool ${pool}, cap ${capXp}` : "conversionParams() reverted");
   const passed = printChecks(`Implementation ${impl} (read from ${new URL(RPC).host})`, checks);
   if (!passed) { console.error("\nNot writing the upgrade file: the implementation is not this build."); process.exit(1); }
   call = {

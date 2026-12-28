@@ -512,3 +512,9 @@ html.dark-mode .gos { --gos-track: rgba(255, 255, 255, 0.16); --gos-gold-ink: #f
 .xpc-field input { flex: 1; min-width: 0; padding: 10px 12px; border-radius: 10px; border: 1px solid var(--border, #d0d0d0); font: inherit; }
 .xpc-estimate { margin: 4px 0 10px; font-size: 0.9rem; }
 .xpc-blocked { margin: 12px 0; font-size: 0.9rem; color: var(--text-muted); }
+
+/* XP to G$: claims for finished weeks (XpConversionCard). */
+.xpc-claims { margin-top: 1rem; padding-top: 0.75rem; border-top: 1px solid var(--line, rgba(0, 0, 0, 0.12)); }
+.xpc-claims__title { margin: 0 0 0.5rem; font-size: 0.95rem; }
+.xpc-claims__list { list-style: none; margin: 0 0 0.5rem; padding: 0; }
+.xpc-claims__list li { display: flex; justify-content: space-between; gap: 0.75rem; padding: 0.25rem 0; font-variant-numeric: tabular-nums; }

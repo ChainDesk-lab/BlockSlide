@@ -6,7 +6,9 @@ import { usePublicClient, useReadContract, useReadContracts, useWriteContract } 
 import { useAuth } from "../auth/AuthContext";
 import { useSigner } from "./useSigner";
 import { GAME2048_ADDRESS, IDENTITY_ADDRESS, CONTRACT_DEPLOYED } from "../lib/constants";
-import { currentWeek, type ConversionParams, type WeekState } from "../lib/xpConversion";
+import {
+  claimRows, currentWeek, finishedWeeks, type ClaimRows, type ConversionParams, type WeekState,
+} from "../lib/xpConversion";
 
 export const XP_CONVERSION_ABI = parseAbi([
   "function spendableXp(address) view returns (uint256)",
@@ -14,6 +16,8 @@ export const XP_CONVERSION_ABI = parseAbi([
   "function conversionWeeks(uint256) view returns (uint256 pool, uint256 totalXp, uint256 ceiling, uint256 rate, bool closed)",
   "function personConvertedXp(uint256, address) view returns (uint256)",
   "function convertXp(uint256 amount)",
+  "function convertedXp(uint256, address) view returns (uint256)",
+  "function claimConversion(uint256[] weeks_)",
   "function IMPLEMENTATION_VERSION() view returns (uint256)",
 ]);
 
@@ -73,6 +77,48 @@ export function useXpConversion(address: `0x${string}` | undefined, nowMs: numbe
   };
 }
 
+/** Sends one conversion-contract call (convertXp or claimConversion) from the wallet and waits for it. */
+async function sendConversionCall(
+  publicClient: ReturnType<typeof usePublicClient>,
+  writeContractAsync: ReturnType<typeof useWriteContract>["writeContractAsync"],
+  authType: ReturnType<typeof useAuth>["authType"],
+  signer: unknown,
+  call: { functionName: "convertXp" | "claimConversion"; args: readonly unknown[] },
+  from: `0x${string}` | undefined,
+  onSent: () => void,
+): Promise<void> {
+  let hash: `0x${string}`;
+  if (authType !== "magic") {
+    hash = await writeContractAsync({
+      address: GAME2048_ADDRESS,
+      abi: XP_CONVERSION_ABI,
+      functionName: call.functionName,
+      args: call.args,
+    } as never);
+  } else {
+    // Email wallets sign through Magic's provider, the same way the daily claim does.
+    if (!signer || !publicClient || !from) throw new Error("Your wallet is still connecting. Try again in a moment.");
+    const data = encodeFunctionData({ abi: XP_CONVERSION_ABI, functionName: call.functionName, args: call.args } as never);
+    const [gas, gasPrice] = await Promise.all([
+      publicClient.estimateGas({ account: from, to: GAME2048_ADDRESS, data }),
+      publicClient.getGasPrice(),
+    ]);
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    hash = (await (signer as any).request({
+      method: "eth_sendTransaction",
+      params: [{ from, to: GAME2048_ADDRESS, data, gas: toHex((gas * 12n) / 10n), gasPrice: toHex((gasPrice * 12n) / 10n) }],
+    })) as `0x${string}`;
+  }
+  onSent();
+  if (publicClient) await publicClient.waitForTransactionReceipt({ hash });
+}
+
+/** Maps a failed wallet call to the card's state: a "no" in the wallet is not an error. */
+function isWalletRefusal(e: unknown): boolean {
+  const msg = (e as Error)?.message ?? "";
+  return /user rejected|user denied|rejected the request/i.test(msg);
+}
+
 /** Converts `amount` XP. Reports a plain status; the raw wallet or RPC text never reaches the player. */
 export function useConvertXp() {
   const publicClient = usePublicClient({ chainId: 42220 });
@@ -87,40 +133,12 @@ export function useConvertXp() {
     setError(null);
     setStatus("signing");
     try {
-      let hash: `0x${string}`;
-      if (authType !== "magic") {
-        hash = await writeContractAsync({
-          address: GAME2048_ADDRESS,
-          abi: XP_CONVERSION_ABI,
-          functionName: "convertXp",
-          args: [amount],
-        } as never);
-      } else {
-        // Email wallets sign through Magic's provider, the same way the daily claim does.
-        if (!signer || !publicClient || !from) throw new Error("Your wallet is still connecting. Try again in a moment.");
-        const data = encodeFunctionData({ abi: XP_CONVERSION_ABI, functionName: "convertXp", args: [amount] });
-        const [gas, gasPrice] = await Promise.all([
-          publicClient.estimateGas({ account: from, to: GAME2048_ADDRESS, data }),
-          publicClient.getGasPrice(),
-        ]);
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        hash = (await (signer as any).request({
-          method: "eth_sendTransaction",
-          params: [{ from, to: GAME2048_ADDRESS, data, gas: toHex((gas * 12n) / 10n), gasPrice: toHex((gasPrice * 12n) / 10n) }],
-        })) as `0x${string}`;
-      }
-      setStatus("confirming");
-      if (publicClient) await publicClient.waitForTransactionReceipt({ hash });
+      await sendConversionCall(publicClient, writeContractAsync, authType, signer, { functionName: "convertXp", args: [amount] }, from, () => setStatus("confirming"));
       setStatus("done");
       window.dispatchEvent(new Event("xpConversionChanged"));
       return true;
     } catch (e) {
-      const msg = (e as Error)?.message ?? "";
-      // The wallet's own "no" is not an error; anything else gets the plain line.
-      if (/user rejected|user denied|rejected the request/i.test(msg)) {
-        setStatus("idle");
-        return false;
-      }
+      if (isWalletRefusal(e)) { setStatus("idle"); return false; }
       setStatus("error");
       setError("The conversion didn't go through. Check your XP, then try again.");
       return false;
@@ -129,4 +147,60 @@ export function useConvertXp() {
 
   const reset = () => { setStatus("idle"); setError(null); };
   return { status, error, convert, reset };
+}
+
+/**
+ * The finished weeks this wallet can still claim, with what each pays. Reads the same public views the
+ * contract uses (convertedXp, conversionWeeks), for the last CLAIM_SCAN_WEEKS weeks. Nothing expires.
+ */
+export function useConversionClaims(address: `0x${string}` | undefined, nowMs: number, live: boolean): ClaimRows & { loading: boolean; weeks: bigint[]; refetch: () => void } {
+  const enabled = !!address && CONTRACT_DEPLOYED && live;
+  const weeks = finishedWeeks(Math.floor(nowMs / 1000));
+  const reads = useReadContracts({
+    contracts: weeks.flatMap((w) => [
+      { address: GAME2048_ADDRESS, abi: XP_CONVERSION_ABI, functionName: "convertedXp", args: [w, address ?? "0x0000000000000000000000000000000000000000"] },
+      { address: GAME2048_ADDRESS, abi: XP_CONVERSION_ABI, functionName: "conversionWeeks", args: [w] },
+    ]),
+    query: { enabled: enabled && weeks.length > 0, refetchInterval: 60_000, staleTime: 15_000 },
+  });
+  const d = reads.data;
+  const entries = weeks.map((week, i) => {
+    const xpRes = d?.[2 * i];
+    const stRes = d?.[2 * i + 1];
+    const xp = xpRes?.status === "success" ? (xpRes.result as bigint) : 0n;
+    const st = stRes?.status === "success" ? (stRes.result as unknown as readonly [bigint, bigint, bigint, bigint, boolean]) : undefined;
+    return { week, xp, state: st ? { pool: st[0], totalXp: st[1], ceiling: st[2], rate: st[3], closed: st[4] } : null };
+  });
+  const claims = claimRows(entries);
+  return { ...claims, loading: reads.isLoading, weeks, refetch: () => { void reads.refetch(); } };
+}
+
+/** Claims the given finished weeks in one transaction. */
+export function useClaimConversion() {
+  const publicClient = usePublicClient({ chainId: 42220 });
+  const { writeContractAsync } = useWriteContract();
+  const { authType } = useAuth();
+  const { signer } = useSigner();
+  const [status, setStatus] = useState<ConvertStatus>("idle");
+  const [error, setError] = useState<string | null>(null);
+
+  const claim = async (weeks: bigint[], from?: `0x${string}`): Promise<boolean> => {
+    if (!CONTRACT_DEPLOYED || weeks.length === 0) return false;
+    setError(null);
+    setStatus("signing");
+    try {
+      await sendConversionCall(publicClient, writeContractAsync, authType, signer, { functionName: "claimConversion", args: [weeks] }, from, () => setStatus("confirming"));
+      setStatus("done");
+      window.dispatchEvent(new Event("xpConversionChanged"));
+      return true;
+    } catch (e) {
+      if (isWalletRefusal(e)) { setStatus("idle"); return false; }
+      setStatus("error");
+      setError("The claim didn't go through. Try again in a moment.");
+      return false;
+    }
+  };
+
+  const reset = () => { setStatus("idle"); setError(null); };
+  return { status, error, claim, reset };
 }
